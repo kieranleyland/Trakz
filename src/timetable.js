@@ -91,8 +91,14 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     const k = normName(st.stationName);
     crsByName.set(k, crsByName.has(k) ? null : st.crsCode);
   }
+  // Platform groups of big stations that the data sources don't link to their station
+  const ALIASES = {
+    LIVSTLL: 'LST', PADTLL: 'PAD', HROWDC: 'HRW', WLSDNJL: 'WIJ', WLSDJHL: 'WIJ', WMBYDC: 'WMB',
+    STPXBOX: 'STP', LVRPLCL: 'LVC',
+  };
   const crsFor = (tiploc, rawCrs, stanox, desc) => {
     if (rawCrs && stationByCrs.has(rawCrs)) return rawCrs;
+    if (ALIASES[tiploc] && stationByCrs.has(ALIASES[tiploc])) return ALIASES[tiploc];
     return corpusCrsByTiploc.get(tiploc) || (stanox && corpusCrsByStanox.get(stanox)) || (desc && crsByName.get(normName(desc))) || null;
   };
   const dateSet = dates.map((d) => ({ d, wd: weekdayIndex(d) }));
