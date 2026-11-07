@@ -112,3 +112,15 @@ test('TRUST details are matched to the TD train by headcode and proximity', () =
   assert.equal(live['W12345@2026-11-07'].v, -2);
   assert.equal(live['W12345@2026-11-07'].seen['87219'].d, 1762500300000);
 });
+
+test('TRUST records survive an export/import round trip', () => {
+  const loc = index();
+  const a = new TrustBook(loc);
+  a.ingest([activation, movement('87219', 'LATE', 3)]);
+  const b = new TrustBook(loc);
+  b.importRecords(JSON.parse(JSON.stringify(a.exportRecords())));
+  const live = b.lookup(['W12345@2026-11-07'])['W12345@2026-11-07'];
+  assert.equal(live.v, 3);
+  assert.equal(live.hc, '2K15');
+  assert.equal(b.match('2K15', 51.464, -0.17).uid, 'W12345');
+});

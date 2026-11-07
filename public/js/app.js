@@ -1,7 +1,8 @@
 // Trakz front end: wires map, live feed, search, station board and train panel together.
 import { state, on, emit } from './state.js';
-import { $, esc, getJSON, storage, CLASSES, CLASS_ORDER, wallNow } from './util.js';
-import { initMap, refreshStations, refreshTrains, showTrail, flyTo, setStyle, STYLES, trainScreenPos } from './map.js';
+import { $, esc, getJSON, storage, CLASSES, CLASS_ORDER, wallNow, km } from './util.js';
+import { service } from './timetable.js';
+import { initMap, refreshStations, refreshTrains, showTrail, flyTo, setStyle, STYLES, trainScreenPos, OVERLAYS, setOverlay, isOverlayOn } from './map.js';
 import { connectLive, socketOpen } from './live.js';
 import { initSearch, resetSearchIndex } from './search.js';
 import { openBoard, closeBoard, boardTrainsChanged } from './board.js';
@@ -82,7 +83,7 @@ on('select-train', ({ id, fly }) => {
   const fromStation = state.view.type === 'station' ? state.view.crs : state.view.fromStation;
   routeTo({ type: 'train', id, fromStation }, { fly });
 });
-on('open-service', ({ uid, date, hc, startW, endW, from }) => {
+on('open-service', async ({ uid, date, hc, startW, endW, from }) => {
   // Is this service on the map right now?
   let id = null;
   for (const t of state.trains.values()) {
@@ -91,7 +92,13 @@ on('open-service', ({ uid, date, hc, startW, endW, from }) => {
   if (!id) {
     const now = wallNow();
     const running = now >= startW - 30 * 60_000 && now <= endW + 30 * 60_000;
-    const cands = running ? [...state.trains.values()].filter((t) => t.descr === hc && !t.details?.uid && t.lat !== null) : [];
+    let cands = running ? [...state.trains.values()].filter((t) => t.descr === hc && !t.details?.uid && t.lat !== null) : [];
+    if (cands.length) {
+      // Headcodes are reused around the country: keep trains within 25 km of one of this service's stops
+      const svc = await service(uid, date);
+      const stops = (svc?.calls || []).map((c) => c.crs && state.stationByCrs.get(c.crs)).filter(Boolean);
+      cands = cands.filter((t) => stops.some((st) => km(st, t) <= 25));
+    }
     if (cands.length === 1) id = cands[0].id;
   }
   if (id) routeTo({ type: 'train', id, uid, date, fromStation: from }, { fly: true });
@@ -175,15 +182,18 @@ function renderHome() {
     </ul>
     <h3 class="section">Map style</h3>
     <div class="seg styles">${Object.entries(STYLES).map(([k, v]) => `<button data-style="${k}" aria-pressed="${k === styleKey}">${v.label}</button>`).join('')}</div>
+    <h3 class="section">Map layers</h3>
+    ${Object.entries(OVERLAYS).map(([k, o]) => `<label class="switch"><input type="checkbox" data-overlay="${k}" ${isOverlayOn(k) ? 'checked' : ''}> ${esc(o.label)}${o.hint ? ` <small class="muted">(${esc(o.hint)})</small>` : ''}</label>`).join('')}
     <h3 class="section">Show trains</h3>
     <div class="chips">${CLASS_ORDER.map((c) => [c, CLASSES[c]]).map(([c, v]) => `<button class="chip" data-class="${c}" aria-pressed="${state.classes.has(c)}"><i style="background:${v.color}"></i>${esc(v.label)}</button>`).join('')}</div>
     <label class="switch"><input type="checkbox" id="approx" ${state.showApprox ? 'checked' : ''}> Include trains with an approximate position</label>
-    <p class="fineprint">Data: Network Rail Open Data (signalling, train movements, timetable), Open Government Licence v3.0. Map © Mapbox © OpenStreetMap.</p>`;
+    <p class="fineprint">Data: Network Rail Open Data (signalling, train movements, timetable), Open Government Licence v3.0. Map © Mapbox © OpenStreetMap. Signals and lines: OpenRailwayMap (OpenStreetMap data, CC-BY-SA).</p>`;
   renderHomeStats();
   body.querySelectorAll('[data-style]').forEach((b) => (b.onclick = () => {
     setStyle(b.dataset.style);
     body.querySelectorAll('[data-style]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   }));
+  body.querySelectorAll('[data-overlay]').forEach((c) => (c.onchange = () => setOverlay(c.dataset.overlay, c.checked)));
   body.querySelectorAll('[data-class]').forEach((b) => (b.onclick = () => {
     const c = b.dataset.class;
     if (state.classes.has(c)) state.classes.delete(c); else state.classes.add(c);

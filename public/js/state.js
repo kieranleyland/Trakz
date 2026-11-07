@@ -1,5 +1,5 @@
 // Central app state and a tiny event bus.
-import { storage, CLASSES } from './util.js';
+import { storage, CLASSES, km, HEADCODE_MATCH_KM } from './util.js';
 
 export const state = {
   trains: new Map(), // live trains from the hub, by id
@@ -29,7 +29,10 @@ export function callsAtSelected(t, nowWall) {
   if (d?.uid && d.runDate) return f.keys.has(`${d.uid}@${d.runDate}`);
   // No TRUST link yet: fall back to headcode + running time
   const runs = f.runs.get(t.descr);
-  return Boolean(runs?.some(([a, b]) => nowWall >= a - 30 * 60_000 && nowWall <= b + 30 * 60_000));
+  if (!runs?.some(([a, b]) => nowWall >= a - 30 * 60_000 && nowWall <= b + 30 * 60_000)) return false;
+  // Headcodes are reused around the country: only trust it near this station
+  const st = state.stationByCrs.get(f.crs);
+  return Boolean(st && t.lat !== null && km(st, t) <= HEADCODE_MATCH_KM);
 }
 
 export function trainVisible(t) {

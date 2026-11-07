@@ -42,6 +42,11 @@ export class TrakzHub extends DurableObject {
       const rows = sql.exec('SELECT key, lat, lon, n, label FROM learned').toArray();
       this.learner.load(rows.map((r) => [r.key, r.lat, r.lon, r.n, r.label]));
       console.log(`[hub] loaded ${rows.length} learned berth positions`);
+      // TRUST records saved before a restart (so trains already running keep their details)
+      const saved = await ctx.storage.list({ prefix: 'trust:' });
+      const records = [...saved.values()].flat();
+      this.trust.importRecords(records);
+      console.log(`[hub] restored ${this.trust.trains.size} TRUST records`);
     });
   }
 
@@ -82,6 +87,7 @@ export class TrakzHub extends DurableObject {
   persistLearned(force = false) {
     if (!force && Date.now() - this.lastPersist < PERSIST_MS) return;
     this.lastPersist = Date.now();
+    this.persistTrust();
     const rows = this.learner.takeDirty();
     if (!rows.length) return;
     try {
@@ -95,6 +101,24 @@ export class TrakzHub extends DurableObject {
       console.log(`[hub] saved ${rows.length} learned berth positions`);
     } catch (err) {
       console.warn('[hub] saving learned berths failed:', err.message);
+    }
+  }
+
+  // A few large values every 5 minutes (not one row per train) keeps storage writes low.
+  async persistTrust() {
+    try {
+      const recs = this.trust.exportRecords();
+      const CHUNK = 40; // ~2 KB per record: keeps each value well under the storage size limit
+      const entries = {};
+      for (let i = 0; i * CHUNK < recs.length; i++) entries[`trust:${i}`] = recs.slice(i * CHUNK, (i + 1) * CHUNK);
+      const old = await this.ctx.storage.list({ prefix: 'trust:' });
+      const stale = [...old.keys()].filter((k) => !(k in entries));
+      for (let i = 0; i < Object.keys(entries).length; i += 100) {
+        await this.ctx.storage.put(Object.fromEntries(Object.entries(entries).slice(i, i + 100)));
+      }
+      if (stale.length) await this.ctx.storage.delete(stale);
+    } catch (err) {
+      console.warn('[hub] saving TRUST records failed:', err.message);
     }
   }
 

@@ -72,6 +72,15 @@ export function dayLabel(date) {
   return new Date(dateWallMs(date)).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
 }
 
+/** Rough distance in km between {la, lo} station and {lat, lon} train-like points. */
+export function km(a, b) {
+  const lat1 = a.la ?? a.lat, lon1 = a.lo ?? a.lon, lat2 = b.la ?? b.lat, lon2 = b.lo ?? b.lon;
+  const x = (lon2 - lon1) * Math.cos(((lat1 + lat2) / 2) * Math.PI / 180);
+  return Math.sqrt(x * x + (lat2 - lat1) ** 2) * 111.2;
+}
+// A headcode-only match (no TRUST link) must be this close to the station / route
+export const HEADCODE_MATCH_KM = 60;
+
 export async function getJSON(url) {
   const res = await fetch(url);
   if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });

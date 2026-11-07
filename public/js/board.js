@@ -1,6 +1,6 @@
 // Station board: departures / arrivals at a station in an adjustable time window, with live status.
 import { state, emit } from './state.js';
-import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage } from './util.js';
+import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, HEADCODE_MATCH_KM } from './util.js';
 import { stationCalls, ttIndex } from './timetable.js';
 import { fetchTrust } from './live.js';
 
@@ -116,7 +116,6 @@ export function statusFor(call, mode, live, stanoxes) {
     if (v > 0) return { text: `Exp ${fmtWall(sched + v * 60_000)}`, cls: v >= 5 ? 'late' : 'warn' };
     return { text: 'On time', cls: 'ok' };
   }
-  if (sched < now - 10 * 60_000 && call.startW < now) return { text: 'No report', cls: 'muted' };
   return { text: '', cls: '' };
 }
 
@@ -124,9 +123,10 @@ export function statusFor(call, mode, live, stanoxes) {
 function liveTrainIndex() {
   const byKey = new Map();
   const byHc = new Map();
+  const st = state.stationByCrs.get(board.crs);
   for (const t of state.trains.values()) {
     if (t.details?.uid) byKey.set(`${t.details.uid}@${t.details.runDate}`, t.id);
-    else if (t.lat !== null) {
+    else if (t.lat !== null && st && km(st, t) <= HEADCODE_MATCH_KM) {
       if (!byHc.has(t.descr)) byHc.set(t.descr, []);
       byHc.get(t.descr).push(t.id);
     }

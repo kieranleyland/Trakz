@@ -10,6 +10,14 @@ export const STYLES = {
   satellite: { label: 'Satellite', url: 'mapbox://styles/mapbox/satellite-streets-v12' },
 };
 const UK_BOUNDS = [[-8.7, 49.8], [1.9, 60.9]];
+
+// OpenRailwayMap overlays (OpenStreetMap data, CC-BY-SA): track layout and lineside signals incl. repeaters
+const ORM_ATTR = 'Railway data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, style <a href="https://www.openrailwaymap.org/">OpenRailwayMap</a> (CC-BY-SA)';
+export const OVERLAYS = {
+  lines: { label: 'Railway lines', tiles: 'standard', minzoom: 5 },
+  signals: { label: 'Signals', tiles: 'signals', minzoom: 11, hint: 'zoom in to see them' },
+};
+const overlayOn = (k) => storage.get(`trakz.overlay.${k}`, k === 'signals');
 const LABEL_ZOOM = 9.5;
 const FONT = ['DIN Pro Bold', 'Arial Unicode MS Bold'];
 
@@ -37,6 +45,7 @@ export function initMap(container, cfg) {
     logoPosition: 'bottom-right',
     projection: 'mercator',
   });
+  window.__trakzMap = map; // handle for automated screenshots / debugging
   map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'bottom-right');
   map.addControl(new mapboxgl.GeolocateControl({ positionOptions: { enableHighAccuracy: false }, showUserHeading: false }), 'bottom-right');
   map.on('style.load', () => {
@@ -50,6 +59,12 @@ export function initMap(container, cfg) {
   wireInteractions();
   return map;
 }
+
+export function setOverlay(key, on) {
+  storage.set(`trakz.overlay.${key}`, on);
+  if (ready && map.getLayer(`orm-${key}`)) map.setLayoutProperty(`orm-${key}`, 'visibility', on ? 'visible' : 'none');
+}
+export const isOverlayOn = overlayOn;
 
 export function setStyle(key) {
   if (!map || !STYLES[key]) return;
@@ -78,6 +93,21 @@ function addLayers() {
   const dark = /dark|satellite/.test(map.getStyle()?.sprite || '') || storage.get('trakz.style', '') === 'dark';
   const ink = dark ? '#f1f3f5' : '#212529';
   const paper = dark ? '#1b1f27' : '#ffffff';
+
+  for (const [k, o] of Object.entries(OVERLAYS)) {
+    map.addSource(`orm-${k}`, {
+      type: 'raster',
+      tiles: ['a', 'b', 'c'].map((s) => `https://${s}.tiles.openrailwaymap.org/${o.tiles}/{z}/{x}/{y}.png`),
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: ORM_ATTR,
+    });
+    map.addLayer({
+      id: `orm-${k}`, type: 'raster', source: `orm-${k}`, minzoom: o.minzoom,
+      layout: { visibility: overlayOn(k) ? 'visible' : 'none' },
+      paint: { 'raster-opacity': k === 'lines' ? 0.75 : 1 },
+    });
+  }
 
   map.addSource('stations', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addSource('trail', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });

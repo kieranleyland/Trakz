@@ -33,6 +33,13 @@ const fs = require('fs');
     await p.screenshot({ path: 'shots/3-train.png' });
     console.log('train:', (await p.textContent('#panel-body')).replace(/\s+/g, ' ').slice(0, 400));
   }
+  // Signals overlay, zoomed in at Clapham Junction
+  await p.goto(`${base}/#station/CLJ`, { waitUntil: 'networkidle' });
+  await p.waitForTimeout(4000);
+  await p.evaluate(() => window.__trakzMap.jumpTo({ center: [-0.1705, 51.4642], zoom: 16 }));
+  await p.waitForTimeout(9000);
+  await p.screenshot({ path: 'shots/6-signals.png' });
+
   const m = await b.newPage({ ...devices['Pixel 7'] });
   watch(m, 'mobile');
   await m.goto(`${base}/#station/WIM`, { waitUntil: 'networkidle' });
@@ -42,5 +49,14 @@ const fs = require('fs');
   await m.waitForTimeout(6000);
   await m.screenshot({ path: 'shots/5-mobile-home.png' });
   console.log('errors:\n' + [...new Set(errs)].slice(0, 25).join('\n'));
+  // Also print screenshots into the log as JPEG/base64 (artifacts are not always downloadable)
+  const q = await b.newPage();
+  for (const f of fs.readdirSync('shots').filter((x) => x.endsWith('.png')).sort()) {
+    const data = fs.readFileSync(`shots/${f}`).toString('base64');
+    await q.setContent(`<img id=i src="data:image/png;base64,${data}">`);
+    const jpg = await q.locator('#i').screenshot({ type: 'jpeg', quality: 60 });
+    const b64 = jpg.toString('base64');
+    for (let i = 0; i < b64.length; i += 8000) console.log(`IMG ${f} ${i / 8000} ${b64.slice(i, i + 8000)}`);
+  }
   await b.close();
 })();

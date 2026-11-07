@@ -155,6 +155,21 @@ export class TrustBook {
     return changed;
   }
 
+  /** Records worth keeping across a restart (activations are only sent when a train starts). */
+  exportRecords() {
+    return [...this.trains.values()].filter((r) => r.uid || r.lastStanox);
+  }
+
+  importRecords(records) {
+    for (const r of records) {
+      if (!r?.trainId || this.trains.has(r.trainId)) continue;
+      const nr = this.#get(r.trainId);
+      Object.assign(nr, r);
+      if (nr.uid) this.byUid.set(`${nr.uid}@${nr.runDate}`, nr.trainId);
+    }
+    this.prune();
+  }
+
   prune() {
     const now = this.now();
     for (const [id, r] of this.trains) {
