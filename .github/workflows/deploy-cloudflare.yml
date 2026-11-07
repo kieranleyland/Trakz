@@ -57,6 +57,24 @@ jobs:
       - run: npm ci
         if: steps.check.outputs.ok == 'true'
 
+      - name: Verify Cloudflare access
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          api() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4$1"; }
+          acct="$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]')"
+          [ "$acct" != "$CLOUDFLARE_ACCOUNT_ID" ] && echo "::warning::CLOUDFLARE_ACCOUNT_ID contains spaces or newlines"
+          echo "Account ID secret: ${#acct} characters (should be 32), hex only: $([[ "$acct" =~ ^[0-9a-f]{32}$ ]] && echo yes || echo NO)"
+          echo "--- token (user-owned):    $(api /user/tokens/verify | jq -c '{success, status: .result.status, errors: [.errors[]?.message]}')"
+          echo "--- token (account-owned): $(api /accounts/$acct/tokens/verify | jq -c '{success, status: .result.status, errors: [.errors[]?.message]}')"
+          echo "--- accounts this token can see:"
+          api /accounts | jq -r --arg a "$acct" '.result[]? | "  \(.name)  id=\(.id[0:4])…\(.id[-4:])  \(if .id == $a then "<-- MATCHES your CLOUDFLARE_ACCOUNT_ID" else "" end)"'
+          ok=1
+          w=$(api /accounts/$acct/workers/scripts | jq -c '{success, errors: [.errors[]?.message]}'); echo "--- Workers Scripts access: $w"
+          p=$(api /accounts/$acct/pages/projects | jq -c '{success, errors: [.errors[]?.message]}'); echo "--- Cloudflare Pages access: $p"
+          echo "$w" | grep -q '"success":true' || { echo "::error::Token cannot access Workers on this account. Check the Account ID and give the token 'Account > Workers Scripts > Edit' for that account."; ok=0; }
+          echo "$p" | grep -q '"success":true' || { echo "::error::Token cannot access Pages on this account. Give the token 'Account > Cloudflare Pages > Edit' for that account."; ok=0; }
+          [ $ok = 1 ]
+
       - name: Deploy feed worker (Durable Object)
         if: steps.check.outputs.ok == 'true'
         run: npx wrangler deploy -c cloudflare/feed-worker/wrangler.toml
