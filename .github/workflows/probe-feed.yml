@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "stomp, schedule, build (test the site build) or tiles (check OpenRailwayMap tiles)"
+        description: "stomp, schedule, build (test the site build) or signals (OpenStreetMap signal data)"
         default: stomp
       topic:
         description: STOMP topic (stomp) or SCHEDULE type (schedule)
@@ -29,13 +29,8 @@ jobs:
           NR_USERNAME: ${{ secrets.NR_USERNAME }}
           NR_PASSWORD: ${{ secrets.NR_PASSWORD }}
         run: |
-          if [ "${{ inputs.what }}" = tiles ]; then
-            # z/x/y tiles: Clapham Junction (z16, z17), Frankfurt Hbf (z16) for comparison
-            for t in signals/16/32736/21805 signals/17/65473/43610 signals/16/34345/22195 standard/16/32736/21805; do
-              curl -sS -o /tmp/t.png -w "$t %{http_code} %{content_type} %{size_download} bytes\n" "https://a.tiles.openrailwaymap.org/$t.png"
-              python3 -c "import zlib,struct;d=open('/tmp/t.png','rb').read();print('  png ok' if d[:4]==b'\x89PNG' else '  not png', len(d))"
-            done
-            curl -sS -o /dev/null -w "openrailwaymap.app %{http_code}\n" https://openrailwaymap.app/ || true
+          if [ "${{ inputs.what }}" = signals ]; then
+            node scripts/probe-signals.js
           elif [ "${{ inputs.what }}" = build ]; then
             /usr/bin/time -v npm run build:pages 2>&1 | grep -E "\[|Maximum resident|Elapsed"
             echo "files: $(find dist -type f | wc -l)  size: $(du -sh dist | cut -f1)"
