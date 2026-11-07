@@ -29,7 +29,11 @@ function haversineKm(a, b) {
 }
 export { haversineKm };
 
-export function buildLocationIndex({ smart = [], corpus = [], stations = [], extra = [] }) {
+/**
+ * Compile reference data into a compact, JSON-serialisable index:
+ * { v, locs: [[lat, lon, name, crs, platform]], steps: {"TD:FROM:TO": i}, berths: {"TD:BERTH": i}, stats }
+ */
+export function compileLocations({ smart = [], corpus = [], stations = [], extra = [] }) {
   // CRS -> station
   const byCrs = new Map();
   for (const s of stations) {
@@ -69,12 +73,26 @@ export function buildLocationIndex({ smart = [], corpus = [], stations = [], ext
     if (!stanoxLoc.has(stanox)) stanoxLoc.set(stanox, { lat: e.lat, lon: e.lon, name: e.name || stanoxName.get(stanox) || stanox });
   }
 
-  // Step and berth lookups
-  const stepLoc = new Map(); // "TD:FROM:TO" -> loc
-  const berthCandidates = new Map(); // "TD:BERTH" -> [{loc}]
-  const addCandidate = (key, loc) => {
+  // Interned location table (one entry per STANOX + platform)
+  const locs = [];
+  const locIdx = new Map();
+  const intern = (stanox, platform) => {
+    const key = `${stanox}|${platform}`;
+    let i = locIdx.get(key);
+    if (i === undefined) {
+      const b = stanoxLoc.get(stanox);
+      i = locs.length;
+      locs.push([b.lat, b.lon, b.name, b.crs || '', platform || '']);
+      locIdx.set(key, i);
+    }
+    return i;
+  };
+
+  const steps = {};
+  const berthCandidates = new Map(); // "TD:BERTH" -> [{stanox, platform}]
+  const addCandidate = (key, c) => {
     if (!berthCandidates.has(key)) berthCandidates.set(key, []);
-    berthCandidates.get(key).push(loc);
+    berthCandidates.get(key).push(c);
   };
 
   for (const row of smart) {
@@ -82,46 +100,71 @@ export function buildLocationIndex({ smart = [], corpus = [], stations = [], ext
     const from = clean(row.FROMBERTH);
     const to = clean(row.TOBERTH);
     const stanox = normStanox(row.STANOX);
-    if (!td || !stanox) continue;
-    const base = stanoxLoc.get(stanox);
-    if (!base) continue;
+    if (!td || !stanox || !stanoxLoc.has(stanox)) continue;
     const platform = clean(row.PLATFORM);
-    const loc = { lat: base.lat, lon: base.lon, name: base.name, crs: base.crs, stanox, platform: platform || undefined };
-    if (from && to) stepLoc.set(`${td}:${from}:${to}`, loc);
+    if (from && to) steps[`${td}:${from}:${to}`] = intern(stanox, platform);
     // EVENT: A/B = arrive, C/D = depart. On arrival the train sits in TOBERTH at the location;
     // on departure the train was in FROMBERTH at the location.
     const ev = clean(row.EVENT).toUpperCase();
-    if (to && (ev === 'A' || ev === 'B' || !ev)) addCandidate(`${td}:${to}`, loc);
-    if (from && (ev === 'C' || ev === 'D' || !ev)) addCandidate(`${td}:${from}`, loc);
+    if (to && (ev === 'A' || ev === 'B' || !ev)) addCandidate(`${td}:${to}`, { stanox, platform });
+    if (from && (ev === 'C' || ev === 'D' || !ev)) addCandidate(`${td}:${from}`, { stanox, platform });
   }
 
-  // Reduce berth candidates to a single location: use the most frequent STANOX.
-  const berthLoc = new Map();
-  for (const [key, locs] of berthCandidates) {
+  // Reduce berth candidates to a single location: the most frequent STANOX, preferring one with a platform.
+  const berths = {};
+  for (const [key, cands] of berthCandidates) {
     const counts = new Map();
-    for (const l of locs) counts.set(l.stanox, (counts.get(l.stanox) || 0) + 1);
+    for (const c of cands) counts.set(c.stanox, (counts.get(c.stanox) || 0) + 1);
     const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
-    const pick = locs.find((l) => l.stanox === best && l.platform) || locs.find((l) => l.stanox === best);
-    berthLoc.set(key, pick);
+    const pick = cands.find((c) => c.stanox === best && c.platform) || cands.find((c) => c.stanox === best);
+    berths[key] = intern(pick.stanox, pick.platform);
   }
 
   return {
+    v: 1,
+    builtAt: new Date().toISOString(),
     stats: {
       stations: byCrs.size,
       stanoxWithCoords: stanoxLoc.size,
-      steps: stepLoc.size,
-      berths: berthLoc.size,
+      steps: Object.keys(steps).length,
+      berths: Object.keys(berths).length,
     },
+    locs,
+    steps,
+    berths,
+  };
+}
+
+/** Wrap a compact index (from compileLocations) with lookup functions. */
+export function locationIndexFromCompact(compact) {
+  const cache = new Map();
+  const loc = (i) => {
+    if (i === undefined) return null;
+    let l = cache.get(i);
+    if (!l) {
+      const [lat, lon, name, crs, platform] = compact.locs[i];
+      l = { lat, lon, name, crs: crs || undefined, platform: platform || undefined };
+      cache.set(i, l);
+    }
+    return l;
+  };
+  return {
+    stats: compact.stats,
+    builtAt: compact.builtAt,
     /** Location for a train stepping from -> to in area td. */
     forStep(td, from, to) {
-      return stepLoc.get(`${td}:${from}:${to}`) || berthLoc.get(`${td}:${to}`) || null;
+      return loc(compact.steps[`${td}:${from}:${to}`]) || loc(compact.berths[`${td}:${to}`]);
     },
     /** Location for a train sitting in berth. */
     forBerth(td, berth) {
-      return berthLoc.get(`${td}:${berth}`) || null;
-    },
-    stanoxName(stanox) {
-      return stanoxName.get(normStanox(stanox)) || null;
+      return loc(compact.berths[`${td}:${berth}`]);
     },
   };
+}
+
+export const emptyLocationIndex = () =>
+  locationIndexFromCompact({ v: 1, stats: { stations: 0, stanoxWithCoords: 0, steps: 0, berths: 0 }, locs: [], steps: {}, berths: {} });
+
+export function buildLocationIndex(ref) {
+  return locationIndexFromCompact(compileLocations(ref));
 }

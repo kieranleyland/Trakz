@@ -37,7 +37,7 @@ Each train gets a **precision**:
 When a train leaves one TD area and is interposed in the next with the same headcode, Trakz hands
 it over, keeping its history, so it doesn't flicker or appear twice.
 
-## Getting started
+## Running on your own computer
 
 1. **Register** for a free account at <https://publicdatafeeds.networkrail.co.uk/> and subscribe to
    the **TD** feed (all areas).
@@ -58,6 +58,45 @@ it over, keeping its history, so it doesn't flicker or appear twice.
    (`npm run refdata` forces a refresh). Then open <http://localhost:3000>.
 
 Requires Node.js 22 or later.
+
+## Run it online on Cloudflare (no PC needed)
+
+Trakz can run entirely on Cloudflare, so it keeps tracking trains around the clock and you open it
+from your phone like any website or app. Everything below can be done in a phone browser.
+
+```
+Browser / Android app ──▶ Cloudflare Pages "trakz"   (map + /api, /ws functions)
+                                   │ Durable Object binding
+                                   ▼
+                          Worker "trakz-feed" ─ TrakzHub Durable Object
+                          (always-on STOMP connection to Network Rail, tracker, WebSocket fan-out)
+```
+
+**One-time setup**
+
+1. Create a free [Cloudflare account](https://dash.cloudflare.com/sign-up). Note your **Account ID**,
+   shown under *Workers & Pages* (or in the dashboard URL).
+2. Create an **API token**: *My Profile → API Tokens → Create Token → "Edit Cloudflare Workers"*
+   template, then **add** the permission *Account → Cloudflare Pages → Edit*.
+3. In this GitHub repo go to *Settings → Secrets and variables → Actions* and add four repository secrets:
+   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NR_USERNAME`, `NR_PASSWORD`.
+4. Go to *Actions → Deploy to Cloudflare → Run workflow*.
+
+The workflow tests the code, deploys the feed worker and its secrets, builds the berth-location
+index from SMART/CORPUS, and deploys the site to **https://trakz.pages.dev** (or `trakz-xxxx.pages.dev`
+if the name is taken; the workflow log shows the URL). It re-runs on every push to `main` and
+weekly, to keep the reference data fresh.
+
+**Install it on Android:** open the site in Chrome, tap ⋮ → *Add to Home screen* / *Install app*.
+It opens full-screen with its own icon, like a native app.
+
+**Cost:** the feed connection lives in one Durable Object that runs 24/7. That's roughly at the
+edge of the Workers Free plan's daily Durable Object allowance. If Cloudflare reports you've hit a
+limit, the Workers Paid plan ($5/month) covers it comfortably.
+
+Manual deploy from a computer, if you prefer: `npx wrangler login`, then
+`npm run deploy:feed`, `npx wrangler secret put NR_USERNAME -c cloudflare/feed-worker/wrangler.toml`
+(and `NR_PASSWORD`), then `npm run deploy:pages` with your NR credentials in `.env`.
 
 ## Features
 
@@ -109,6 +148,17 @@ a station. Junctions, yards and loops have no coordinates in the default data. A
 * `GET /api/trains`: all tracked trains plus status
 * `GET /api/status`: feed and tracker status
 * `WS /ws`: a `snapshot` on connect, then a `delta` (`upserts`, `removes`, `status`) every 2 s
+
+## Project layout
+
+| Path | |
+|---|---|
+| `src/tracker.js`, `src/locations.js`, `src/stomp-lite.js` | Core logic shared by the Node server and Cloudflare worker |
+| `src/server.js`, `src/feed.js`, `src/refdata.js` | Node server (local use) |
+| `cloudflare/feed-worker/` | Cloudflare Worker + `TrakzHub` Durable Object |
+| `functions/` | Cloudflare Pages Functions proxying `/api/*` and `/ws` to the hub |
+| `scripts/build-pages.js` | Builds `dist/` for Pages, including `data/locations.json` |
+| `public/` | Web app (installable PWA) |
 
 ## Development
 

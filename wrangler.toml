@@ -1,0 +1,11 @@
+# Cloudflare Pages project (static site in dist/ + Functions in functions/).
+# Build:  npm run build:pages     Deploy: npx wrangler pages deploy
+name = "trakz"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-09-01"
+
+# The hub Durable Object lives in the separate "trakz-feed" worker (cloudflare/feed-worker).
+[[durable_objects.bindings]]
+name = "TRAKZ_HUB"
+class_name = "TrakzHub"
+script_name = "trakz-feed"

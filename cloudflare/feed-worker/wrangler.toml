@@ -1,0 +1,19 @@
+# Durable Object worker holding the Network Rail TD feed connection.
+# Deploy:  npx wrangler deploy -c cloudflare/feed-worker/wrangler.toml
+# Secrets: npx wrangler secret put NR_USERNAME -c cloudflare/feed-worker/wrangler.toml   (and NR_PASSWORD)
+name = "trakz-feed"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+workers_dev = false
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "TRAKZ_HUB"
+class_name = "TrakzHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TrakzHub"]
+
+[observability]
+enabled = true

@@ -308,3 +308,8 @@ $('toggle-panel').addEventListener('click', () => {
   const collapsed = p.classList.toggle('collapsed');
   $('toggle-panel').setAttribute('aria-expanded', String(!collapsed));
 });
+
+// ---------- Installable app (PWA) ----------
+if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
