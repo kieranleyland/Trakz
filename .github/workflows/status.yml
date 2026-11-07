@@ -1,0 +1,11 @@
+name: Check live site
+
+on:
+  workflow_dispatch:
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Live status
+        run: curl -sS -m 30 https://trakz.pages.dev/api/status | jq .
