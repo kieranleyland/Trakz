@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.check.outputs.ok == 'true'
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         if: steps.check.outputs.ok == 'true'
         with:
@@ -70,7 +70,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = workflow_dispatch ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = push ] && git diff --name-only HEAD^ HEAD | grep -qE '^(cloudflare/|src/(tracker|locations|learner|trust|stomp-lite)\.js$|package-lock\.json$)'; then
+          elif [ "${{ github.event_name }}" = push ] && { ! git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null || git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" | grep -qE '^(cloudflare/|src/(tracker|locations|learner|trust|stomp-lite)\.js$|package-lock\.json$)'; }; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           else
             echo "deploy=false" >> "$GITHUB_OUTPUT"
