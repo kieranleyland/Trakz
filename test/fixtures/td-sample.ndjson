@@ -1,0 +1,8 @@
+{"t": 1762500000000, "body": [{"CC_MSG": {"area_id": "ZZ", "msg_type": "CC", "to": "0001", "descr": "2K15", "time": "1762500000000"}}, {"CT_MSG": {"area_id": "ZZ", "msg_type": "CT", "report_time": "1800", "time": "1762500000000"}}]}
+{"t": 1762500003000, "body": [{"CA_MSG": {"area_id": "ZZ", "msg_type": "CA", "from": "0001", "to": "0003", "descr": "2K15", "time": "1762500003000"}}]}
+{"t": 1762500006000, "body": [{"CA_MSG": {"area_id": "ZZ", "msg_type": "CA", "from": "0003", "to": "0005", "descr": "2K15", "time": "1762500006000"}}, {"CC_MSG": {"area_id": "ZZ", "msg_type": "CC", "to": "0001", "descr": "****", "time": "1762500006000"}}]}
+{"t": 1762500009000, "body": [{"CA_MSG": {"area_id": "ZZ", "msg_type": "CA", "from": "0005", "to": "0007", "descr": "2K15", "time": "1762500009000"}}]}
+{"t": 1762500012000, "body": [{"CA_MSG": {"area_id": "ZZ", "msg_type": "CA", "from": "0007", "to": "0009", "descr": "2K15", "time": "1762500012000"}}]}
+{"t": 1762500015000, "body": [{"CA_MSG": {"area_id": "ZZ", "msg_type": "CA", "from": "0009", "to": "0011", "descr": "2K15", "time": "1762500015000"}}]}
+{"t": 1762500018000, "body": [{"CB_MSG": {"area_id": "ZZ", "msg_type": "CB", "from": "0011", "descr": "2K15", "time": "1762500018000"}}, {"CC_MSG": {"area_id": "YY", "msg_type": "CC", "to": "0100", "descr": "2K15", "time": "1762500018000"}}]}
+{"t": 1762500021000, "body": [{"CA_MSG": {"area_id": "YY", "msg_type": "CA", "from": "0100", "to": "0102", "descr": "2K15", "time": "1762500021000"}}]}

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Trakz</title>
+  <meta name="description" content="Live UK train positions from Network Rail signalling (Train Describer) data">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="map" aria-label="Map of train positions"></div>
+
+  <aside id="panel" class="panel">
+    <header class="panel-head">
+      <div class="brand">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 2c-4 0-8 .5-8 4v9.5A3.5 3.5 0 0 0 7.5 19L6 20.5v.5h2.2l2-2h3.6l2 2H18v-.5L16.5 19a3.5 3.5 0 0 0 3.5-3.5V6c0-3.5-4-4-8-4Zm-4.5 15a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3.5-7H6V6h5v4Zm2 0V6h5v4h-5Zm3.5 7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z"/></svg>
+        <span>Trakz</span>
+      </div>
+      <button id="toggle-panel" class="icon-btn" aria-label="Toggle train list" aria-expanded="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+      </button>
+    </header>
+
+    <div id="status" class="status" role="status">
+      <span class="dot"></span><span id="status-text">Connecting…</span>
+    </div>
+
+    <div class="stats">
+      <div><b id="stat-trains">–</b><span>tracked</span></div>
+      <div><b id="stat-placed">–</b><span>on map</span></div>
+      <div><b id="stat-rate">–</b><span>msgs/min</span></div>
+      <div><b id="stat-areas">–</b><span>TD areas</span></div>
+    </div>
+
+    <div class="controls">
+      <input id="search" type="search" placeholder="Search headcode, place or TD area" autocomplete="off" spellcheck="false">
+      <div id="class-filters" class="chips" role="group" aria-label="Filter by train class"></div>
+      <label class="check"><input type="checkbox" id="show-approx" checked> Show approximate positions</label>
+      <label class="check"><input type="checkbox" id="show-rail"> Show railway lines (OpenRailwayMap)</label>
+    </div>
+
+    <ul id="list" class="list" aria-label="Trains"></ul>
+
+    <footer class="foot">
+      Signalling data: Network Rail Open Data (TD feed), OGL v3.0. Positions are per signal berth and update as trains step between berths.
+    </footer>
+  </aside>
+
+  <section id="detail" class="detail" hidden aria-live="polite"></section>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="app.js" type="module"></script>
+</body>
+</html>

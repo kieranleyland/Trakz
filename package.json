@@ -1,0 +1,23 @@
+{
+  "name": "trakz",
+  "version": "0.1.0",
+  "description": "Live map of UK train positions from Network Rail Train Describer (signalling berth) data",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "dev": "node --watch --env-file-if-exists=.env src/server.js",
+    "refdata": "node --env-file-if-exists=.env src/refdata.js --refresh",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "leaflet": "1.9.4",
+    "stompit": "1.0.0",
+    "uk-railway-stations": "1.12.0",
+    "ws": "8.22.0"
+  },
+  "license": "MIT"
+}
