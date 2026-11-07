@@ -9,6 +9,14 @@ jobs:
     steps:
       - name: Live status
         run: curl -sS -m 30 https://trakz.pages.dev/api/status | jq .
+      - name: Train summary
+        run: |
+          curl -sS -m 30 https://trakz.pages.dev/api/trains | jq -c '.trains as $t | {
+            trains: ($t | length),
+            withDetails: ([$t[] | select(.details != null)] | length),
+            byPrecision: ($t | group_by(.precision) | map({(.[0].precision): length}) | add),
+            sample: [$t[] | select(.details != null and .precision == "estimated") | {descr, location, origin: .details.origin, running: .details.variation, last: .details.lastReport}][0:3]
+          }'
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
