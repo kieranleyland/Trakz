@@ -5,8 +5,8 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    # Weekly rebuild so the SMART/CORPUS location index stays current (Mondays 04:17 UTC)
-    - cron: '17 4 * * 1'
+    # Daily rebuild of the site: today's timetable (SCHEDULE) and fresh SMART/CORPUS data (03:41 UTC)
+    - cron: '41 3 * * *'
 
 concurrency:
   group: deploy-cloudflare
@@ -32,6 +32,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       NR_USERNAME: ${{ secrets.NR_USERNAME }}
       NR_PASSWORD: ${{ secrets.NR_PASSWORD }}
+      MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}
     steps:
       - name: Check secrets
         id: check
@@ -46,9 +47,13 @@ jobs:
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
+          [ -z "$MAPBOX_TOKEN" ] && echo "::warning::MAPBOX_TOKEN secret is not set: the map background will not load."
+          true
 
       - uses: actions/checkout@v4
         if: steps.check.outputs.ok == 'true'
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         if: steps.check.outputs.ok == 'true'
         with:
@@ -56,6 +61,21 @@ jobs:
           cache: npm
       - run: npm ci
         if: steps.check.outputs.ok == 'true'
+
+      # Redeploying the feed worker restarts the live hub (trains and TRUST details reset),
+      # so only do it when its code changed, or when run by hand.
+      - name: Does the feed worker need deploying?
+        id: worker
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = push ] && git diff --name-only HEAD^ HEAD | grep -qE '^(cloudflare/|src/(tracker|locations|learner|trust|stomp-lite)\.js$|package-lock\.json$)'; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "Feed worker unchanged: not redeploying it."
+          fi
 
       - name: Verify Cloudflare access
         if: steps.check.outputs.ok == 'true'
@@ -87,17 +107,17 @@ jobs:
           [ $ok = 1 ]
 
       - name: Deploy feed worker (Durable Object)
-        if: steps.check.outputs.ok == 'true'
+        if: steps.check.outputs.ok == 'true' && steps.worker.outputs.deploy == 'true'
         run: npx wrangler deploy -c cloudflare/feed-worker/wrangler.toml
 
       - name: Set feed worker secrets
-        if: steps.check.outputs.ok == 'true'
+        if: steps.check.outputs.ok == 'true' && steps.worker.outputs.deploy == 'true'
         run: |
           node -e 'process.stdout.write(JSON.stringify({NR_USERNAME:process.env.NR_USERNAME,NR_PASSWORD:process.env.NR_PASSWORD}))' > secrets.json
           npx wrangler secret bulk secrets.json -c cloudflare/feed-worker/wrangler.toml
           rm secrets.json
 
-      - name: Build site and location index
+      - name: Build site, location index and timetable
         if: steps.check.outputs.ok == 'true'
         env:
           TRAKZ_REQUIRE_INDEX: '1'

@@ -1,0 +1,171 @@
+// Train panel: a live train (from the map) and/or a timetabled service (from a station board).
+import { state, emit, isApprox } from './state.js';
+import { esc, operatorName, classLabel, classColor, fmtWall, fmtUk, ago, wallNow, wallDate } from './util.js';
+import { service, guessService, ttIndex } from './timetable.js';
+import { fetchTrust } from './live.js';
+import { statusFor } from './board.js';
+
+const panel = { el: null, id: null, svc: null, key: null, live: null, timer: null, token: 0 };
+
+export function closeTrain() {
+  panel.token++;
+  panel.el = null;
+  clearInterval(panel.timer);
+  panel.timer = null;
+  panel.id = null;
+  panel.svc = null;
+  panel.key = null;
+}
+
+/** Open for a live train (id) or a timetabled service ({uid, date}). */
+export async function openTrain(el, { id = null, uid = null, date = null } = {}) {
+  const token = ++panel.token;
+  panel.el = el;
+  panel.id = id;
+  panel.svc = null;
+  panel.live = null;
+  panel.key = uid && date ? `${uid}@${date}` : null;
+  render();
+  const t = id && state.trains.get(id);
+  if (!uid && t?.details?.uid) { uid = t.details.uid; date = t.details.runDate; }
+  let svc = uid ? await service(uid, date) : null;
+  if (!svc && t) {
+    const { dates } = await ttIndex();
+    const now = wallNow();
+    const want = [wallDate(now - 86_400_000), wallDate(now)].filter((d) => dates.includes(d));
+    svc = await guessService(t, want, now, state.stationByCrs);
+  }
+  if (token !== panel.token) return;
+  panel.svc = svc;
+  if (svc) panel.key = `${svc.uid}@${svc.date}`;
+  await refreshLive();
+  if (token !== panel.token) return;
+  render();
+  clearInterval(panel.timer);
+  panel.timer = setInterval(() => refreshLive().then(render), 30_000);
+}
+
+async function refreshLive() {
+  if (!panel.key) return;
+  panel.live = (await fetchTrust([panel.key]))[panel.key] || null;
+}
+
+function punctuality(d, live) {
+  const cancelled = d?.cancelled || live?.x;
+  if (cancelled) return { text: 'Cancelled', cls: 'bad' };
+  if (d?.offRoute) return { text: 'Off route', cls: 'late' };
+  const v = live?.v ?? d?.variation;
+  if (v === null || v === undefined) return null;
+  if (v > 0) return { text: `${v} min late`, cls: v >= 5 ? 'late' : 'warn' };
+  if (v < 0) return { text: `${-v} min early`, cls: 'ok' };
+  return { text: 'On time', cls: 'ok' };
+}
+
+function placeText(t) {
+  if (!t || !t.location) return null;
+  if (t.precision === 'approx') return `Beyond ${t.location}`;
+  if (t.precision === 'estimated') return t.location.includes(' – ') ? `Between ${t.location.replace(' – ', ' and ')}` : `Near ${t.location}`;
+  return t.platform ? `At ${t.location}, platform ${t.platform}` : `At ${t.location}`;
+}
+
+export function render() {
+  const el = panel.el;
+  if (!el) return;
+  const t = panel.id ? state.trains.get(panel.id) : null;
+  const svc = panel.svc;
+  const d = t?.details;
+  const live = panel.live;
+  const descr = t?.descr || svc?.hc || '';
+  const cls = descr[0];
+  const first = svc?.calls[0];
+  const last = svc?.calls.at(-1);
+  const title = svc ? `${fmtWall(first.depW ?? first.arrW)} ${first.name} → ${last.name}` : t ? classLabel(cls) : 'Train';
+  const op = svc ? operatorName(svc.atoc) : '';
+  const p = punctuality(d, live);
+  const where = placeText(t);
+  const now = wallNow();
+
+  // Calling points with live progress
+  let callsHtml = '';
+  if (svc) {
+    let nextFound = false;
+    const statuses = svc.calls.map((c, i) => {
+      const st = c.crs ? state.stationByCrs.get(c.crs) : null;
+      const mode = i === svc.calls.length - 1 ? 'arr' : 'dep';
+      return statusFor({ ...c, flags: svc.flags, startW: first.depW ?? now }, mode, live, st?.sx || []);
+    });
+    // Everything before the last reported stop has been passed, even without its own report
+    let lastDone = -1;
+    statuses.forEach((x, i) => { if (x.done) lastDone = i; });
+    callsHtml = svc.calls.map((c, i) => {
+      const mode = i === svc.calls.length - 1 ? 'arr' : 'dep';
+      let s = statuses[i];
+      const passed = s.done || i < lastDone || Boolean(live?.t);
+      if (passed && !s.done) s = { text: '', cls: '' };
+      let cur = '';
+      if (!passed && !nextFound && live) { cur = 'next'; nextFound = true; }
+      const sched = mode === 'dep' ? c.depW : c.arrW;
+      return `
+        <li class="${passed ? 'passed' : ''} ${cur}">
+          <span class="dot" aria-hidden="true"></span>
+          <span class="time"><b>${fmtWall(sched)}</b>${s.text ? `<small class="st ${s.cls}">${esc(s.text.replace(/^(Departed|Arrived) /, ''))}</small>` : ''}</span>
+          <span class="name">${c.crs ? `<button class="link" data-crs="${esc(c.crs)}">${esc(c.name)}</button>` : esc(c.name)}</span>
+          <span class="plat">${c.plat ? `Plat ${esc(c.plat)}` : ''}</span>
+        </li>`;
+    }).join('');
+  }
+
+  const precisionText = t && {
+    berth: 'Position from the signal section the train is in.',
+    estimated: 'Position estimated from the signal section it is in, learned from earlier trains on this line.',
+    approx: `Past its last known position by ${t.berthsSinceFix} signal section${t.berthsSinceFix === 1 ? '' : 's'}.`,
+    none: 'This signal section has no known position yet.',
+  }[t.precision];
+  const rtt = svc && /^[A-Z]\d{5}$/.test(svc.uid)
+    ? `<a href="https://www.realtimetrains.co.uk/service/gb-nr:${esc(svc.uid)}/${esc(svc.date)}/detailed" target="_blank" rel="noopener">Open on Realtime Trains ↗</a>`
+    : '';
+
+  el.innerHTML = `
+    <header class="panel-top">
+      <button class="icon-btn back" data-act="back" aria-label="Back">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
+      </button>
+      <div class="titles">
+        <h2><span class="hc ${t && isApprox(t) ? 'approx' : ''}" style="--cls:${classColor(cls)}">${esc(descr)}</span> ${esc(title)}</h2>
+        <p class="sub">${esc([op, svc ? classLabel(cls) : '', svc?.flags.includes('B') ? 'Bus' : ''].filter(Boolean).join(' · '))}</p>
+      </div>
+    </header>
+    <div class="facts">
+      ${p ? `<span class="pill ${p.cls}">${esc(p.text)}</span>` : ''}
+      ${where ? `<span class="pill neutral">${esc(where)}</span>` : t ? '<span class="pill neutral">Position unknown</span>' : '<span class="pill neutral">Not on the map now</span>'}
+    </div>
+    ${t ? `<div class="actions">
+      <button class="btn" data-act="zoom">Show on map</button>
+      <button class="btn ${state.follow ? 'on' : ''}" data-act="follow" aria-pressed="${state.follow}">${state.follow ? 'Following' : 'Follow'}</button>
+    </div>` : ''}
+    ${svc ? `<h3 class="section">Calling at</h3><ol class="calls">${callsHtml}</ol>`
+      : `<p class="note">${t ? 'Looking up this train in the timetable…' : 'Timetable not found for this train.'}</p>`}
+    ${d?.cancelled ? `<p class="note bad">Cancelled${d.cancelAt ? ` at ${esc(d.cancelAt)}` : ''}${d.cancelReason ? ` (reason code ${esc(d.cancelReason)})` : ''}.</p>` : ''}
+    <details class="more">
+      <summary>Technical details</summary>
+      <dl>
+        ${t ? `<dt>Signalling</dt><dd>${esc(t.area)} berth ${t.fromBerth ? `${esc(t.fromBerth)} → ` : ''}${esc(t.berth)}</dd>
+        <dt>Last movement</dt><dd>${fmtUk(t.updated, true)} (${ago(t.updated)})</dd>` : ''}
+        ${d?.lastReport ? `<dt>Last TRUST report</dt><dd>${esc(d.lastEvent === 'DEPARTURE' ? 'Departed' : d.lastEvent === 'ARRIVAL' ? 'Arrived' : 'At')} ${esc(d.lastReport)}${d.lastTime ? ` ${fmtWall(d.lastTime)}` : ''}</dd>` : ''}
+        ${svc ? `<dt>Train UID</dt><dd>${esc(svc.uid)} (${esc(svc.date)})</dd>` : ''}
+        ${d?.trainId ? `<dt>TRUST ID</dt><dd>${esc(d.trainId)}</dd>` : ''}
+        ${!d && svc && t ? '<dt>Timetable link</dt><dd>Matched by headcode and location</dd>' : ''}
+      </dl>
+      ${precisionText ? `<p class="note">${esc(precisionText)}</p>` : ''}
+      ${rtt ? `<p class="note">${rtt}</p>` : ''}
+    </details>`;
+  el.querySelector('[data-act="back"]').onclick = () => emit('back');
+  el.querySelector('[data-act="zoom"]')?.addEventListener('click', () => emit('zoom-train', panel.id));
+  el.querySelector('[data-act="follow"]')?.addEventListener('click', () => emit('follow', !state.follow));
+  el.querySelectorAll('[data-crs]').forEach((b) => (b.onclick = () => emit('select-station', { crs: b.dataset.crs, fly: true })));
+}
+
+export function trainChanged(id) {
+  if (panel.id && panel.id === id && panel.el) render();
+}
+export const currentTrainId = () => panel.id;

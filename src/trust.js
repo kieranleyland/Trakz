@@ -21,6 +21,7 @@ export class TrustBook {
     this.now = now;
     this.trains = new Map(); // train_id -> record
     this.byHeadcode = new Map(); // headcode -> Set(train_id)
+    this.byUid = new Map(); // "uid@runDate" -> train_id
     this.stats = { messages: 0, activations: 0, movements: 0, cancellations: 0, lastMessageAt: 0 };
   }
 
@@ -40,6 +41,7 @@ export class TrustBook {
     const r = this.trains.get(trainId);
     if (!r) return;
     this.trains.delete(trainId);
+    if (r.uid && this.byUid.get(`${r.uid}@${r.runDate}`) === trainId) this.byUid.delete(`${r.uid}@${r.runDate}`);
     this.byHeadcode.get(r.headcode)?.delete(trainId);
     if (!this.byHeadcode.get(r.headcode)?.size) this.byHeadcode.delete(r.headcode);
   }
@@ -83,7 +85,9 @@ export class TrustBook {
           this.stats.activations++;
           r.uid = trim(b.train_uid);
           r.serviceCode = trim(b.train_service_code);
-          r.scheduleDate = trim(b.schedule_start_date);
+          // tp_origin_timestamp is the date the train starts (schedule_start_date is when the schedule begins)
+          r.runDate = trim(b.tp_origin_timestamp) || trim(b.schedule_start_date);
+          if (r.uid) this.byUid.set(`${r.uid}@${r.runDate}`, r.trainId);
           r.originStanox = trim(b.sched_origin_stanox);
           r.originDep = num(b.origin_dep_timestamp);
           r.scheduleType = trim(b.schedule_type);
@@ -101,6 +105,12 @@ export class TrustBook {
           r.offRoute = b.offroute_ind === 'true' || r.variationStatus === 'OFF ROUTE';
           r.nextStanox = trim(b.next_report_stanox) || null;
           r.terminated = b.train_terminated === 'true';
+          // Every report, so boards can show actual times at each station
+          if (b.loc_stanox && r.lastTime) {
+            r.seen ??= {};
+            const ev = r.lastEvent === 'ARRIVAL' ? 'a' : r.lastEvent === 'DEPARTURE' ? 'd' : 'p';
+            (r.seen[String(Number(b.loc_stanox))] ??= {})[ev] = r.lastTime;
+          }
           if (r.terminated) r.finishedAt = this.now();
           break;
         }
@@ -126,8 +136,10 @@ export class TrustBook {
           const nid = trim(b.revised_train_id);
           if (nid && nid !== b.train_id) {
             const nr = this.#get(nid);
-            Object.assign(nr, { ...r, trainId: nid, headcode: nid.slice(2, 6) });
+            const { trainId: _old, headcode: _hc, ...rest } = r;
             this.#delete(b.train_id);
+            Object.assign(nr, rest);
+            if (nr.uid) this.byUid.set(`${nr.uid}@${nr.runDate}`, nid);
             changed.add(nr.headcode);
           }
           break;
@@ -148,6 +160,31 @@ export class TrustBook {
     for (const [id, r] of this.trains) {
       if (now - r.received > KEEP_MS || (r.finishedAt && now - r.finishedAt > KEEP_FINISHED_MS)) this.#delete(id);
     }
+  }
+
+  /**
+   * Live status for timetable entries, keyed "uid@runDate".
+   * Returns { key: { v, st, x, t, last, lt, ev, seen: { stanox: { a|d|p: ts } } } }
+   */
+  lookup(keys) {
+    const out = {};
+    for (const key of keys) {
+      const id = this.byUid.get(key);
+      const r = id && this.trains.get(id);
+      if (!r) continue;
+      out[key] = {
+        v: r.variation ?? null,
+        st: r.variationStatus || null,
+        x: r.cancelled ? 1 : 0,
+        t: r.terminated ? 1 : 0,
+        last: this.#name(r.lastStanox),
+        lt: r.lastTime ?? null,
+        ev: r.lastEvent || null,
+        hc: r.headcode,
+        seen: r.seen || {},
+      };
+    }
+    return out;
   }
 
   /** Find the TRUST record for a TD train (same headcode, nearest last report). */
@@ -177,7 +214,7 @@ export class TrustBook {
     return {
       trainId: r.trainId,
       uid: r.uid || null,
-      scheduleDate: r.scheduleDate || null,
+      runDate: r.runDate || null,
       toc: r.toc || null,
       origin: this.#name(r.originStanox),
       originDep: r.originDep ?? null,

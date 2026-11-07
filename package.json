@@ -18,7 +18,7 @@
     "deploy": "npm run deploy:feed && npm run deploy:pages"
   },
   "dependencies": {
-    "leaflet": "1.9.4",
+    "mapbox-gl": "3.33.0",
     "stompit": "1.0.0",
     "uk-railway-stations": "1.12.0",
     "ws": "8.22.0"

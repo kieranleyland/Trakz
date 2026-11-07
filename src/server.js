@@ -10,7 +10,8 @@ import { connectTdFeed, connectTrustFeed, replayFile } from './feed.js';
 import { BerthLearner } from './learner.js';
 import { TrustBook } from './trust.js';
 
-const LEAFLET_DIR = path.join(config.root, 'node_modules', 'leaflet', 'dist');
+// Run `npm run build:pages` first: it builds dist/ (vendor libraries, timetable, station list, config.js).
+const DIST_DIR = path.join(config.root, 'dist');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -82,16 +83,27 @@ async function main() {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify(status()));
     }
-    let baseDir = config.publicDir;
-    let rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
-    if (rel.startsWith('vendor/leaflet/')) {
-      baseDir = LEAFLET_DIR;
-      rel = rel.slice('vendor/leaflet/'.length);
+    if (url.pathname === '/api/trust') {
+      const keys = (url.searchParams.get('keys') || '').split(',').filter(Boolean).slice(0, 600);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify(trust.lookup(keys)));
     }
-    const file = path.normalize(path.join(baseDir, rel));
-    if (!file.startsWith(baseDir + path.sep)) {
-      res.writeHead(403);
-      return res.end();
+    const rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
+    let file = null;
+    for (const baseDir of [DIST_DIR, config.publicDir]) {
+      const f = path.normalize(path.join(baseDir, rel));
+      if (!f.startsWith(baseDir + path.sep)) {
+        res.writeHead(403);
+        return res.end();
+      }
+      if (await fs.stat(f).then((st) => st.isFile(), () => false)) {
+        file = f;
+        break;
+      }
+    }
+    if (!file) {
+      res.writeHead(404);
+      return res.end('Not found');
     }
     try {
       const body = await fs.readFile(file);

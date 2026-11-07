@@ -1,0 +1,282 @@
+// Station board: departures / arrivals at a station in an adjustable time window, with live status.
+import { state, emit } from './state.js';
+import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage } from './util.js';
+import { stationCalls, ttIndex } from './timetable.js';
+import { fetchTrust } from './live.js';
+
+const board = {
+  crs: null,
+  mode: 'dep',
+  center: null, // wall ms, null = now
+  half: storage.get('trakz.window', 2), // hours either side
+  calls: [],
+  live: {},
+  timer: null,
+  el: null,
+};
+
+const HOUR = 3600_000;
+
+export function closeBoard() {
+  clearInterval(board.timer);
+  board.timer = null;
+  board.active = false;
+}
+
+export async function openBoard(el, crs) {
+  const changed = board.crs !== crs;
+  board.el = el;
+  board.crs = crs;
+  board.active = true;
+  if (changed) {
+    board.center = null;
+    board.calls = [];
+    board.live = {};
+  }
+  render(true);
+  await load();
+  clearInterval(board.timer);
+  board.timer = setInterval(() => refreshLive().then(() => render()), 30_000);
+}
+
+const center = () => board.center ?? wallNow();
+
+async function datesAround(c) {
+  const { dates } = await ttIndex();
+  const d = wallDate(c);
+  const want = [wallDate(c - 86_400_000), d, wallDate(c + 86_400_000)];
+  return want.filter((x) => dates.includes(x));
+}
+
+async function load() {
+  const crs = board.crs;
+  board.loading = true;
+  render();
+  try {
+    const dates = await datesAround(center());
+    const calls = await stationCalls(crs, dates);
+    if (crs !== board.crs) return;
+    board.calls = calls;
+    board.noData = !dates.length;
+    buildFilter(calls);
+    await refreshLive();
+  } catch (err) {
+    board.error = err.message;
+  }
+  board.loading = false;
+  render(true);
+}
+
+/** Trains calling at this station today (used to filter the map). */
+function buildFilter(calls) {
+  const keys = new Set();
+  const runs = new Map();
+  for (const c of calls) {
+    if (c.flags.includes('C')) continue;
+    keys.add(c.key);
+    if (!runs.has(c.hc)) runs.set(c.hc, []);
+    runs.get(c.hc).push([c.startW, c.endW]);
+  }
+  state.callingFilter = { crs: board.crs, keys, runs };
+  emit('filter-changed');
+}
+
+function visibleCalls() {
+  const c = center();
+  const from = c - board.half * HOUR;
+  const to = c + board.half * HOUR;
+  const field = board.mode === 'dep' ? 'depW' : 'arrW';
+  return board.calls.filter((x) => x[field] !== null && x[field] >= from && x[field] <= to).sort((a, b) => a[field] - b[field]);
+}
+
+async function refreshLive() {
+  const keys = visibleCalls().map((c) => c.key);
+  if (!keys.length) return;
+  board.live = { ...board.live, ...(await fetchTrust(keys)) };
+}
+
+export function statusFor(call, mode, live, stanoxes) {
+  const now = wallNow();
+  const sched = mode === 'dep' ? call.depW : call.arrW;
+  if (call.flags.includes('C')) return { text: 'Cancelled', cls: 'bad' };
+  if (live?.x) return { text: 'Cancelled', cls: 'bad' };
+  if (live) {
+    let actual = null;
+    for (const sx of stanoxes) {
+      const seen = live.seen?.[sx];
+      if (!seen) continue;
+      actual = mode === 'dep' ? seen.d ?? seen.p ?? null : seen.a ?? seen.p ?? null;
+      if (actual) break;
+    }
+    if (actual) {
+      const late = Math.round((actual - sched) / 60_000);
+      return { text: `${mode === 'dep' ? 'Departed' : 'Arrived'} ${fmtWall(actual)}`, cls: late >= 5 ? 'late' : late >= 2 ? 'warn' : 'ok', done: true };
+    }
+    const v = live.v ?? 0;
+    if (v > 0) return { text: `Exp ${fmtWall(sched + v * 60_000)}`, cls: v >= 5 ? 'late' : 'warn' };
+    return { text: 'On time', cls: 'ok' };
+  }
+  if (sched < now - 10 * 60_000 && call.startW < now) return { text: 'No report', cls: 'muted' };
+  return { text: '', cls: '' };
+}
+
+/** Map timetable entries to live trains on the map. */
+function liveTrainIndex() {
+  const byKey = new Map();
+  const byHc = new Map();
+  for (const t of state.trains.values()) {
+    if (t.details?.uid) byKey.set(`${t.details.uid}@${t.details.runDate}`, t.id);
+    else if (t.lat !== null) {
+      if (!byHc.has(t.descr)) byHc.set(t.descr, []);
+      byHc.get(t.descr).push(t.id);
+    }
+  }
+  const now = wallNow();
+  return (c) => {
+    const id = byKey.get(c.key);
+    if (id) return id;
+    if (now < c.startW - 30 * 60_000 || now > c.endW + 30 * 60_000) return null;
+    const ids = byHc.get(c.hc);
+    return ids?.length === 1 ? ids[0] : null;
+  };
+}
+
+function render(scroll = false) {
+  const el = board.el;
+  if (!el || !board.crs || !board.active) return;
+  const st = state.stationByCrs.get(board.crs);
+  const c = center();
+  const from = c - board.half * HOUR;
+  const to = c + board.half * HOUR;
+  const rows = visibleCalls();
+  const stanoxes = st?.sx || [];
+  const findTrain = liveTrainIndex();
+  const now = wallNow();
+  const field = board.mode === 'dep' ? 'depW' : 'arrW';
+  let nowMarked = false;
+  let listHtml = '';
+  for (const call of rows) {
+    if (!nowMarked && call[field] >= now && now >= from && now <= to) {
+      listHtml += '<li class="now-line" aria-hidden="true"><span>Now ' + fmtWall(now) + '</span></li>';
+      nowMarked = true;
+    }
+    const s = statusFor(call, board.mode, board.live[call.key], stanoxes);
+    const trainId = findTrain(call);
+    const place = board.mode === 'dep' ? call.dest : call.origin;
+    const sameStation = place === st?.n;
+    listHtml += `
+      <li class="call ${s.done ? 'done' : ''} ${call.flags.includes('C') || s.cls === 'bad' ? 'cancelled' : ''}" data-key="${esc(call.key)}" tabindex="0" role="button">
+        <div class="when"><b>${fmtWall(call[field])}</b>${s.text ? `<span class="st ${s.cls}">${esc(s.text)}</span>` : ''}</div>
+        <div class="what">
+          <b>${esc(sameStation ? (board.mode === 'dep' ? `${call.dest} (terminates)` : `${call.origin} (starts)`) : place)}</b>
+          <span>${esc(operatorName(call.atoc))}${call.flags.includes('B') ? ' · <em>Bus</em>' : ''}${trainId ? ' · <i class="livedot" title="On the map"></i>live' : ''}</span>
+        </div>
+        <div class="plat" title="Platform">${call.plat ? esc(call.plat) : ''}</div>
+      </li>`;
+  }
+  const { mode, half } = board;
+  const dateOpts = [-1, 0, 1].map((o) => wallDate(wallNow() + o * 86_400_000));
+  const cDate = wallDate(c);
+  el.innerHTML = `
+    <div class="sticky-head">
+    <header class="panel-top">
+      <button class="icon-btn back" data-act="close" aria-label="Close station">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
+      </button>
+      <div class="titles">
+        <h2>${esc(st?.n || board.crs)} <span class="crs">${esc(board.crs)}</span></h2>
+        <p class="sub">${rows.length} ${mode === 'dep' ? 'departures' : 'arrivals'} · ${fmtWall(from)}–${fmtWall(to)}${cDate !== wallDate(now) ? ` · ${dayLabel(cDate)}` : ''}</p>
+      </div>
+    </header>
+    <div class="seg" role="tablist">
+      <button role="tab" aria-selected="${mode === 'dep'}" data-mode="dep">Departures</button>
+      <button role="tab" aria-selected="${mode === 'arr'}" data-mode="arr">Arrivals</button>
+    </div>
+    <div class="timebar">
+      <button class="chip" data-shift="-1" aria-label="One hour earlier">−1 h</button>
+      <select data-act="day" aria-label="Day">${dateOpts.map((d) => `<option value="${d}" ${d === cDate ? 'selected' : ''}>${dayLabel(d)}</option>`).join('')}</select>
+      <input type="time" data-act="time" value="${fmtWall(c)}" aria-label="Time">
+      <button class="chip" data-shift="1" aria-label="One hour later">+1 h</button>
+      <button class="chip ${board.center === null ? 'on' : ''}" data-act="now">Now</button>
+    </div>
+    </div>
+    <div class="timebar small">
+      <span>Window</span>
+      ${[1, 2, 3, 4].map((h) => `<button class="chip ${h === half ? 'on' : ''}" data-half="${h}">±${h} h</button>`).join('')}
+    </div>
+    <label class="switch"><input type="checkbox" data-act="others" ${state.showOthers ? '' : 'checked'}> Only show trains calling here on the map</label>
+    <ul class="board-list">${
+      board.loading && !board.calls.length ? '<li class="empty">Loading timetable…</li>'
+      : board.error ? `<li class="empty">Couldn't load the timetable (${esc(board.error)}).</li>`
+      : board.noData ? '<li class="empty">No timetable available for this date yet.</li>'
+      : listHtml || `<li class="empty">No ${mode === 'dep' ? 'departures' : 'arrivals'} between ${fmtWall(from)} and ${fmtWall(to)}.</li>`
+    }</ul>
+    <p class="fineprint">Timetable: Network Rail SCHEDULE. Live times: TRUST. Times are UK time.</p>`;
+  wire(el);
+  if (scroll) {
+    // Put "now" just under the pinned header, with a couple of earlier trains visible
+    const line = el.querySelector('.now-line');
+    const head = el.querySelector('.sticky-head');
+    el.scrollTop = line ? Math.max(0, line.offsetTop - (head?.offsetHeight || 0) - 110) : 0;
+  }
+}
+
+function wire(el) {
+  el.querySelector('[data-act="close"]').onclick = () => emit('close-panel');
+  el.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { board.mode = b.dataset.mode; refreshLive().then(() => render(true)); render(true); }));
+  el.querySelectorAll('[data-shift]').forEach((b) => (b.onclick = () => setCenter(center() + Number(b.dataset.shift) * HOUR)));
+  el.querySelectorAll('[data-half]').forEach((b) => (b.onclick = () => {
+    board.half = Number(b.dataset.half);
+    storage.set('trakz.window', board.half);
+    refreshLive().then(() => render());
+    render();
+  }));
+  el.querySelector('[data-act="now"]').onclick = () => setCenter(null);
+  const day = el.querySelector('[data-act="day"]');
+  const time = el.querySelector('[data-act="time"]');
+  const apply = () => {
+    const [h, m] = (time.value || '00:00').split(':').map(Number);
+    setCenter(dateWallMs(day.value) + (h * 60 + m) * 60_000);
+  };
+  day.onchange = apply;
+  time.onchange = apply;
+  el.querySelector('[data-act="others"]').onchange = (e) => {
+    state.showOthers = !e.target.checked;
+    storage.set('trakz.showOthers', state.showOthers);
+    emit('filter-changed');
+  };
+  const open = (li) => {
+    const call = board.calls.find((c) => c.key === li.dataset.key);
+    if (call) emit('open-service', { uid: call.uid, date: call.date, hc: call.hc, startW: call.startW, endW: call.endW, from: board.crs });
+  };
+  el.querySelectorAll('li.call').forEach((li) => {
+    li.onclick = () => open(li);
+    li.onkeydown = (e) => { if (e.key === 'Enter') open(li); };
+  });
+}
+
+async function setCenter(c) {
+  const before = wallDate(center());
+  board.center = c;
+  if (wallDate(center()) !== before) await load();
+  else {
+    render(true);
+    await refreshLive();
+    render();
+  }
+}
+
+/** Re-render on live train updates (cheap), keeping scroll position. */
+let lastLiveRender = 0;
+export function boardTrainsChanged() {
+  if (Date.now() - lastLiveRender < 10_000) return;
+  if (board.el?.contains(document.activeElement) && document.activeElement.matches('input, select')) return;
+  lastLiveRender = Date.now();
+  if (board.crs && board.el && !board.loading) {
+    const list = board.el.querySelector('.board-list');
+    const top = list?.parentElement?.scrollTop;
+    render();
+    if (top !== undefined) board.el.querySelector('.board-list').parentElement.scrollTop = top;
+  }
+}
+export const boardCrs = () => board.crs;

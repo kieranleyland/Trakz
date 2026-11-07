@@ -1,0 +1,238 @@
+// Trakz front end: wires map, live feed, search, station board and train panel together.
+import { state, on, emit } from './state.js';
+import { $, esc, getJSON, storage, CLASSES, CLASS_ORDER, wallNow } from './util.js';
+import { initMap, refreshStations, refreshTrains, showTrail, flyTo, setStyle, STYLES, trainScreenPos } from './map.js';
+import { connectLive, socketOpen } from './live.js';
+import { initSearch, resetSearchIndex } from './search.js';
+import { openBoard, closeBoard, boardTrainsChanged } from './board.js';
+import { openTrain, closeTrain, trainChanged } from './train.js';
+
+const cfg = window.TRAKZ_CONFIG || {};
+const panel = $('#panel');
+const body = $('#panel-body');
+
+// ---------- Bottom sheet (mobile) ----------
+const SHEETS = ['sheet-peek', 'sheet-half', 'sheet-full'];
+function setSheet(name) {
+  panel.classList.remove(...SHEETS);
+  panel.classList.add(name);
+  $('#handle').setAttribute('aria-expanded', String(name !== 'sheet-peek'));
+}
+(() => {
+  const handle = $('#handle');
+  let startY = null;
+  handle.addEventListener('pointerdown', (e) => { startY = e.clientY; handle.setPointerCapture(e.pointerId); });
+  handle.addEventListener('pointerup', (e) => {
+    if (startY === null) return;
+    const dy = e.clientY - startY;
+    startY = null;
+    const i = SHEETS.findIndex((c) => panel.classList.contains(c));
+    if (Math.abs(dy) < 10) setSheet(i === 0 ? 'sheet-half' : i === 1 ? 'sheet-full' : 'sheet-half');
+    else setSheet(SHEETS[Math.max(0, Math.min(2, i + (dy < 0 ? 1 : -1)))]);
+  });
+})();
+
+// ---------- Views ----------
+function routeTo(view, { push = true, fly = false } = {}) {
+  const prev = state.view;
+  if (prev.type === 'station' && view.type !== 'station') closeBoard();
+  if (prev.type === 'train' || prev.type === 'service') closeTrain();
+  if (view.type !== 'train') emit('follow', false);
+  // Keep the station filter while looking at a train from that station's board
+  if (view.type !== 'station' && !view.fromStation) state.callingFilter = null;
+  state.view = view;
+  const hash = view.type === 'station' ? `#station/${view.crs}` : view.type === 'train' ? `#train/${encodeURIComponent(view.id)}`
+    : view.type === 'service' ? `#service/${view.uid}/${view.date}` : '#';
+  if (push && location.hash !== hash) history.pushState(view, '', hash === '#' ? location.pathname : hash);
+
+  if (view.type === 'home') {
+    renderHome();
+    setSheet('sheet-peek');
+  } else if (view.type === 'station') {
+    openBoard(body, view.crs);
+    setSheet('sheet-half');
+    const st = state.stationByCrs.get(view.crs);
+    if (st && fly) flyTo(st.lo, st.la, 11.5);
+  } else if (view.type === 'train') {
+    openTrain(body, { id: view.id, uid: view.uid, date: view.date });
+    setSheet('sheet-half');
+    const t = state.trains.get(view.id);
+    if (t && fly && t.lat !== null) flyTo(t.lon, t.lat, 12);
+  } else if (view.type === 'service') {
+    openTrain(body, { uid: view.uid, date: view.date });
+    setSheet('sheet-half');
+  }
+  body.scrollTop = 0;
+  refreshStations();
+  refreshTrains();
+  showTrail(view.type === 'train' ? state.trains.get(view.id) : null);
+}
+
+function routeFromHash(push = false) {
+  const [kind, a, b] = location.hash.slice(1).split('/');
+  if (kind === 'station' && state.stationByCrs.has(a)) routeTo({ type: 'station', crs: a }, { push, fly: true });
+  else if (kind === 'train' && a) routeTo({ type: 'train', id: decodeURIComponent(a) }, { push, fly: true });
+  else if (kind === 'service' && a && b) routeTo({ type: 'service', uid: a, date: b }, { push });
+  else routeTo({ type: 'home' }, { push });
+}
+addEventListener('popstate', () => routeFromHash(false));
+
+on('select-station', ({ crs, fly }) => routeTo({ type: 'station', crs }, { fly }));
+on('select-train', ({ id, fly }) => {
+  const fromStation = state.view.type === 'station' ? state.view.crs : state.view.fromStation;
+  routeTo({ type: 'train', id, fromStation }, { fly });
+});
+on('open-service', ({ uid, date, hc, startW, endW, from }) => {
+  // Is this service on the map right now?
+  let id = null;
+  for (const t of state.trains.values()) {
+    if (t.details?.uid === uid && t.details.runDate === date) { id = t.id; break; }
+  }
+  if (!id) {
+    const now = wallNow();
+    const running = now >= startW - 30 * 60_000 && now <= endW + 30 * 60_000;
+    const cands = running ? [...state.trains.values()].filter((t) => t.descr === hc && !t.details?.uid && t.lat !== null) : [];
+    if (cands.length === 1) id = cands[0].id;
+  }
+  if (id) routeTo({ type: 'train', id, uid, date, fromStation: from }, { fly: true });
+  else routeTo({ type: 'service', uid, date, fromStation: from });
+});
+on('close-panel', () => routeTo({ type: 'home' }));
+on('back', () => {
+  const v = state.view;
+  if (v.fromStation) routeTo({ type: 'station', crs: v.fromStation });
+  else routeTo({ type: 'home' });
+});
+on('zoom-train', (id) => {
+  const p = trainScreenPos(id);
+  if (p) flyTo(p[0], p[1], 13);
+});
+on('follow', (v) => {
+  if (state.follow === v) return;
+  state.follow = v;
+  if (v && state.view.type === 'train') {
+    const p = trainScreenPos(state.view.id);
+    if (p) flyTo(p[0], p[1], 13);
+  }
+  if (state.view.type === 'train') trainChanged(state.view.id);
+});
+on('filter-changed', () => refreshTrains());
+
+// ---------- Live updates ----------
+let homeTimer = 0;
+on('trains', ({ changed, removed }) => {
+  refreshTrains();
+  const v = state.view;
+  if (v.type === 'train') {
+    if (removed.includes(v.id) && !state.trains.has(v.id)) {
+      // Train left the area (handed over / cancelled): fall back to its timetable if we have it
+      trainChanged(v.id);
+    } else if (changed.has(v.id)) {
+      trainChanged(v.id);
+      showTrail(state.trains.get(v.id));
+    }
+  } else if (v.type === 'station') {
+    boardTrainsChanged();
+  } else if (v.type === 'home' && Date.now() - homeTimer > 5000) {
+    homeTimer = Date.now();
+    renderHomeStats();
+  }
+});
+on('status', renderStatus);
+on('socket', () => renderStatus(state.status));
+on('map-ready', () => showTrail(state.view.type === 'train' ? state.trains.get(state.view.id) : null));
+
+function renderStatus(s) {
+  const pill = $('#statuspill');
+  let cls = 'warn';
+  let text = 'Connecting…';
+  if (!socketOpen()) { cls = 'err'; text = 'Reconnecting…'; }
+  else if (s) {
+    const silent = s.tracker.lastMessageAt ? (s.now - s.tracker.lastMessageAt) / 1000 : Infinity;
+    if (s.feed.state === 'no-credentials') { cls = 'err'; text = 'Feed not configured'; }
+    else if ((s.feed.state === 'connected' || s.feed.state === 'replay') && silent < 90) {
+      cls = 'ok';
+      text = `Live · ${s.tracker.placed.toLocaleString()} train${s.tracker.placed === 1 ? '' : 's'}`;
+    } else text = s.feed.state === 'connected' ? 'Waiting for data…' : 'Reconnecting to Network Rail…';
+  }
+  pill.className = `statuspill ${cls}`;
+  pill.innerHTML = `<i></i>${esc(text)}`;
+}
+
+// ---------- Home ----------
+function renderHome() {
+  const styleKey = storage.get('trakz.style', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'streets');
+  body.innerHTML = `
+    <header class="panel-top home">
+      <div class="titles">
+        <h2>Trains across Great Britain</h2>
+        <p class="sub" id="home-stats">Live positions from Network Rail signalling</p>
+      </div>
+    </header>
+    <ul class="tips">
+      <li><b>Search</b> for a station, or <b>tap a station</b> on the map, to see departures and arrivals.</li>
+      <li><b>Tap a train</b> to see where it's going and how late it's running.</li>
+    </ul>
+    <h3 class="section">Map style</h3>
+    <div class="seg styles">${Object.entries(STYLES).map(([k, v]) => `<button data-style="${k}" aria-pressed="${k === styleKey}">${v.label}</button>`).join('')}</div>
+    <h3 class="section">Show trains</h3>
+    <div class="chips">${CLASS_ORDER.map((c) => [c, CLASSES[c]]).map(([c, v]) => `<button class="chip" data-class="${c}" aria-pressed="${state.classes.has(c)}"><i style="background:${v.color}"></i>${esc(v.label)}</button>`).join('')}</div>
+    <label class="switch"><input type="checkbox" id="approx" ${state.showApprox ? 'checked' : ''}> Include trains with an approximate position</label>
+    <p class="fineprint">Data: Network Rail Open Data (signalling, train movements, timetable), Open Government Licence v3.0. Map © Mapbox © OpenStreetMap.</p>`;
+  renderHomeStats();
+  body.querySelectorAll('[data-style]').forEach((b) => (b.onclick = () => {
+    setStyle(b.dataset.style);
+    body.querySelectorAll('[data-style]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+  body.querySelectorAll('[data-class]').forEach((b) => (b.onclick = () => {
+    const c = b.dataset.class;
+    if (state.classes.has(c)) state.classes.delete(c); else state.classes.add(c);
+    b.setAttribute('aria-pressed', String(state.classes.has(c)));
+    storage.set('trakz.classes', [...state.classes]);
+    refreshTrains();
+  }));
+  $('#approx').onchange = (e) => {
+    state.showApprox = e.target.checked;
+    storage.set('trakz.showApprox', state.showApprox);
+    refreshTrains();
+  };
+}
+function renderHomeStats() {
+  const el = $('#home-stats');
+  const s = state.status;
+  if (!el || !s) return;
+  let withDetails = 0;
+  for (const t of state.trains.values()) if (t.details) withDetails++;
+  el.textContent = `${s.tracker.placed.toLocaleString()} train${s.tracker.placed === 1 ? '' : 's'} on the map · ${s.tracker.areas} signalling areas · ${withDetails.toLocaleString()} with live running info`;
+}
+
+// ---------- Start ----------
+function banner(html) {
+  const b = $('#banner');
+  b.innerHTML = html;
+  b.hidden = false;
+}
+
+async function start() {
+  try {
+    state.stations = await getJSON('/data/stations.json');
+  } catch {
+    state.stations = [];
+  }
+  state.stationByCrs = new Map(state.stations.map((s) => [s.c, s]));
+  resetSearchIndex();
+  if (!cfg.mapboxToken && !cfg.style) {
+    banner('Map background needs a Mapbox token. Add a <code>MAPBOX_TOKEN</code> secret and redeploy.');
+  }
+  try {
+    initMap('map', cfg);
+  } catch (err) {
+    banner(`Map couldn't start: ${esc(err.message)}`);
+  }
+  initSearch($('#search'));
+  connectLive();
+  routeFromHash(false);
+  renderStatus(null);
+  if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+start();

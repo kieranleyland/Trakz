@@ -16,7 +16,7 @@ Network Rail TD feed (STOMP)      SMART              CORPUS            uk-railwa
                                    │
                          WebSocket deltas every 2 s
                                    ▼
-                      Browser map (Leaflet + OpenStreetMap)
+                      Browser map (Mapbox GL)
 ```
 
 * **TD feed** (`/topic/TD_ALL_SIG_AREA`): C-class messages, meaning *berth step* (CA), *cancel* (CB) and
@@ -53,6 +53,19 @@ Movements** (all TOCs); without it the map still works, just without details.
 When a train leaves one TD area and is interposed in the next with the same headcode, Trakz hands
 it over, keeping its history, so it doesn't flicker or appear twice.
 
+## Timetable
+
+The build streams Network Rail's daily **SCHEDULE** extract (`CIF_ALL_FULL_DAILY`, about 130 MB
+gzipped), applies STP overlays and cancellations for yesterday, today and tomorrow, and writes
+static files that the site loads on demand:
+
+* `tt/<date>/st/<CRS>.json`: every public call at a station
+* `tt/<date>/uid/<XX>.json`: calling patterns by train UID
+* `tt/<date>/hc.json`: headcode index, used to link a train on the map to its timetable before it
+  has reported to TRUST
+
+Live status comes from the hub's `GET /api/trust?keys=UID@date,...` (TRUST reports per station).
+
 ## Running on your own computer
 
 1. **Register** for a free account at <https://publicdatafeeds.networkrail.co.uk/> and subscribe to
@@ -64,7 +77,11 @@ it over, keeping its history, so it doesn't flicker or appear twice.
    cp .env.example .env   # then put your Network Rail username and password in it
    ```
 
-3. Run:
+3. Build the site (downloads SMART, CORPUS and SCHEDULE), then run:
+
+   ```bash
+   npm run build:pages
+   ```
 
    ```bash
    npm start
@@ -94,14 +111,17 @@ Browser / Android app ──▶ Cloudflare Pages "trakz"   (map + /api, /ws func
    shown under *Workers & Pages* (or in the dashboard URL).
 2. Create an **API token**: *My Profile → API Tokens → Create Token → "Edit Cloudflare Workers"*
    template, then **add** the permission *Account → Cloudflare Pages → Edit*.
-3. In this GitHub repo go to *Settings → Secrets and variables → Actions* and add four repository secrets:
-   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NR_USERNAME`, `NR_PASSWORD`.
-4. Go to *Actions → Deploy to Cloudflare → Run workflow*.
+3. Create a [Mapbox](https://account.mapbox.com/) account and copy your **default public token**
+   (starts with `pk.`). Restrict it to your site's URL in Mapbox if you like.
+4. In this GitHub repo go to *Settings → Secrets and variables → Actions* and add five repository secrets:
+   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NR_USERNAME`, `NR_PASSWORD`, `MAPBOX_TOKEN`.
+5. Go to *Actions → Deploy to Cloudflare → Run workflow*.
 
 The workflow tests the code, deploys the feed worker and its secrets, builds the berth-location
 index from SMART/CORPUS, and deploys the site to **https://trakz.pages.dev** (or `trakz-xxxx.pages.dev`
 if the name is taken; the workflow log shows the URL). It re-runs on every push to `main` and
-weekly, to keep the reference data fresh.
+daily, to build the next day's timetable. The feed worker is only redeployed when its code changes,
+because a redeploy restarts the live hub.
 
 **Install it on Android:** open the site in Chrome, tap ⋮ → *Add to Home screen* / *Install app*.
 It opens full-screen with its own icon, like a native app.
@@ -116,13 +136,17 @@ Manual deploy from a computer, if you prefer: `npx wrangler login`, then
 
 ## Features
 
-* Live positions of every train with a valid headcode across all TD areas
-* Colour-coded by train class (express, stopping, empty stock, freight by speed class, light loco)
-* Search by headcode, location, CRS or TD area; filter by class
-* Click a train for berth, TD area, platform, last step time and recent trail; optionally follow it
-* Optional OpenRailwayMap overlay showing the track layout
-* Light and dark themes, works on phones
-* Shareable links to a train: `http://localhost:3000/#AREA:HEADCODE`
+* **Mapbox map** with streets, light, dark and satellite styles
+* **Search** for any station by name or CRS code, or a live train by headcode
+* **Station boards:** tap a station (or search) for departures and arrivals in a ±1–4 hour window
+  around now or any time from yesterday to tomorrow, with live status (departed or arrived at,
+  expected, cancelled, no report). Only the trains that call there are shown on the map
+  (optionally with the others dimmed).
+* **Train panel:** origin → destination, operator, punctuality, calling points with actual and
+  expected times, follow mode, link to Realtime Trains
+* Live positions of every train with a valid headcode, smoothly animated and colour-coded by class
+* Works on phones (bottom sheet, installable as an app), light and dark themes
+* Shareable links: `#station/WIM`, `#train/AREA:HEADCODE`, and the browser back button works
 
 ## Recording and replay
 

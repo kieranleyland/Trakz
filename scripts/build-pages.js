@@ -1,31 +1,59 @@
-// Builds the static site for Cloudflare Pages into dist/:
-//   public/*                       -> dist/
-//   node_modules/leaflet/dist/*    -> dist/vendor/leaflet/
-//   SMART + CORPUS + stations      -> dist/data/locations.json (compact berth -> location index)
+// Builds the static site into dist/ (used by Cloudflare Pages and by the local server):
+//   public/*                        -> dist/
+//   node_modules/mapbox-gl/dist     -> dist/vendor/mapbox-gl/
+//   config.js                       (Mapbox token from MAPBOX_TOKEN)
+//   data/locations.json             berth -> location index for the feed hub (SMART + CORPUS)
+//   data/stations.json              stations for the map and search
+//   tt/                             timetables for yesterday, today and tomorrow (SCHEDULE)
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { config } from '../src/config.js';
 import { loadRefData } from '../src/refdata.js';
 import { compileLocations } from '../src/locations.js';
+import { buildTimetable, buildStationList, ukDate } from '../src/timetable.js';
 
-const dist = path.join(config.root, 'dist');
-await fs.rm(dist, { recursive: true, force: true });
-await fs.cp(config.publicDir, dist, { recursive: true });
-await fs.cp(path.join(config.root, 'node_modules', 'leaflet', 'dist'), path.join(dist, 'vendor', 'leaflet'), { recursive: true });
-
-const ref = await loadRefData();
-const compact = compileLocations(ref);
-await fs.mkdir(path.join(dist, 'data'), { recursive: true });
-const out = path.join(dist, 'data', 'locations.json');
-await fs.writeFile(out, JSON.stringify(compact));
-const kb = Math.round((await fs.stat(out)).size / 1024);
-console.log(`[build] location index: ${JSON.stringify(compact.stats)} (${kb} KB)`);
-if (!compact.stats.berths) {
-  const msg = '[build] location index is EMPTY: trains cannot be placed on the map. Provide NR_USERNAME/NR_PASSWORD at build time.';
-  if (process.env.TRAKZ_REQUIRE_INDEX === '1') {
+const strict = process.env.TRAKZ_REQUIRE_INDEX === '1';
+const fail = (msg) => {
+  if (strict) {
     console.error(msg);
     process.exit(1);
   }
   console.warn(msg);
+};
+
+const dist = path.join(config.root, 'dist');
+await fs.rm(dist, { recursive: true, force: true });
+await fs.cp(config.publicDir, dist, { recursive: true });
+const mb = path.join(config.root, 'node_modules', 'mapbox-gl', 'dist');
+await fs.mkdir(path.join(dist, 'vendor', 'mapbox-gl'), { recursive: true });
+for (const f of ['mapbox-gl.js', 'mapbox-gl.css']) await fs.copyFile(path.join(mb, f), path.join(dist, 'vendor', 'mapbox-gl', f));
+
+const token = (process.env.MAPBOX_TOKEN || '').trim();
+if (!token) fail('[build] MAPBOX_TOKEN is not set: the map background will not load.');
+await fs.writeFile(path.join(dist, 'config.js'), `window.TRAKZ_CONFIG = ${JSON.stringify({ mapboxToken: token })};\n`);
+
+const ref = await loadRefData();
+const compact = compileLocations(ref);
+await fs.mkdir(path.join(dist, 'data'), { recursive: true });
+await fs.writeFile(path.join(dist, 'data', 'locations.json'), JSON.stringify(compact));
+console.log(`[build] location index: ${JSON.stringify(compact.stats)}`);
+if (!compact.stats.berths) fail('[build] location index is EMPTY: provide NR_USERNAME/NR_PASSWORD.');
+
+let tiplocs;
+if (process.env.TRAKZ_SKIP_TIMETABLE === '1') {
+  console.warn('[build] timetable skipped (TRAKZ_SKIP_TIMETABLE=1)');
+} else {
+  try {
+    const dates = [ukDate(-1), ukDate(0), ukDate(1)];
+    ({ tiplocs } = await buildTimetable({
+      outDir: dist,
+      dates,
+      stations: ref.stations,
+      file: process.env.TRAKZ_SCHEDULE_FILE || undefined,
+    }));
+  } catch (err) {
+    fail(`[build] timetable not built: ${err.message}`);
+  }
 }
-console.log(`[build] wrote ${path.relative(config.root, dist)}/`);
+const n = await buildStationList({ outDir: dist, stations: ref.stations, corpus: ref.corpus, tiplocs });
+console.log(`[build] ${n} stations; wrote ${path.relative(config.root, dist)}/`);

@@ -185,6 +185,10 @@ export class TrakzHub extends DurableObject {
     const json = (o) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
     if (url.pathname === '/api/trains') return json({ trains: this.tracker.snapshot(), status: this.status() });
     if (url.pathname === '/api/status') return json(this.status());
+    if (url.pathname === '/api/trust') {
+      const keys = (url.searchParams.get('keys') || '').split(',').filter(Boolean).slice(0, 600);
+      return json(this.trust.lookup(keys));
+    }
     return new Response('Not found', { status: 404 });
   }
 

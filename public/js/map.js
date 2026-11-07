@@ -1,0 +1,275 @@
+/* global mapboxgl */
+// Mapbox GL map: background style, stations layer, live trains layer (smoothly animated), trail.
+import { state, emit, isApprox, callsAtSelected, trainVisible } from './state.js';
+import { classColor, wallNow, storage } from './util.js';
+
+export const STYLES = {
+  streets: { label: 'Streets', url: 'mapbox://styles/mapbox/streets-v12' },
+  light: { label: 'Light', url: 'mapbox://styles/mapbox/light-v11' },
+  dark: { label: 'Dark', url: 'mapbox://styles/mapbox/dark-v11' },
+  satellite: { label: 'Satellite', url: 'mapbox://styles/mapbox/satellite-streets-v12' },
+};
+const UK_BOUNDS = [[-8.7, 49.8], [1.9, 60.9]];
+const LABEL_ZOOM = 9.5;
+const FONT = ['DIN Pro Bold', 'Arial Unicode MS Bold'];
+
+let map = null;
+let ready = false;
+const pos = new Map(); // train id -> { cur: [lon, lat], from, to, start, dur, last }
+let trainFC = { type: 'FeatureCollection', features: [] };
+let rafId = 0;
+let lastFrame = 0;
+
+export const getMap = () => map;
+
+export function initMap(container, cfg) {
+  if (!window.mapboxgl) throw new Error('Map library failed to load');
+  mapboxgl.accessToken = cfg.mapboxToken || '';
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const styleKey = storage.get('trakz.style', dark ? 'dark' : 'streets');
+  map = new mapboxgl.Map({
+    container,
+    style: cfg.style || (STYLES[styleKey] || STYLES.streets).url,
+    bounds: UK_BOUNDS,
+    fitBoundsOptions: { padding: 20 },
+    minZoom: 4.5,
+    attributionControl: true,
+    logoPosition: 'bottom-right',
+    projection: 'mercator',
+  });
+  map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'bottom-right');
+  map.addControl(new mapboxgl.GeolocateControl({ positionOptions: { enableHighAccuracy: false }, showUserHeading: false }), 'bottom-right');
+  map.on('style.load', () => {
+    addLayers();
+    ready = true;
+    refreshStations();
+    refreshTrains();
+    emit('map-ready');
+  });
+  map.on('error', (e) => console.warn('[map]', e.error?.message || e));
+  wireInteractions();
+  return map;
+}
+
+export function setStyle(key) {
+  if (!map || !STYLES[key]) return;
+  storage.set('trakz.style', key);
+  ready = false;
+  map.setStyle(STYLES[key].url);
+}
+
+function pillImage() {
+  // Rounded rectangle used behind train headcodes (SDF so it can be tinted per train)
+  const w = 48, h = 32, r = 10;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.beginPath();
+  g.moveTo(r, 0); g.arcTo(w, 0, w, h, r); g.arcTo(w, h, 0, h, r); g.arcTo(0, h, 0, 0, r); g.arcTo(0, 0, w, 0, r);
+  g.fill();
+  return g.getImageData(0, 0, w, h);
+}
+
+function addLayers() {
+  if (!map.hasImage('pill')) {
+    map.addImage('pill', pillImage(), { sdf: true, pixelRatio: 2, stretchX: [[10, 38]], stretchY: [[10, 22]], content: [6, 5, 42, 27] });
+  }
+  const dark = /dark|satellite/.test(map.getStyle()?.sprite || '') || storage.get('trakz.style', '') === 'dark';
+  const ink = dark ? '#f1f3f5' : '#212529';
+  const paper = dark ? '#1b1f27' : '#ffffff';
+
+  map.addSource('stations', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addSource('trail', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addSource('trains', { type: 'geojson', data: trainFC });
+
+  map.addLayer({
+    id: 'stations', type: 'circle', source: 'stations', minzoom: 6,
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 1.8, 10, 4, 14, 7],
+      'circle-color': ['case', ['get', 'sel'], '#d6336c', paper],
+      'circle-stroke-color': ['case', ['get', 'sel'], '#ffffff', ink],
+      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 6, 0.8, 12, 1.6],
+    },
+  });
+  map.addLayer({
+    id: 'station-labels', type: 'symbol', source: 'stations', minzoom: 10.5,
+    layout: {
+      'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top',
+      'text-optional': true,
+    },
+    paint: { 'text-color': ink, 'text-halo-color': paper, 'text-halo-width': 1.5 },
+  });
+  map.addLayer({
+    id: 'trail', type: 'line', source: 'trail',
+    paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-opacity': 0.6, 'line-dasharray': [1.5, 1.5] },
+  });
+  // Low zoom: dots
+  map.addLayer({
+    id: 'train-dots', type: 'circle', source: 'trains', maxzoom: LABEL_ZOOM,
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['get', 'sel'], 6, 2.6], 9, ['case', ['get', 'sel'], 8, 4.5]],
+      'circle-color': ['case', ['get', 'approx'], paper, ['get', 'color']],
+      'circle-stroke-color': ['case', ['get', 'sel'], '#d6336c', ['get', 'color']],
+      'circle-stroke-width': ['case', ['get', 'sel'], 3, ['get', 'approx'], 1.5, 0.5],
+      'circle-opacity': ['case', ['get', 'dim'], 0.2, 1],
+      'circle-stroke-opacity': ['case', ['get', 'dim'], 0.2, 1],
+    },
+  });
+  // High zoom: headcode labels on tinted pills
+  map.addLayer({
+    id: 'train-labels', type: 'symbol', source: 'trains', minzoom: LABEL_ZOOM,
+    layout: {
+      'icon-image': 'pill', 'icon-text-fit': 'both', 'icon-text-fit-padding': [2, 4, 2, 4],
+      'text-field': ['get', 'descr'], 'text-font': FONT, 'text-size': 12,
+      'icon-allow-overlap': true, 'text-allow-overlap': true,
+      'symbol-sort-key': ['case', ['get', 'sel'], 2, ['get', 'dim'], 0, 1],
+    },
+    paint: {
+      'icon-color': ['case', ['get', 'approx'], paper, ['get', 'color']],
+      'icon-halo-color': ['case', ['get', 'sel'], '#d6336c', ['get', 'color']],
+      'icon-halo-width': ['case', ['get', 'sel'], 3, ['get', 'approx'], 2, 0],
+      'text-color': ['case', ['get', 'approx'], ['get', 'color'], '#ffffff'],
+      'icon-opacity': ['case', ['get', 'dim'], 0.25, 1],
+      'text-opacity': ['case', ['get', 'dim'], 0.3, 1],
+    },
+  });
+}
+
+function wireInteractions() {
+  const pointer = (on) => () => { map.getCanvas().style.cursor = on ? 'pointer' : ''; };
+  for (const layer of ['train-dots', 'train-labels', 'stations']) {
+    map.on('mouseenter', layer, pointer(true));
+    map.on('mouseleave', layer, pointer(false));
+  }
+  map.on('click', (e) => {
+    const pad = 6;
+    const box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
+    const layers = ['train-labels', 'train-dots', 'stations'].filter((l) => map.getLayer(l));
+    const hits = map.queryRenderedFeatures(box, { layers });
+    const train = hits.find((f) => f.layer.id !== 'stations' && !f.properties.dim) || hits.find((f) => f.layer.id !== 'stations');
+    if (train) return emit('select-train', { id: train.properties.id, fly: false });
+    const st = hits.find((f) => f.layer.id === 'stations');
+    if (st) return emit('select-station', { crs: st.properties.crs, fly: false });
+  });
+  map.on('dragstart', () => { if (state.follow) emit('follow', false); });
+}
+
+// ---- Stations ----
+export function refreshStations() {
+  if (!ready) return;
+  const sel = state.view.type === 'station' ? state.view.crs : null;
+  map.getSource('stations')?.setData({
+    type: 'FeatureCollection',
+    features: state.stations.map((s) => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [s.lo, s.la] },
+      properties: { crs: s.c, name: s.n, sel: s.c === sel },
+    })),
+  });
+}
+
+// ---- Trains ----
+/** Rebuild train features (visibility, dimming, selection) and start animations toward new positions. */
+export function refreshTrains() {
+  const now = performance.now();
+  const nowWall = wallNow();
+  const selId = state.view.type === 'train' ? state.view.id : null;
+  const features = [];
+  for (const t of state.trains.values()) {
+    if (t.lat === null || t.lat === undefined) continue;
+    if (!trainVisible(t) && t.id !== selId) continue;
+    const calls = callsAtSelected(t, nowWall);
+    if (!calls && !state.showOthers && t.id !== selId) continue;
+    const target = [t.lon, t.lat];
+    let p = pos.get(t.id);
+    if (!p) {
+      p = { cur: target, to: target, from: target, start: now, dur: 0, last: now };
+      pos.set(t.id, p);
+    } else if (p.to[0] !== target[0] || p.to[1] !== target[1]) {
+      const far = Math.abs(p.cur[0] - target[0]) + Math.abs(p.cur[1] - target[1]) > 0.35 || document.hidden;
+      p.from = p.cur;
+      p.to = target;
+      p.start = now;
+      p.dur = far ? 0 : Math.min(30_000, Math.max(1_500, now - p.last));
+      if (far) p.cur = target;
+      p.last = now;
+    } else {
+      p.last = now;
+    }
+    features.push({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: p.cur },
+      properties: {
+        id: t.id, descr: t.descr, color: classColor(t.descr?.[0]), approx: isApprox(t),
+        sel: t.id === selId, dim: !calls,
+      },
+    });
+  }
+  for (const id of pos.keys()) if (!state.trains.has(id)) pos.delete(id);
+  trainFC = { type: 'FeatureCollection', features };
+  if (ready) map.getSource('trains')?.setData(trainFC);
+  if (!rafId) rafId = requestAnimationFrame(frame);
+}
+
+function frame(ts) {
+  rafId = 0;
+  let moving = false;
+  if (ts - lastFrame >= 80) {
+    lastFrame = ts;
+    const now = performance.now();
+    for (const f of trainFC.features) {
+      const p = pos.get(f.properties.id);
+      if (!p || p.dur === 0 || (p.cur[0] === p.to[0] && p.cur[1] === p.to[1])) continue;
+      const k = Math.min(1, (now - p.start) / p.dur);
+      p.cur = [p.from[0] + (p.to[0] - p.from[0]) * k, p.from[1] + (p.to[1] - p.from[1]) * k];
+      f.geometry.coordinates = p.cur;
+      moving = true;
+    }
+    if (moving && ready) map.getSource('trains')?.setData(trainFC);
+    if (moving && state.follow && state.view.type === 'train') {
+      const p = pos.get(state.view.id);
+      if (p) map.setCenter(p.cur);
+    }
+  } else {
+    moving = trainFC.features.some((f) => { const p = pos.get(f.properties.id); return p && p.dur && (p.cur[0] !== p.to[0] || p.cur[1] !== p.to[1]); });
+  }
+  if (moving) rafId = requestAnimationFrame(frame);
+}
+
+export function trainScreenPos(id) {
+  const p = pos.get(id);
+  return p ? p.cur : null;
+}
+
+export function showTrail(t) {
+  if (!ready) return;
+  const data = { type: 'FeatureCollection', features: [] };
+  if (t && t.history?.length > 1) {
+    data.features.push({
+      type: 'Feature',
+      geometry: { type: 'LineString', coordinates: t.history.map(([la, lo]) => [lo, la]) },
+      properties: { color: classColor(t.descr?.[0]) },
+    });
+  }
+  map.getSource('trail')?.setData(data);
+}
+
+export function flyTo(lon, lat, zoom) {
+  if (!map) return;
+  const mobile = innerWidth <= 720;
+  map.flyTo({
+    center: [lon, lat],
+    zoom: Math.max(map.getZoom(), zoom),
+    duration: 900,
+    padding: mobile ? { bottom: innerHeight * 0.45, top: 70 } : { left: 400, top: 20 },
+  });
+}
+
+export function fitStations(points) {
+  if (!map || points.length < 2) return;
+  const b = new mapboxgl.LngLatBounds();
+  for (const p of points) b.extend(p);
+  const mobile = innerWidth <= 720;
+  map.fitBounds(b, { maxZoom: 12, duration: 900, padding: mobile ? { top: 80, bottom: innerHeight * 0.5, left: 30, right: 30 } : { left: 420, top: 60, right: 60, bottom: 60 } });
+}

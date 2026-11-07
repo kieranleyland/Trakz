@@ -70,7 +70,7 @@ test('learner rejects implausible runs', () => {
 const activation = {
   header: { msg_type: '0001', source_system_id: 'TRUST' },
   body: { train_id: '872K1501 07'.replace(' ', 'M'), toc_id: '84', train_uid: 'W12345', sched_origin_stanox: '87219',
-    origin_dep_timestamp: '1762500000000', schedule_start_date: '2026-11-07', schedule_type: 'P', train_service_code: '24673005' },
+    origin_dep_timestamp: '1762500000000', schedule_start_date: '2026-05-17', tp_origin_timestamp: '2026-11-07', schedule_type: 'P', train_service_code: '24673005' },
 };
 const movement = (stanox, status, mins, terminated = 'false') => ({
   header: { msg_type: '0003', source_system_id: 'TRUST' },
@@ -104,4 +104,11 @@ test('TRUST details are matched to the TD train by headcode and proximity', () =
   tr.ingestTrust([movement('87219', 'EARLY', 2)]);
   const { upserts } = tr.drain();
   assert.equal(upserts[0].details.variation, -2);
+  assert.equal(upserts[0].details.runDate, '2026-11-07');
+
+  // Board lookup by uid@runDate, with actual times per STANOX
+  const live = trust.lookup(['W12345@2026-11-07', 'NOPE@2026-11-07']);
+  assert.deepEqual(Object.keys(live), ['W12345@2026-11-07']);
+  assert.equal(live['W12345@2026-11-07'].v, -2);
+  assert.equal(live['W12345@2026-11-07'].seen['87219'].d, 1762500300000);
 });

@@ -1,0 +1,215 @@
+// Builds per-station timetables from Network Rail's SCHEDULE extract (CIF_ALL_FULL_DAILY, JSON).
+//
+// Output (under outDir):
+//   tt/index.json                    { built, dates: ["YYYY-MM-DD", ...] }
+//   tt/<date>/st/<CRS>.json          { crs, rows: [[uid, headcode, atoc, origin, dest, arr, dep, plat, flags, originDep, destArr], ...] }
+//   tt/<date>/hc.json                { <headcode>: [[uid, originDep, destArr], ...] }
+//   tt/<date>/uid/<XX>.json          { <uid>: { hc, atoc, flags, calls: [[name, crs, arr, dep, plat], ...] } }  (XX = first 2 chars of uid)
+// Times are minutes after midnight (UK local) of <date>; trains running past midnight have values >= 1440.
+// flags: C = cancelled (STP cancellation), B = bus, O/N = STP overlay/new schedule.
+import fs from 'node:fs/promises';
+import fss from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import readline from 'node:readline';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { config } from './config.js';
+import { titleCase } from './locations.js';
+
+const PASSENGER = new Set(['P', '1', 'B', '5']);
+const BUS = new Set(['B', '5']);
+
+/** UK-local date string for a Date (or now), offset by n days. */
+export function ukDate(offsetDays = 0, now = new Date()) {
+  const d = new Date(now.getTime() + offsetDays * 86_400_000);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+
+function parseTime(t) {
+  if (!t || !/^\d{4}H?$/.test(t)) return null;
+  return Number(t.slice(0, 2)) * 60 + Number(t.slice(2, 4)) + (t.endsWith('H') ? 0.5 : 0);
+}
+
+const weekdayIndex = (date) => (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7; // Mon=0
+
+async function downloadSchedule() {
+  const file = path.join(config.dataDir, 'schedule-full.json.gz');
+  try {
+    const st = await fs.stat(file);
+    if (Date.now() - st.mtimeMs < 20 * 3600_000) return file;
+  } catch { /* download */ }
+  const { username, password } = config.nr;
+  if (!username || !password) throw new Error('NR_USERNAME / NR_PASSWORD not set');
+  const url = 'https://publicdatafeeds.networkrail.co.uk/ntrod/CifFileAuthenticate?type=CIF_ALL_FULL_DAILY&day=toc-full';
+  const auth = Buffer.from(`${username}:${password}`).toString('base64');
+  console.log('[timetable] downloading SCHEDULE extract...');
+  const res = await fetch(url, { headers: { Authorization: `Basic ${auth}` } });
+  if (!res.ok) throw new Error(`SCHEDULE download failed: HTTP ${res.status}`);
+  await fs.mkdir(config.dataDir, { recursive: true });
+  await pipeline(Readable.fromWeb(res.body), fss.createWriteStream(`${file}.part`));
+  await fs.rename(`${file}.part`, file);
+  return file;
+}
+
+/**
+ * @param {object} opts
+ * @param {string} opts.outDir
+ * @param {string[]} opts.dates  UK-local dates to build
+ * @param {Array} opts.stations  uk-railway-stations list
+ * @param {Array} [opts.corpus]  CORPUS rows (for extra CRS -> STANOX)
+ * @param {string} [opts.file]   path to schedule .json.gz (downloaded if omitted)
+ */
+export async function buildTimetable({ outDir, dates, stations, corpus = [], file }) {
+  file ??= await downloadSchedule();
+  const stationByCrs = new Map(stations.map((s) => [s.crsCode, s]));
+  const tiplocs = new Map(); // tiploc -> { crs, name, stanox }
+  const dateSet = dates.map((d) => ({ d, wd: weekdayIndex(d) }));
+  const byUid = new Map(); // uid -> [schedule]
+
+  const rl = readline.createInterface({ input: fss.createReadStream(file).pipe(zlib.createGunzip()), crlfDelay: Infinity });
+  let n = 0;
+  for await (const line of rl) {
+    if (!line) continue;
+    const c = line.charCodeAt(2);
+    // Fast skip of association records
+    if (line.startsWith('{"JsonAssociationV1"')) continue;
+    const obj = JSON.parse(line);
+    if (obj.TiplocV1) {
+      const t = obj.TiplocV1;
+      const crs = (t.crs_code || '').trim();
+      tiplocs.set(t.tiploc_code, {
+        crs: crs && stationByCrs.has(crs) ? crs : null,
+        name: crs && stationByCrs.has(crs) ? stationByCrs.get(crs).stationName : titleCase(t.tps_description || t.tiploc_code),
+        stanox: t.stanox ? String(Number(t.stanox)) : null,
+      });
+      continue;
+    }
+    const s = obj.JsonScheduleV1;
+    if (!s || c === undefined) continue;
+    n++;
+    const start = s.schedule_start_date;
+    const end = s.schedule_end_date;
+    const runs = s.schedule_days_runs || '0000000';
+    const applies = dateSet.filter(({ d, wd }) => d >= start && d <= end && runs[wd] === '1').map(({ d }) => d);
+    if (!applies.length) continue;
+    const stp = s.CIF_stp_indicator;
+    if (stp !== 'C' && !PASSENGER.has(s.train_status)) continue;
+    const rec = { stp, applies, status: s.train_status, atoc: s.atoc_code || '', hc: s.schedule_segment?.signalling_id || '' };
+    if (stp !== 'C') {
+      const locs = s.schedule_segment?.schedule_location || [];
+      let prev = -1;
+      let offset = 0;
+      const calls = [];
+      locs.forEach((l, i) => {
+        const work = parseTime(l.departure) ?? parseTime(l.arrival) ?? parseTime(l.pass);
+        if (work !== null) {
+          if (prev >= 0 && work + offset < prev - 1) offset += 1440;
+          prev = work + offset;
+        }
+        const isEnd = l.location_type === 'LO' || l.location_type === 'LT' || i === 0 || i === locs.length - 1;
+        let pa = parseTime(l.public_arrival);
+        let pd = parseTime(l.public_departure);
+        if (pa === 0 && parseTime(l.arrival) !== null && parseTime(l.arrival) > 2 && parseTime(l.arrival) < 1438) pa = null;
+        if (pd === 0 && parseTime(l.departure) !== null && parseTime(l.departure) > 2 && parseTime(l.departure) < 1438) pd = null;
+        if (pa === null && pd === null && !isEnd) return;
+        if (pa === null && l.location_type !== 'LO') pa = parseTime(l.arrival);
+        if (pd === null && l.location_type !== 'LT') pd = parseTime(l.departure);
+        const fix = (t) => {
+          if (t === null) return null;
+          let v = t + offset;
+          if (prev >= 0 && v < prev - 720) v += 1440; // public time just after midnight
+          return v;
+        };
+        calls.push([l.tiploc_code, fix(pa), fix(pd), (l.platform || '').trim(), l.location_type]);
+      });
+      if (calls.length < 2) continue;
+      if (calls[0][4] === 'LO') calls[0][1] = null;
+      if (calls.at(-1)[4] === 'LT') calls.at(-1)[2] = null;
+      rec.calls = calls.map((x) => x.slice(0, 4));
+    }
+    const uid = s.CIF_train_uid;
+    if (!byUid.has(uid)) byUid.set(uid, []);
+    byUid.get(uid).push(rec);
+  }
+  console.log(`[timetable] parsed ${n} schedules, ${byUid.size} uids relevant to ${dates.join(', ')}`);
+
+  const nameOf = (tiploc) => tiplocs.get(tiploc)?.name || tiploc;
+  const crsOf = (tiploc) => tiplocs.get(tiploc)?.crs || null;
+  const PRIORITY = { O: 0, N: 1, P: 2 };
+
+  await fs.rm(path.join(outDir, 'tt'), { recursive: true, force: true });
+  const stats = {};
+  for (const date of dates) {
+    const boards = new Map(); // crs -> rows
+    const buckets = new Map(); // XX -> { uid: train }
+    const hcIndex = {}; // headcode -> [[uid, originDep, destArr], ...]
+    let trains = 0;
+    for (const [uid, recs] of byUid) {
+      const today = recs.filter((r) => r.applies.includes(date));
+      if (!today.length) continue;
+      const cancelled = today.some((r) => r.stp === 'C');
+      const base = today.filter((r) => r.stp !== 'C').sort((a, b) => PRIORITY[a.stp] - PRIORITY[b.stp])[0];
+      if (!base) continue;
+      trains++;
+      const flags = `${cancelled ? 'C' : ''}${BUS.has(base.status) ? 'B' : ''}${base.stp === 'P' ? '' : base.stp}`;
+      const first = base.calls[0];
+      const last = base.calls.at(-1);
+      const origin = nameOf(first[0]);
+      const dest = nameOf(last[0]);
+      const originDep = first[2] ?? first[1];
+      const destArr = last[1] ?? last[2];
+      const calls = [];
+      const seenCrs = new Set();
+      for (const [tiploc, arr, dep, plat] of base.calls) {
+        const crs = crsOf(tiploc);
+        calls.push([nameOf(tiploc), crs, arr, dep, plat]);
+        if (!crs || seenCrs.has(crs)) continue;
+        seenCrs.add(crs);
+        if (!boards.has(crs)) boards.set(crs, []);
+        boards.get(crs).push([uid, base.hc, base.atoc, origin, dest, arr, dep, plat, flags, originDep, destArr]);
+      }
+      const key = uid.slice(0, 2);
+      if (!buckets.has(key)) buckets.set(key, {});
+      buckets.get(key)[uid] = { hc: base.hc, atoc: base.atoc, flags, calls };
+      if (base.hc) (hcIndex[base.hc] ??= []).push([uid, originDep, destArr]);
+    }
+    const dir = path.join(outDir, 'tt', date);
+    await fs.mkdir(path.join(dir, 'st'), { recursive: true });
+    await fs.mkdir(path.join(dir, 'uid'), { recursive: true });
+    for (const [crs, rows] of boards) {
+      rows.sort((a, b) => (a[6] ?? a[5]) - (b[6] ?? b[5]));
+      await fs.writeFile(path.join(dir, 'st', `${crs}.json`), JSON.stringify({ crs, date, rows }));
+    }
+    for (const [key, obj] of buckets) await fs.writeFile(path.join(dir, 'uid', `${key}.json`), JSON.stringify(obj));
+    await fs.writeFile(path.join(dir, 'hc.json'), JSON.stringify(hcIndex));
+    stats[date] = { trains, stations: boards.size };
+  }
+  await fs.writeFile(path.join(outDir, 'tt', 'index.json'), JSON.stringify({ built: new Date().toISOString(), dates }));
+  console.log('[timetable] built', JSON.stringify(stats));
+
+  return { stats, tiplocs };
+}
+
+/** Station list for the map and search: CRS, name, coordinates, STANOX codes (for TRUST reports). */
+export async function buildStationList({ outDir, stations, corpus = [], tiplocs = new Map() }) {
+  const stationCrs = new Set(stations.map((s) => s.crsCode));
+  const stanoxByCrs = new Map();
+  const add = (crs, sx) => {
+    if (!crs || !sx || sx === 'NaN') return;
+    if (!stanoxByCrs.has(crs)) stanoxByCrs.set(crs, new Set());
+    stanoxByCrs.get(crs).add(sx);
+  };
+  for (const t of tiplocs.values()) add(t.crs, t.stanox);
+  for (const row of corpus) {
+    const crs = (row['3ALPHA'] || '').trim();
+    const sx = (row.STANOX || '').trim();
+    if (stationCrs.has(crs) && /^\d+$/.test(sx)) add(crs, String(Number(sx)));
+  }
+  const list = stations
+    .filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.long))
+    .map((s) => ({ c: s.crsCode, n: s.stationName, la: +s.lat.toFixed(5), lo: +s.long.toFixed(5), sx: [...(stanoxByCrs.get(s.crsCode) || [])] }));
+  await fs.mkdir(path.join(outDir, 'data'), { recursive: true });
+  await fs.writeFile(path.join(outDir, 'data', 'stations.json'), JSON.stringify(list));
+  return list.length;
+}

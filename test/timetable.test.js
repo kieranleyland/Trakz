@@ -1,0 +1,59 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { buildTimetable, buildStationList, ukDate } from '../src/timetable.js';
+import { loadStations } from '../src/refdata.js';
+
+const file = new URL('./fixtures/schedule-sample.json.gz', import.meta.url).pathname;
+
+test('builds station boards and train calling patterns with STP overlays, cancellations and midnight runs', async () => {
+  const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'trakz-tt-'));
+  const dates = ['2026-11-05', '2026-11-06', '2026-11-07'];
+  const { stats, tiplocs } = await buildTimetable({ outDir, dates, stations: loadStations(), file });
+  assert.deepEqual(Object.keys(stats), dates);
+  const board = async (d, crs) => JSON.parse(await fs.readFile(path.join(outDir, 'tt', d, 'st', `${crs}.json`), 'utf8')).rows;
+
+  // Thursday: W10001 cancelled; still listed so boards can show "Cancelled"
+  const thuWim = await board('2026-11-05', 'WIM');
+  const thu = thuWim.find((r) => r[0] === 'W10001');
+  assert.equal(thu[8], 'C');
+
+  // Friday: overlay applies (platform 7 at Wimbledon), origin/destination names from station list
+  const friWim = await board('2026-11-06', 'WIM');
+  const fri = friWim.find((r) => r[0] === 'W10001');
+  assert.deepEqual(fri.slice(1, 9), ['2K15', 'SW', 'Clapham Junction', 'Surbiton', 600 + 8, 600 + 9, '7', 'O']);
+  assert.equal(fri[9], 600); // origin dep
+  assert.equal(fri[10], 620); // dest arr
+
+  // Earlsfield is passed, not called at: no board entry
+  await assert.rejects(board('2026-11-06', 'EAD'));
+
+  // Midnight run: times continue past 1440
+  const sur = await board('2026-11-06', 'SUR');
+  const late = sur.find((r) => r[0] === 'W20002');
+  assert.equal(late[5], 1440 + 10);
+  const ray = (await board('2026-11-06', 'RAY')).find((r) => r[0] === 'W20002');
+  assert.deepEqual([ray[5], ray[6]], [1442, 1443]);
+
+  // Saturday: no weekday train, bus flagged, freight ignored
+  const satSur = await board('2026-11-07', 'SUR');
+  assert.ok(!satSur.some((r) => r[0] === 'W10001'));
+  assert.equal(satSur.find((r) => r[0] === 'W30003')[8], 'BN');
+  assert.ok(!satSur.some((r) => r[0] === 'Y40004'));
+
+  // Per-train calling pattern
+  const bucket = JSON.parse(await fs.readFile(path.join(outDir, 'tt', '2026-11-06', 'uid', 'W1.json'), 'utf8'));
+  assert.deepEqual(bucket.W10001.calls.map((c) => c[1]), ['CLJ', 'WIM', 'SUR']);
+  assert.equal(bucket.W10001.calls[0][3], 600); // [name, crs, arr, dep, plat]
+
+  const hc = JSON.parse(await fs.readFile(path.join(outDir, 'tt', '2026-11-06', 'hc.json'), 'utf8'));
+  assert.deepEqual(hc['2K99'], [['W20002', 1430, 1450]]);
+
+  const n = await buildStationList({ outDir, stations: loadStations(), tiplocs });
+  assert.ok(n > 2500);
+  const list = JSON.parse(await fs.readFile(path.join(outDir, 'data', 'stations.json'), 'utf8'));
+  assert.deepEqual(list.find((s) => s.c === 'WIM').sx, ['87201']);
+  assert.match(ukDate(0), /^\d{4}-\d{2}-\d{2}$/);
+});
