@@ -4,7 +4,17 @@ import stompit from 'stompit';
 import { config } from './config.js';
 
 export function connectTdFeed({ onMessage, onStatus }) {
-  const { host, port, username, password, topic } = config.nr;
+  return connectFeed({ topic: config.nr.topic, clientSuffix: 'td', record: config.record, onMessage, onStatus });
+}
+
+export function connectTrustFeed({ onMessage, onStatus }) {
+  return connectFeed({ topic: config.nr.trustTopic, clientSuffix: 'trust', onMessage, onStatus });
+}
+
+// Each topic gets its own connection, so a topic the account isn't subscribed to
+// (the broker answers with ERROR and disconnects) can't take the others down.
+function connectFeed({ topic, clientSuffix, record, onMessage, onStatus }) {
+  const { host, port, username, password } = config.nr;
   const servers = [
     {
       host,
@@ -14,7 +24,7 @@ export function connectTdFeed({ onMessage, onStatus }) {
         login: username,
         passcode: password,
         'heart-beat': '15000,15000',
-        'client-id': `trakz-${username}`,
+        'client-id': `trakz-${username}-${clientSuffix}`,
       },
     },
   ];
@@ -29,7 +39,7 @@ export function connectTdFeed({ onMessage, onStatus }) {
   manager.on('connecting', (c) => onStatus?.({ state: 'connecting', detail: `${c.serverProperties.remoteAddress.host}:${c.serverProperties.remoteAddress.port}` }));
   manager.on('error', (err) => onStatus?.({ state: 'error', detail: err.message }));
 
-  const recorder = config.record ? fs.createWriteStream(config.record, { flags: 'a' }) : null;
+  const recorder = record ? fs.createWriteStream(record, { flags: 'a' }) : null;
 
   manager.connect((err, client, reconnect) => {
     if (err) {

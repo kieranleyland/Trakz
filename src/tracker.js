@@ -11,6 +11,7 @@ import { haversineKm } from './locations.js';
 const HANDOFF_WINDOW_MS = 10 * 60_000;
 const HANDOFF_MAX_KM = 25;
 const HISTORY_LEN = 12;
+const PATH_MAX_AGE_MS = 2 * 3600_000;
 
 // First character of a headcode gives the train class.
 export function trainClass(descr) {
@@ -46,8 +47,10 @@ function bearing(a, b) {
 }
 
 export class Tracker {
-  constructor(locations, { staleMinutes = 20, now = () => Date.now() } = {}) {
+  constructor(locations, { staleMinutes = 20, now = () => Date.now(), learner = null, trust = null } = {}) {
     this.loc = locations;
+    this.learner = learner;
+    this.trust = trust;
     this.staleMs = staleMinutes * 60_000;
     this.now = now;
     this.trains = new Map(); // id "AREA:DESCR" -> train
@@ -130,28 +133,61 @@ export class Tracker {
     t.berth = berth;
     t.fromBerth = fromBerth;
     t.updated = ts;
+    const key = `${area}:${berth}`;
     if (fix) {
-      const moved = t.lat !== null && (t.lat !== fix.lat || t.lon !== fix.lon);
-      if (moved) t.heading = bearing({ lat: t.lat, lon: t.lon }, fix);
-      if (t.lat === null || moved) {
-        t.history.push([fix.lat, fix.lon, ts]);
-        if (t.history.length > HISTORY_LEN) t.history.shift();
-      }
-      t.lat = fix.lat;
-      t.lon = fix.lon;
+      // Mapped location from SMART: teach the learner the berths passed since the last one.
+      const here = { lat: fix.lat, lon: fix.lon, name: fix.name, ts };
+      if (this.learner && t.anchor && t.path?.length) this.learner.learn(t.anchor, here, t.path);
+      t.anchor = here;
+      t.path = [];
+      this.#moveTo(t, fix.lat, fix.lon, ts);
       t.location = fix.name;
       t.crs = fix.crs || null;
       t.platform = fix.platform || null;
       t.precision = 'berth';
       t.lastFix = ts;
       t.berthsSinceFix = 0;
-    } else if (t.lat !== null) {
-      // Train has moved on to a berth with no mapped location: it is somewhere beyond its last fix.
-      t.precision = 'approx';
-      t.platform = null;
+    } else {
+      if (t.anchor && ts - t.anchor.ts < PATH_MAX_AGE_MS) {
+        t.path ??= [];
+        if (t.path.at(-1)?.[0] !== key) t.path.push([key, ts]);
+      } else {
+        t.anchor = null;
+        t.path = [];
+      }
       t.berthsSinceFix++;
+      t.platform = null;
+      const learned = this.learner?.get(key);
+      if (learned) {
+        this.#moveTo(t, learned.lat, learned.lon, ts);
+        t.location = learned.label;
+        t.crs = null;
+        t.precision = 'estimated';
+      } else if (t.lat !== null) {
+        // Somewhere beyond its last known position
+        t.precision = 'approx';
+      }
     }
     this.changed.add(id);
+  }
+
+  #moveTo(t, lat, lon, ts) {
+    const moved = t.lat !== null && (t.lat !== lat || t.lon !== lon);
+    if (moved) t.heading = bearing({ lat: t.lat, lon: t.lon }, { lat, lon });
+    if (t.lat === null || moved) {
+      t.history.push([lat, lon, ts]);
+      if (t.history.length > HISTORY_LEN) t.history.shift();
+    }
+    t.lat = lat;
+    t.lon = lon;
+  }
+
+  /** Feed one TRUST frame; marks TD trains with affected headcodes as changed. */
+  ingestTrust(payload) {
+    if (!this.trust) return;
+    const headcodes = this.trust.ingest(payload);
+    if (!headcodes.size) return;
+    for (const t of this.trains.values()) if (headcodes.has(t.descr)) this.changed.add(t.id);
   }
 
   // A train leaving one TD area appears in the neighbouring one with the same headcode.
@@ -191,10 +227,13 @@ export class Tracker {
     for (const [id, t] of this.trains) if (t.updated < cutoff) this.#remove(id);
     const handoffCutoff = this.now() - HANDOFF_WINDOW_MS;
     for (const [id, t] of this.departed) if (t.updated < handoffCutoff) this.departed.delete(id);
+    this.trust?.prune();
   }
 
-  static serialize(t) {
+  serialize(t) {
+    const details = this.trust ? this.trust.details(this.trust.match(t.descr, t.lat, t.lon)) : null;
     return {
+      details,
       id: t.id,
       descr: t.descr,
       class: t.class.code,
@@ -219,12 +258,12 @@ export class Tracker {
   }
 
   snapshot() {
-    return [...this.trains.values()].map(Tracker.serialize);
+    return [...this.trains.values()].map((t) => this.serialize(t));
   }
 
   /** Changes since the last call. */
   drain() {
-    const upserts = [...this.changed].map((id) => this.trains.get(id)).filter(Boolean).map(Tracker.serialize);
+    const upserts = [...this.changed].map((id) => this.trains.get(id)).filter(Boolean).map((t) => this.serialize(t));
     const removes = [...this.removed];
     this.changed.clear();
     this.removed.clear();
@@ -234,6 +273,14 @@ export class Tracker {
   summary() {
     let placed = 0;
     for (const t of this.trains.values()) if (t.lat !== null) placed++;
-    return { ...this.stats, trains: this.trains.size, placed, areas: this.areas.size };
+    return {
+      ...this.stats,
+      trains: this.trains.size,
+      placed,
+      areas: this.areas.size,
+      learnedBerths: this.learner?.size ?? 0,
+      learnedRuns: this.learner?.learnedRuns ?? 0,
+      trust: this.trust ? { ...this.trust.stats, records: this.trust.trains.size } : null,
+    };
   }
 }

@@ -1,0 +1,107 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { buildLocationIndex, haversineKm } from '../src/locations.js';
+import { Tracker } from '../src/tracker.js';
+import { BerthLearner } from '../src/learner.js';
+import { TrustBook } from '../src/trust.js';
+import { loadStations } from '../src/refdata.js';
+
+const fixture = (f) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${f}`, import.meta.url)));
+const frames = fs.readFileSync(new URL('./fixtures/td-sample.ndjson', import.meta.url), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const index = () => buildLocationIndex({ smart: fixture('smart.json').BERTHDATA, corpus: fixture('corpus.json').TIPLOCDATA, stations: loadStations() });
+
+// The synthetic fixture is fast-forwarded (3 s per step); stretch it 40x to realistic speeds.
+const realistic = (t) => frames[0].t + (t - frames[0].t) * 40;
+
+function run(tr, shiftMs, descr = '2K15') {
+  const out = [];
+  for (const f of frames) {
+    tr.now = () => realistic(f.t) + shiftMs;
+    tr.ingest(f.body.map((w) => {
+      const [k, m] = Object.entries(w)[0];
+      return { [k]: { ...m, descr: m.descr === '2K15' ? descr : m.descr, time: String(realistic(Number(m.time)) + shiftMs) } };
+    }));
+    out.push(tr.snapshot().find((t) => t.descr === descr));
+  }
+  return out;
+}
+
+test('learner places unmapped berths between stations, and later trains use them', () => {
+  const loc = index();
+  const learner = new BerthLearner();
+  const tr = new Tracker(loc, { learner });
+  const first = run(tr, 0);
+  assert.equal(first[3].precision, 'approx'); // nothing learned yet
+  const learned = learner.get('ZZ:0007');
+  assert.ok(learned, 'berth ZZ:0007 learned');
+  assert.equal(learned.label, 'Clapham Junction – Wimbledon');
+  const clj = loc.forBerth('ZZ', '0003');
+  const wim = loc.forBerth('ZZ', '0009');
+  const total = haversineKm(clj, wim);
+  const dA = haversineKm(clj, learned);
+  const dB = haversineKm(learned, wim);
+  assert.ok(Math.abs(dA + dB - total) < 0.05, 'on the line between the stations');
+  assert.ok(dA > 0.1 && dB > 0.1, 'strictly between');
+
+  const second = run(tr, 3600_000, '2K99');
+  assert.equal(second[3].precision, 'estimated');
+  assert.equal(second[3].location, 'Clapham Junction – Wimbledon');
+  assert.equal(second[3].lat, learned.lat);
+
+  // dirty rows round-trip
+  const rows = learner.takeDirty();
+  assert.ok(rows.some((r) => r[0] === 'ZZ:0007'));
+  const copy = new BerthLearner();
+  copy.load(learner.all());
+  assert.deepEqual(copy.get('ZZ:0007').lat, learner.get('ZZ:0007').lat);
+});
+
+test('learner rejects implausible runs', () => {
+  const l = new BerthLearner();
+  const a = { lat: 51.0, lon: -0.1, name: 'A', ts: 0 };
+  assert.equal(l.learn(a, { lat: 52.0, lon: -0.1, name: 'B', ts: 3600_000 }, [['X:1', 1000]]), false); // 111 km
+  assert.equal(l.learn(a, { lat: 51.1, lon: -0.1, name: 'B', ts: 60_000 }, [['X:1', 1000]]), false); // 11 km in 1 min
+  assert.equal(l.learn(a, { lat: 51.05, lon: -0.1, name: 'B', ts: 300_000 }, [['X:1', 150_000]]), true);
+  assert.equal(l.size, 1);
+});
+
+// Message shapes as observed on /topic/TRAIN_MVT_ALL_TOC
+const activation = {
+  header: { msg_type: '0001', source_system_id: 'TRUST' },
+  body: { train_id: '872K1501 07'.replace(' ', 'M'), toc_id: '84', train_uid: 'W12345', sched_origin_stanox: '87219',
+    origin_dep_timestamp: '1762500000000', schedule_start_date: '2026-11-07', schedule_type: 'P', train_service_code: '24673005' },
+};
+const movement = (stanox, status, mins, terminated = 'false') => ({
+  header: { msg_type: '0003', source_system_id: 'TRUST' },
+  body: { train_id: activation.body.train_id, actual_timestamp: '1762500300000', loc_stanox: stanox, event_type: 'DEPARTURE',
+    platform: ' 8', variation_status: status, timetable_variation: String(mins), next_report_stanox: '87201',
+    train_terminated: terminated, toc_id: '84', offroute_ind: 'false' },
+});
+
+test('TRUST details are matched to the TD train by headcode and proximity', () => {
+  const loc = index();
+  const trust = new TrustBook(loc);
+  const tr = new Tracker(loc, { trust });
+  tr.ingestTrust([activation, movement('87219', 'LATE', 3)]);
+  tr.ingest([{ CA_MSG: { area_id: 'ZZ', from: '0001', to: '0003', descr: '2K15', time: '1762500300000' } }]);
+  const d = tr.snapshot()[0].details;
+  assert.equal(d.uid, 'W12345');
+  assert.equal(d.toc, '84');
+  assert.equal(d.origin, 'Clapham Junction');
+  assert.equal(d.variation, 3);
+  assert.equal(d.platform, '8');
+  assert.equal(d.next, 'Wimbledon');
+  assert.equal(d.lastReport, 'Clapham Junction');
+
+  // A same-headcode train far away is not matched
+  const far = { ...activation, body: { ...activation.body, train_id: '552K15MW07', train_uid: 'Z99999' } };
+  tr.ingestTrust([far, { ...movement('87219', 'EARLY', 1), body: { ...movement('87219', 'EARLY', 1).body, train_id: '552K15MW07', loc_stanox: '87165' } }]);
+  assert.equal(tr.snapshot()[0].details.uid, 'W12345');
+
+  // early is negative; changes mark the TD train as changed
+  tr.drain();
+  tr.ingestTrust([movement('87219', 'EARLY', 2)]);
+  const { upserts } = tr.drain();
+  assert.equal(upserts[0].details.variation, -2);
+});

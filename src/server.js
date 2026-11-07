@@ -6,7 +6,9 @@ import { config } from './config.js';
 import { loadRefData } from './refdata.js';
 import { buildLocationIndex } from './locations.js';
 import { Tracker } from './tracker.js';
-import { connectTdFeed, replayFile } from './feed.js';
+import { connectTdFeed, connectTrustFeed, replayFile } from './feed.js';
+import { BerthLearner } from './learner.js';
+import { TrustBook } from './trust.js';
 
 const LEAFLET_DIR = path.join(config.root, 'node_modules', 'leaflet', 'dist');
 
@@ -28,22 +30,47 @@ async function main() {
     console.warn('[trakz] No berth locations available - trains will be tracked but cannot be placed on the map.');
   }
 
-  const tracker = new Tracker(locations, { staleMinutes: config.staleMinutes });
+  const learner = new BerthLearner();
+  const learnedFile = path.join(config.dataDir, 'learned-berths.json');
+  try {
+    learner.load(JSON.parse(await fs.readFile(learnedFile, 'utf8')));
+    console.log(`[trakz] loaded ${learner.size} learned berth positions`);
+  } catch { /* none yet */ }
+  const saveLearned = async () => {
+    if (!learner.takeDirty().length) return;
+    await fs.mkdir(config.dataDir, { recursive: true });
+    await fs.writeFile(learnedFile, JSON.stringify(learner.all()));
+  };
+  setInterval(() => saveLearned().catch((e) => console.warn('[trakz] saving learned berths:', e.message)), 5 * 60_000);
+  for (const sig of ['SIGINT', 'SIGTERM']) {
+    process.once(sig, () => saveLearned().finally(() => process.exit(0)));
+  }
+
+  const trust = new TrustBook(locations);
+  const tracker = new Tracker(locations, { staleMinutes: config.staleMinutes, learner, trust });
   const feedStatus = { state: 'idle', detail: '', since: Date.now() };
+  const trustStatus = { state: 'off', detail: '', since: Date.now() };
   const setStatus = (s) => {
     Object.assign(feedStatus, s, { since: Date.now() });
     console.log(`[feed] ${s.state}${s.detail ? `: ${s.detail}` : ''}`);
+  };
+  const setTrustStatus = (s) => {
+    Object.assign(trustStatus, s, { since: Date.now() });
+    console.log(`[trust] ${s.state}${s.detail ? `: ${s.detail}` : ''}`);
   };
 
   if (config.replay) {
     replayFile(config.replay, { onMessage: (m) => tracker.ingest(m), onStatus: setStatus, speed: config.replaySpeed });
   } else if (config.nr.username && config.nr.password) {
     connectTdFeed({ onMessage: (m) => tracker.ingest(m), onStatus: setStatus });
+    if (config.nr.trustTopic !== 'off') {
+      connectTrustFeed({ onMessage: (m) => tracker.ingestTrust(m), onStatus: setTrustStatus });
+    }
   } else {
     setStatus({ state: 'no-credentials', detail: 'Set NR_USERNAME and NR_PASSWORD in .env (see .env.example)' });
   }
 
-  const status = () => ({ feed: feedStatus, tracker: tracker.summary(), locations: locations.stats, now: Date.now() });
+  const status = () => ({ feed: feedStatus, trust: trustStatus, tracker: tracker.summary(), locations: locations.stats, now: Date.now() });
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');

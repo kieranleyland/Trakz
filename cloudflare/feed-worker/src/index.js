@@ -1,14 +1,18 @@
-// Trakz feed worker: a single Durable Object ("hub") that keeps a STOMP connection open to
-// the Network Rail TD feed, tracks trains, and fans updates out to browsers over WebSockets.
+// Trakz feed worker: a single Durable Object ("hub") that keeps STOMP connections open to the
+// Network Rail TD (signalling) and TRUST (train movements) feeds, tracks trains, learns berth
+// positions, and fans updates out to browsers over WebSockets.
 // It is not publicly routed; the Pages site reaches it through a Durable Object binding.
 import { DurableObject } from 'cloudflare:workers';
 import { connect } from 'cloudflare:sockets';
 import { runStomp } from '../../../src/stomp-lite.js';
 import { Tracker } from '../../../src/tracker.js';
+import { BerthLearner } from '../../../src/learner.js';
+import { TrustBook } from '../../../src/trust.js';
 import { locationIndexFromCompact, emptyLocationIndex } from '../../../src/locations.js';
 
 const BROADCAST_MS = 2_000;
 const WATCHDOG_MS = 30_000;
+const PERSIST_MS = 5 * 60_000;
 const INDEX_REFRESH_MS = 24 * 3600_000;
 
 export class TrakzHub extends DurableObject {
@@ -17,21 +21,39 @@ export class TrakzHub extends DurableObject {
     this.env = env;
     this.locations = emptyLocationIndex();
     this.indexLoadedAt = 0;
-    this.tracker = new Tracker(this.locations, { staleMinutes: Number(env.TRAKZ_STALE_MINUTES) || 20 });
-    this.feed = { state: 'idle', detail: '', since: Date.now() };
+    this.learner = new BerthLearner();
+    this.trust = new TrustBook(this.locations);
+    this.tracker = new Tracker(this.locations, {
+      staleMinutes: Number(env.TRAKZ_STALE_MINUTES) || 20,
+      learner: this.learner,
+      trust: this.trust,
+    });
+    this.feeds = {
+      td: { state: 'idle', detail: '', since: Date.now() },
+      trust: { state: 'idle', detail: '', since: Date.now() },
+    };
     this.running = false;
-    this.backoff = 1_000;
     this.ticker = null;
+    this.lastPersist = Date.now();
+
+    ctx.blockConcurrencyWhile(async () => {
+      const sql = ctx.storage.sql;
+      sql.exec('CREATE TABLE IF NOT EXISTS learned (key TEXT PRIMARY KEY, lat REAL, lon REAL, n INTEGER, label TEXT)');
+      const rows = sql.exec('SELECT key, lat, lon, n, label FROM learned').toArray();
+      this.learner.load(rows.map((r) => [r.key, r.lat, r.lon, r.n, r.label]));
+      console.log(`[hub] loaded ${rows.length} learned berth positions`);
+    });
   }
 
-  setStatus(state, detail = '') {
-    this.feed = { state, detail, since: Date.now() };
-    console.log(`[feed] ${state}${detail ? `: ${detail}` : ''}`);
+  setStatus(feed, state, detail = '') {
+    this.feeds[feed] = { state, detail, since: Date.now() };
+    console.log(`[${feed}] ${state}${detail ? `: ${detail}` : ''}`);
   }
 
   status() {
     return {
-      feed: this.feed,
+      feed: this.feeds.td,
+      trust: this.feeds.trust,
       tracker: this.tracker.summary(),
       locations: { ...this.locations.stats, builtAt: this.locations.builtAt || null },
       now: Date.now(),
@@ -47,9 +69,9 @@ export class TrakzHub extends DurableObject {
     try {
       const res = await fetch(`${origin}/data/locations.json`, { cf: { cacheTtl: 300 } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const compact = await res.json();
-      this.locations = locationIndexFromCompact(compact);
+      this.locations = locationIndexFromCompact(await res.json());
       this.tracker.loc = this.locations;
+      this.trust.loc = this.locations;
       console.log('[hub] location index loaded', this.locations.stats);
     } catch (err) {
       console.warn(`[hub] could not load location index from ${origin}: ${err.message}`);
@@ -57,59 +79,81 @@ export class TrakzHub extends DurableObject {
     }
   }
 
+  persistLearned(force = false) {
+    if (!force && Date.now() - this.lastPersist < PERSIST_MS) return;
+    this.lastPersist = Date.now();
+    const rows = this.learner.takeDirty();
+    if (!rows.length) return;
+    try {
+      const sql = this.ctx.storage.sql;
+      for (const [key, lat, lon, n, label] of rows) {
+        sql.exec(
+          'INSERT INTO learned (key, lat, lon, n, label) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET lat = excluded.lat, lon = excluded.lon, n = excluded.n, label = excluded.label',
+          key, lat, lon, n, label,
+        );
+      }
+      console.log(`[hub] saved ${rows.length} learned berth positions`);
+    } catch (err) {
+      console.warn('[hub] saving learned berths failed:', err.message);
+    }
+  }
+
   async ensureRunning() {
-    if (!this.ticker) {
-      this.ticker = setInterval(() => this.broadcast(), BROADCAST_MS);
-    }
-    if ((await this.ctx.storage.getAlarm()) === null) {
-      await this.ctx.storage.setAlarm(Date.now() + WATCHDOG_MS);
-    }
+    if (!this.ticker) this.ticker = setInterval(() => this.broadcast(), BROADCAST_MS);
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + WATCHDOG_MS);
     if (this.running) return;
     const { NR_USERNAME: login, NR_PASSWORD: passcode } = this.env;
     if (!login || !passcode) {
-      this.setStatus('no-credentials', 'Set NR_USERNAME and NR_PASSWORD secrets on the trakz-feed worker');
+      this.setStatus('td', 'no-credentials', 'Set NR_USERNAME and NR_PASSWORD secrets on the trakz-feed worker');
       return;
     }
     this.running = true;
-    this.ctx.waitUntil(this.connectLoop(login, passcode));
+    // Separate connections: a topic the account isn't subscribed to can't take the other down.
+    this.ctx.waitUntil(this.connectLoop('td', this.env.NR_TD_TOPIC || '/topic/TD_ALL_SIG_AREA', (m) => this.tracker.ingest(m)));
+    const trustTopic = this.env.NR_TRUST_TOPIC || '/topic/TRAIN_MVT_ALL_TOC';
+    if (trustTopic !== 'off') {
+      this.ctx.waitUntil(this.connectLoop('trust', trustTopic, (m) => this.tracker.ingestTrust(m)));
+    } else {
+      this.setStatus('trust', 'off');
+    }
   }
 
-  async connectLoop(login, passcode) {
+  async connectLoop(feed, destination, handle) {
     const hostname = this.env.NR_STOMP_HOST || 'publicdatafeeds.networkrail.co.uk';
     const port = Number(this.env.NR_STOMP_PORT) || 61618;
-    const destination = this.env.NR_TD_TOPIC || '/topic/TD_ALL_SIG_AREA';
+    let backoff = 1_000;
     while (this.running) {
-      this.setStatus('connecting', `${hostname}:${port}`);
+      this.setStatus(feed, 'connecting', `${hostname}:${port}`);
       try {
-        const socket = connect({ hostname, port });
-        await runStomp(socket, {
-          login,
-          passcode,
+        await runStomp(connect({ hostname, port }), {
+          login: this.env.NR_USERNAME,
+          passcode: this.env.NR_PASSWORD,
           destination,
-          clientId: `trakz-cf-${login}`,
+          clientId: `trakz-cf-${this.env.NR_USERNAME}-${feed}`,
           onConnected: () => {
-            this.backoff = 1_000;
-            this.setStatus('connected', destination);
+            backoff = 1_000;
+            this.setStatus(feed, 'connected', destination);
           },
           onMessage: (body) => {
             try {
-              this.tracker.ingest(JSON.parse(body));
+              handle(JSON.parse(body));
             } catch (e) {
-              console.warn('[feed] bad frame', e.message);
+              console.warn(`[${feed}] bad frame`, e.message);
             }
           },
         });
-        this.setStatus('reconnecting', 'connection closed');
+        this.setStatus(feed, 'reconnecting', 'connection closed');
       } catch (err) {
-        this.setStatus('error', err.message);
+        this.setStatus(feed, 'error', err.message);
       }
-      await new Promise((r) => setTimeout(r, this.backoff));
-      this.backoff = Math.min(this.backoff * 2, 60_000);
+      await new Promise((r) => setTimeout(r, backoff));
+      backoff = Math.min(backoff * 2, 60_000);
     }
   }
 
   broadcast() {
     this.tracker.prune();
+    this.persistLearned();
     const { upserts, removes } = this.tracker.drain();
     const sockets = this.ctx.getWebSockets();
     if (!sockets.length) return;
@@ -119,7 +163,7 @@ export class TrakzHub extends DurableObject {
     }
   }
 
-  // Watchdog: wakes the object if it was evicted, and keeps the feed connected.
+  // Watchdog: wakes the object if it was evicted, and keeps the feeds connected.
   async alarm() {
     await this.loadIndex();
     await this.ensureRunning();

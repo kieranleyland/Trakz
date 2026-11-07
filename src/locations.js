@@ -120,8 +120,14 @@ export function compileLocations({ smart = [], corpus = [], stations = [], extra
     berths[key] = intern(pick.stanox, pick.platform);
   }
 
+  // STANOX lookups for TRUST reports
+  const stanox = {};
+  for (const sx of stanoxLoc.keys()) stanox[sx] = intern(sx, '');
+  const names = {};
+  for (const [sx, name] of stanoxName) if (!stanoxLoc.has(sx)) names[sx] = name;
+
   return {
-    v: 1,
+    v: 2,
     builtAt: new Date().toISOString(),
     stats: {
       stations: byCrs.size,
@@ -132,6 +138,8 @@ export function compileLocations({ smart = [], corpus = [], stations = [], extra
     locs,
     steps,
     berths,
+    stanox,
+    names,
   };
 }
 
@@ -159,11 +167,20 @@ export function locationIndexFromCompact(compact) {
     forBerth(td, berth) {
       return loc(compact.berths[`${td}:${berth}`]);
     },
+    /** Coordinates for a STANOX (TRUST reporting point), if it maps to a station. */
+    forStanox(sx) {
+      return loc(compact.stanox?.[normStanox(sx)]);
+    },
+    /** Best-known name for a STANOX. */
+    stanoxName(sx) {
+      const k = normStanox(sx);
+      return loc(compact.stanox?.[k])?.name || compact.names?.[k] || null;
+    },
   };
 }
 
 export const emptyLocationIndex = () =>
-  locationIndexFromCompact({ v: 1, stats: { stations: 0, stanoxWithCoords: 0, steps: 0, berths: 0 }, locs: [], steps: {}, berths: {} });
+  locationIndexFromCompact({ v: 2, stats: { stations: 0, stanoxWithCoords: 0, steps: 0, berths: 0 }, locs: [], steps: {}, berths: {}, stanox: {}, names: {} });
 
 export function buildLocationIndex(ref) {
   return locationIndexFromCompact(compileLocations(ref));

@@ -49,16 +49,29 @@ const ago = (ts) => {
   if (s < 3600) return `${Math.floor(s / 60)}m`;
   return `${Math.floor(s / 3600)}h`;
 };
-const timeStr = (ts) => (ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '–');
+const timeStr = (ts) => (ts ? new Date(ts).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '–');
 const placeText = (t) => {
   if (!t.location) return 'Location not mapped';
   if (t.precision === 'approx') return `Beyond ${t.location}`;
+  if (t.precision === 'estimated') return t.location.includes(' – ') ? `Between ${t.location.replace(' – ', ' and ')}` : `Near ${t.location}`;
   return t.platform ? `${t.location} · Plat ${t.platform}` : t.location;
 };
+// TRUST timestamps encode UK wall-clock time, so format them as UTC to show UK time.
+const ukTime = (ms) => (ms ? new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }) : '–');
+const isApprox = (t) => t.precision === 'approx' || t.precision === 'none';
+function punctuality(d) {
+  if (!d) return null;
+  if (d.cancelled) return { text: 'Cancelled', cls: 'late' };
+  if (d.offRoute) return { text: 'Off route', cls: 'late' };
+  if (d.variation === null || d.variationStatus === '') return null;
+  if (d.variation > 0) return { text: `${d.variation} min late`, cls: d.variation >= 5 ? 'late' : 'slight' };
+  if (d.variation < 0) return { text: `${-d.variation} min early`, cls: 'ontime' };
+  return { text: 'On time', cls: 'ontime' };
+}
 
 function visible(t) {
   if (!state.classes.has(t.class)) return false;
-  if (!state.showApprox && t.precision !== 'berth') return false;
+  if (!state.showApprox && isApprox(t)) return false;
   if (state.query) {
     const q = state.query;
     const hay = `${t.descr} ${t.location || ''} ${t.area} ${t.crs || ''}`.toLowerCase();
@@ -70,7 +83,7 @@ function visible(t) {
 // ---------- Markers ----------
 function iconFor(t) {
   const labels = map.getZoom() >= LABEL_ZOOM || state.selected === t.id;
-  const approx = t.precision !== 'berth';
+  const approx = isApprox(t);
   const sel = state.selected === t.id ? ' sel' : '';
   const key = `${labels}|${approx}|${sel}|${t.class}|${t.heading === null ? '' : Math.round(t.heading / 10)}`;
   let html;
@@ -83,32 +96,53 @@ function iconFor(t) {
   return { key, icon: L.divIcon({ className: 'train-icon', html, iconSize: [0, 0] }) };
 }
 
+// Smooth movement: each marker glides from where it is to its new position over roughly the
+// time since its previous update, so trains move continuously instead of jumping.
+const anims = new Map(); // marker -> { from, to, start, dur }
+let rafId = 0;
+let lastFrame = 0;
+function frame(ts) {
+  rafId = 0;
+  if (ts - lastFrame >= 50) {
+    lastFrame = ts;
+    for (const [m, a] of anims) {
+      const k = Math.min(1, (ts - a.start) / a.dur);
+      m.setLatLng([a.from[0] + (a.to[0] - a.from[0]) * k, a.from[1] + (a.to[1] - a.from[1]) * k]);
+      if (k >= 1) anims.delete(m);
+    }
+  }
+  if (anims.size) rafId = requestAnimationFrame(frame);
+}
 function animateTo(marker, to) {
-  const from = marker.getLatLng();
-  if (from.lat === to[0] && from.lng === to[1]) return;
-  const start = performance.now();
-  const dur = 1500;
-  cancelAnimationFrame(marker._anim);
-  const step = (now) => {
-    const k = Math.min(1, (now - start) / dur);
-    const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
-    marker.setLatLng([from.lat + (to[0] - from.lat) * e, from.lng + (to[1] - from.lng) * e]);
-    if (k < 1) marker._anim = requestAnimationFrame(step);
-  };
-  marker._anim = requestAnimationFrame(step);
+  const now = performance.now();
+  const prev = marker._lastUpdate ?? now;
+  marker._lastUpdate = now;
+  const cur = marker.getLatLng();
+  if (cur.lat === to[0] && cur.lng === to[1]) return;
+  const a = anims.get(marker);
+  if (a && a.to[0] === to[0] && a.to[1] === to[1]) return;
+  if (map.distance(cur, to) > 25_000 || document.hidden) {
+    anims.delete(marker);
+    marker.setLatLng(to);
+    return;
+  }
+  const dur = Math.min(30_000, Math.max(1_500, now - prev));
+  anims.set(marker, { from: [cur.lat, cur.lng], to, start: now, dur });
+  if (!rafId) rafId = requestAnimationFrame(frame);
 }
 
 function syncMarker(t) {
   let m = state.markers.get(t.id);
   const show = t.lat !== null && visible(t);
   if (!show) {
-    if (m) { map.removeLayer(m); state.markers.delete(t.id); }
+    if (m) { anims.delete(m); map.removeLayer(m); state.markers.delete(t.id); }
     return;
   }
   const { key, icon } = iconFor(t);
   if (!m) {
     m = L.marker([t.lat, t.lon], { icon, keyboard: false, title: `${t.descr} – ${placeText(t)}` });
     m._key = key;
+    m._lastUpdate = performance.now();
     m.on('click', () => select(t.id, false));
     m.addTo(map);
     state.markers.set(t.id, m);
@@ -123,7 +157,7 @@ function syncMarker(t) {
 function removeTrain(id) {
   state.trains.delete(id);
   const m = state.markers.get(id);
-  if (m) { map.removeLayer(m); state.markers.delete(id); }
+  if (m) { anims.delete(m); map.removeLayer(m); state.markers.delete(id); }
   if (state.selected === id) select(null);
 }
 
@@ -150,13 +184,17 @@ function renderList() {
       ul.innerHTML = `<li class="empty">${esc(msg)}</li>`;
       return;
     }
-    ul.innerHTML = shown.map((t) => `
+    ul.innerHTML = shown.map((t) => {
+      const p = punctuality(t.details);
+      const origin = t.details?.origin ? ` · from ${esc(t.details.origin)}` : '';
+      return `
       <li data-id="${esc(t.id)}" class="${state.selected === t.id ? 'sel' : ''}">
-        <span class="hc${t.precision !== 'berth' ? ' approx' : ''}" style="--cls:${clsVar(t.class)}">${esc(t.descr)}</span>
+        <span class="hc${isApprox(t) ? ' approx' : ''}" style="--cls:${clsVar(t.class)}">${esc(t.descr)}</span>
         <span class="where">${esc(placeText(t))}</span>
         <span class="age">${ago(t.updated)}</span>
-        <span class="sub">${esc(t.classLabel)} · ${esc(t.area)} berth ${esc(t.berth)}</span>
-      </li>`).join('') + (items.length > shown.length ? `<li class="empty">${items.length - shown.length} more – refine your search</li>` : '');
+        <span class="sub">${p ? `<b class="punc ${p.cls}">${esc(p.text)}</b> · ` : ''}${esc(t.classLabel)}${origin}</span>
+      </li>`;
+    }).join('') + (items.length > shown.length ? `<li class="empty">${items.length - shown.length} more – refine your search</li>` : '');
   });
 }
 $('list').addEventListener('click', (e) => {
@@ -171,23 +209,40 @@ function renderDetail() {
   if (!t) { el.hidden = true; return; }
   el.hidden = false;
   const precisionText = {
-    berth: 'Exact signal berth mapped to a location',
+    berth: 'Position from the signal berth the train is in, mapped to a location by Network Rail',
+    estimated: `Position estimated from the signal berth the train is in, learned from earlier trains on this line`,
     approx: `Moved ${t.berthsSinceFix} berth${t.berthsSinceFix === 1 ? '' : 's'} past its last mapped location`,
     none: 'This berth has no mapped location yet',
   }[t.precision];
+  const d = t.details;
+  const p = punctuality(d);
+  const rows = [];
+  const row = (k, v) => v && rows.push(`<dt>${esc(k)}</dt><dd>${v}</dd>`);
+  row('Location', `${esc(placeText(t))}${t.crs ? ` (${esc(t.crs)})` : ''}`);
+  if (d) {
+    row('Running', p ? `<b class="punc ${p.cls}">${esc(p.text)}</b>${d.terminated ? ' · terminated' : ''}` : (d.terminated ? 'Terminated' : ''));
+    row('Origin', d.origin ? `${esc(d.origin)}${d.originDep ? ` · dep ${ukTime(d.originDep)}` : ''}${d.originChanged ? ' (changed)' : ''}` : '');
+    row('Last report', d.lastReport ? `${esc(d.lastEvent === 'DEPARTURE' ? 'Departed' : d.lastEvent === 'ARRIVAL' ? 'Arrived' : 'At')} ${esc(d.lastReport)}${d.lastTime ? ` · ${ukTime(d.lastTime)}` : ''}${d.platform ? ` · plat ${esc(d.platform)}` : ''}` : '');
+    row('Next report', d.next ? esc(d.next) : '');
+    if (d.cancelled) row('Cancelled', `${d.cancelAt ? `at ${esc(d.cancelAt)}` : 'yes'}${d.cancelReason ? ` (reason ${esc(d.cancelReason)})` : ''}`);
+    row('Operator code', d.toc ? esc(d.toc) : '');
+    row('Train UID', d.uid ? esc(d.uid) : '');
+    row('TRUST ID', esc(d.trainId));
+  }
+  row('Signalling', `${esc(t.area)} berth ${t.fromBerth ? `${esc(t.fromBerth)} → ` : ''}${esc(t.berth)}${t.previousArea ? ` (from ${esc(t.previousArea)})` : ''}`);
+  row('Last step', `${timeStr(t.updated)} (${ago(t.updated)} ago)`);
+  row('First seen', timeStr(t.firstSeen));
+  const rtt = d?.uid && /^[A-Z]\d{5}$/.test(d.uid) && d.scheduleDate
+    ? `<a href="https://www.realtimetrains.co.uk/service/gb-nr:${esc(d.uid)}/${esc(d.scheduleDate)}/detailed" target="_blank" rel="noopener">Full timetable, destination and operator on Realtime Trains ↗</a>`
+    : '';
   el.innerHTML = `
     <button class="icon-btn close" aria-label="Close details">
       <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4 4.3 19.7 2.9 18.3 9.2 12 2.9 5.7l1.4-1.4 6.3 6.3 6.3-6.3z"/></svg>
     </button>
-    <h2><span class="hc${t.precision !== 'berth' ? ' approx' : ''}" style="--cls:${clsVar(t.class)};font-size:15px">${esc(t.descr)}</span> ${esc(t.classLabel)}</h2>
-    <dl>
-      <dt>Location</dt><dd>${esc(placeText(t))}${t.crs ? ` (${esc(t.crs)})` : ''}</dd>
-      <dt>TD area</dt><dd>${esc(t.area)}${t.previousArea ? ` (from ${esc(t.previousArea)})` : ''}</dd>
-      <dt>Berth</dt><dd>${t.fromBerth ? `${esc(t.fromBerth)} → ` : ''}${esc(t.berth)}</dd>
-      <dt>Last step</dt><dd>${timeStr(t.updated)} (${ago(t.updated)} ago)</dd>
-      <dt>Last fix</dt><dd>${timeStr(t.lastFix)}</dd>
-      <dt>First seen</dt><dd>${timeStr(t.firstSeen)}</dd>
-    </dl>
+    <h2><span class="hc${isApprox(t) ? ' approx' : ''}" style="--cls:${clsVar(t.class)};font-size:15px">${esc(t.descr)}</span> ${esc(t.classLabel)}</h2>
+    <dl>${rows.join('')}</dl>
+    ${d ? '' : '<p class="note">No schedule details matched yet. They appear once the train makes a TRUST movement report.</p>'}
+    ${rtt ? `<p class="note">${rtt}</p>` : ''}
     <p class="note">${esc(precisionText)}.</p>
     <label class="check"><input type="checkbox" id="follow" ${state.follow ? 'checked' : ''}> Follow this train</label>`;
   el.querySelector('.close').onclick = () => select(null);
@@ -229,6 +284,9 @@ function renderStatus(s) {
     else text = f.state === 'replay' ? 'Replay: waiting for data' : 'Connected · waiting for messages';
   } else if (f.state === 'error' || f.state === 'no-credentials') cls = 'err';
   if (!ws || ws.readyState !== 1) { cls = 'err'; text = 'Reconnecting to Trakz server…'; }
+  else if (s.trust?.state === 'error') {
+    text += ' · train details unavailable (check your TRUST feed subscription)';
+  }
   el.className = `status ${cls}`;
   $('status-text').textContent = text;
 

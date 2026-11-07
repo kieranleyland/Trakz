@@ -1,0 +1,199 @@
+// Keeps TRUST (Train Movements feed, /topic/TRAIN_MVT_ALL_TOC) records so TD trains can be
+// enriched with schedule-level details: train UID, operator code, origin, punctuality, last report.
+//
+// Message envelope: [{ header: { msg_type }, body: {...} }]
+//   0001 activation, 0002 cancellation, 0003 movement, 0005 reinstatement,
+//   0006 change of origin, 0007 change of identity, 0008 change of location
+// train_id (10 chars): [0..1] origin STANOX area, [2..5] headcode, [6] speed/class, [7] call code, [8..9] day of month.
+// Timestamps are milliseconds; TRUST encodes UK local wall-clock time, so format them as UTC to display UK time.
+import { haversineKm } from './locations.js';
+
+const KEEP_MS = 6 * 3600_000;
+const KEEP_FINISHED_MS = 45 * 60_000;
+const MATCH_KM = 40;
+
+const trim = (s) => (s ?? '').toString().trim();
+const num = (s) => (s === undefined || s === null || s === '' ? null : Number(s));
+
+export class TrustBook {
+  constructor(locations, { now = () => Date.now() } = {}) {
+    this.loc = locations;
+    this.now = now;
+    this.trains = new Map(); // train_id -> record
+    this.byHeadcode = new Map(); // headcode -> Set(train_id)
+    this.stats = { messages: 0, activations: 0, movements: 0, cancellations: 0, lastMessageAt: 0 };
+  }
+
+  #get(trainId, create = true) {
+    let r = this.trains.get(trainId);
+    if (!r && create) {
+      const headcode = trainId.slice(2, 6);
+      r = { trainId, headcode, received: this.now() };
+      this.trains.set(trainId, r);
+      if (!this.byHeadcode.has(headcode)) this.byHeadcode.set(headcode, new Set());
+      this.byHeadcode.get(headcode).add(trainId);
+    }
+    return r;
+  }
+
+  #delete(trainId) {
+    const r = this.trains.get(trainId);
+    if (!r) return;
+    this.trains.delete(trainId);
+    this.byHeadcode.get(r.headcode)?.delete(trainId);
+    if (!this.byHeadcode.get(r.headcode)?.size) this.byHeadcode.delete(r.headcode);
+  }
+
+  #setLocation(r, stanox) {
+    const sx = trim(stanox);
+    if (!sx) return;
+    r.lastStanox = sx;
+    r.lastLat = undefined; // resolved lazily (the location index may load later)
+  }
+
+  #coords(r) {
+    if (r.lastLat === undefined) {
+      const loc = r.lastStanox ? this.loc.forStanox(r.lastStanox) : null;
+      if (loc || this.loc.stats.stanoxWithCoords) {
+        r.lastLat = loc?.lat ?? null;
+        r.lastLon = loc?.lon ?? null;
+      }
+    }
+    return r.lastLat === undefined || r.lastLat === null ? null : { lat: r.lastLat, lon: r.lastLon };
+  }
+
+  #name(sx) {
+    return sx ? this.loc.stanoxName(sx) || sx : null;
+  }
+
+  /** Ingest one frame. Returns the set of headcodes whose details changed. */
+  ingest(payload) {
+    const changed = new Set();
+    for (const m of Array.isArray(payload) ? payload : [payload]) {
+      const type = m?.header?.msg_type;
+      const b = m?.body;
+      if (!type || !b?.train_id) continue;
+      this.stats.messages++;
+      this.stats.lastMessageAt = this.now();
+      const r = this.#get(b.train_id);
+      r.received = this.now();
+      if (b.toc_id) r.toc = trim(b.toc_id);
+      switch (type) {
+        case '0001': {
+          this.stats.activations++;
+          r.uid = trim(b.train_uid);
+          r.serviceCode = trim(b.train_service_code);
+          r.scheduleDate = trim(b.schedule_start_date);
+          r.originStanox = trim(b.sched_origin_stanox);
+          r.originDep = num(b.origin_dep_timestamp);
+          r.scheduleType = trim(b.schedule_type);
+          break;
+        }
+        case '0003': {
+          this.stats.movements++;
+          this.#setLocation(r, b.loc_stanox);
+          r.lastEvent = trim(b.event_type);
+          r.lastTime = num(b.actual_timestamp);
+          r.platform = trim(b.platform) || null;
+          r.variationStatus = trim(b.variation_status);
+          const v = num(b.timetable_variation) ?? 0;
+          r.variation = r.variationStatus === 'EARLY' ? -v : r.variationStatus === 'LATE' ? v : 0;
+          r.offRoute = b.offroute_ind === 'true' || r.variationStatus === 'OFF ROUTE';
+          r.nextStanox = trim(b.next_report_stanox) || null;
+          r.terminated = b.train_terminated === 'true';
+          if (r.terminated) r.finishedAt = this.now();
+          break;
+        }
+        case '0002': {
+          this.stats.cancellations++;
+          r.cancelled = true;
+          r.cancelReason = trim(b.canx_reason_code);
+          r.cancelType = trim(b.canx_type);
+          r.cancelStanox = trim(b.loc_stanox);
+          r.finishedAt = this.now();
+          break;
+        }
+        case '0005':
+          r.cancelled = false;
+          r.finishedAt = undefined;
+          break;
+        case '0006':
+          r.originStanox = trim(b.loc_stanox);
+          r.originChanged = true;
+          break;
+        case '0007': {
+          // Change of identity: the train now runs under a new train_id
+          const nid = trim(b.revised_train_id);
+          if (nid && nid !== b.train_id) {
+            const nr = this.#get(nid);
+            Object.assign(nr, { ...r, trainId: nid, headcode: nid.slice(2, 6) });
+            this.#delete(b.train_id);
+            changed.add(nr.headcode);
+          }
+          break;
+        }
+        case '0008':
+          this.#setLocation(r, b.loc_stanox);
+          break;
+        default:
+          break;
+      }
+      changed.add(r.headcode);
+    }
+    return changed;
+  }
+
+  prune() {
+    const now = this.now();
+    for (const [id, r] of this.trains) {
+      if (now - r.received > KEEP_MS || (r.finishedAt && now - r.finishedAt > KEEP_FINISHED_MS)) this.#delete(id);
+    }
+  }
+
+  /** Find the TRUST record for a TD train (same headcode, nearest last report). */
+  match(descr, lat, lon) {
+    const ids = this.byHeadcode.get(descr);
+    if (!ids?.size) return null;
+    const cands = [...ids].map((id) => this.trains.get(id));
+    const live = cands.filter((r) => !r.cancelled && !r.terminated);
+    const pool = live.length ? live : cands;
+    if (lat !== null && lat !== undefined) {
+      let best = null;
+      let bestKm = Infinity;
+      for (const r of pool) {
+        const c = this.#coords(r);
+        if (!c) continue;
+        const km = haversineKm({ lat, lon }, c);
+        if (km < bestKm) { best = r; bestKm = km; }
+      }
+      if (best && bestKm <= MATCH_KM) return best;
+    }
+    // No position to compare: only trust an unambiguous headcode
+    return pool.length === 1 && cands.length === 1 ? pool[0] : null;
+  }
+
+  details(r) {
+    if (!r) return null;
+    return {
+      trainId: r.trainId,
+      uid: r.uid || null,
+      scheduleDate: r.scheduleDate || null,
+      toc: r.toc || null,
+      origin: this.#name(r.originStanox),
+      originDep: r.originDep ?? null,
+      originChanged: Boolean(r.originChanged),
+      lastReport: this.#name(r.lastStanox),
+      lastEvent: r.lastEvent || null,
+      lastTime: r.lastTime ?? null,
+      platform: r.platform || null,
+      next: this.#name(r.nextStanox),
+      variation: r.variation ?? null,
+      variationStatus: r.variationStatus || null,
+      offRoute: Boolean(r.offRoute),
+      terminated: Boolean(r.terminated),
+      cancelled: Boolean(r.cancelled),
+      cancelReason: r.cancelReason || null,
+      cancelAt: this.#name(r.cancelStanox),
+    };
+  }
+}

@@ -16,6 +16,8 @@ export const config = {
     host: process.env.NR_STOMP_HOST || 'publicdatafeeds.networkrail.co.uk',
     port: num(process.env.NR_STOMP_PORT, 61618),
     topic: process.env.NR_TD_TOPIC || '/topic/TD_ALL_SIG_AREA',
+    // TRUST train movements: adds train details. Set NR_TRUST_TOPIC=off to disable.
+    trustTopic: process.env.NR_TRUST_TOPIC || '/topic/TRAIN_MVT_ALL_TOC',
     supportingFileUrl:
       process.env.NR_SUPPORTING_FILE_URL ||
       'https://publicdatafeeds.networkrail.co.uk/ntrod/SupportingFileAuthenticate',

@@ -31,8 +31,24 @@ Each train gets a **precision**:
 | Precision | Meaning | Shown as |
 |---|---|---|
 | `berth` | The current berth or step maps to a known location (often down to platform level) | Solid label with direction arrow |
+| `estimated` | The berth has a position learned from earlier trains (see below) | Solid label, "Between A and B" |
 | `approx` | The train has stepped past its last mapped location (for example, between stations) | Outlined label at the last fix, "Beyond …" |
 | `none` | Not yet in any mapped berth | Listed, not on the map |
+
+**Filling the gaps between stations.** SMART only maps berths at stations. Trakz learns the
+rest from the trains themselves: when a train runs from one mapped berth (A) to the next (B), every
+unmapped berth it entered on the way is placed on the A→B line, part-way according to when the train
+entered it and its order in the run. Positions are averaged over many trains and saved, in the
+Durable Object's SQLite storage on Cloudflare or `data/learned-berths.json` locally. Coverage grows
+as trains run, and those trains show as `estimated` ("Between A and B"). In the browser, markers
+glide to each new position over about the time since the previous update, so trains move smoothly.
+
+**Train details.** A second connection to the **TRUST** train movements feed
+(`/topic/TRAIN_MVT_ALL_TOC`) adds origin and departure time, punctuality (minutes late or early),
+last report and platform, next reporting point, cancellations, operator code, train UID and a link to
+the full timetable on Realtime Trains. TRUST records are matched to signalling trains by headcode
+and the nearest last report. Your Network Rail account must also be subscribed to **Train
+Movements** (all TOCs); without it the map still works, just without details.
 
 When a train leaves one TD area and is interposed in the next with the same headcode, Trakz hands
 it over, keeping its history, so it doesn't flicker or appear twice.
