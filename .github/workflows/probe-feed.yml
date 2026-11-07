@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "stomp or schedule"
+        description: "stomp, schedule or build (test the site build without deploying)"
         default: stomp
       topic:
         description: STOMP topic (stomp) or SCHEDULE type (schedule)
@@ -21,12 +21,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      - run: npm ci
+        if: inputs.what == 'build'
       - name: Probe
         env:
           NR_USERNAME: ${{ secrets.NR_USERNAME }}
           NR_PASSWORD: ${{ secrets.NR_PASSWORD }}
         run: |
-          if [ "${{ inputs.what }}" = schedule ]; then
+          if [ "${{ inputs.what }}" = build ]; then
+            /usr/bin/time -v npm run build:pages 2>&1 | grep -E "\[|Maximum resident|Elapsed"
+            echo "files: $(find dist -type f | wc -l)  size: $(du -sh dist | cut -f1)"
+            for d in dist/tt/*/; do echo "$d stations=$(ls $d/st | wc -l) buckets=$(ls $d/uid | wc -l) size=$(du -sh $d | cut -f1)"; done
+            ls -la dist/tt/*/st/WIM.json dist/tt/*/hc.json
+            node -e "const r=require('./dist/tt/'+require('./dist/tt/index.json').dates[1]+'/st/WIM.json').rows; console.log(r.length, JSON.stringify(r.slice(100,103)))"
+          elif [ "${{ inputs.what }}" = schedule ]; then
             node scripts/probe-schedule.js "${{ inputs.topic }}" "${{ inputs.arg }}"
           else
             node scripts/probe-feed.js "${{ inputs.topic }}" "${{ inputs.arg }}"
