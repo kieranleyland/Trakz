@@ -1,0 +1,24 @@
+name: Probe Network Rail feed
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: STOMP topic
+        default: /topic/TRAIN_MVT_ALL_TOC
+      seconds:
+        description: Seconds to listen
+        default: '60'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/probe-feed.js "${{ inputs.topic }}" "${{ inputs.seconds }}"
+        env:
+          NR_USERNAME: ${{ secrets.NR_USERNAME }}
+          NR_PASSWORD: ${{ secrets.NR_PASSWORD }}
