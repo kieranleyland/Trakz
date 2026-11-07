@@ -71,6 +71,17 @@ jobs:
           ok=1
           w=$(api /accounts/$acct/workers/scripts | jq -c '{success, errors: [.errors[]?.message]}'); echo "--- Workers Scripts access: $w"
           p=$(api /accounts/$acct/pages/projects | jq -c '{success, errors: [.errors[]?.message]}'); echo "--- Cloudflare Pages access: $p"
+          echo "--- trakz-feed secrets lookup: $(api /accounts/$acct/workers/scripts/trakz-feed/secrets | jq -c '{success, errors: [.errors[]? | "\(.code) \(.message)"]}')"
+          # Write test: upload and delete a throwaway worker
+          printf 'export default { fetch() { return new Response("ok") } }' > permcheck.js
+          up=$(curl -sS -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -F 'metadata={"main_module":"permcheck.js","compatibility_date":"2026-09-01"};type=application/json' \
+            -F 'permcheck.js=@permcheck.js;type=application/javascript+module' \
+            "https://api.cloudflare.com/client/v4/accounts/$acct/workers/scripts/trakz-permcheck" | jq -c '{success, errors: [.errors[]? | "\(.code) \(.message)"]}')
+          echo "--- Workers write test: $up"
+          curl -sS -o /dev/null -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$acct/workers/scripts/trakz-permcheck?force=true" || true
+          rm -f permcheck.js
+          echo "$up" | grep -q '"success":true' || { echo "::error::Token can read but not EDIT Workers. In Cloudflare > My Profile > API Tokens, edit the token and set 'Account > Workers Scripts' to 'Edit'."; ok=0; }
           echo "$w" | grep -q '"success":true' || { echo "::error::Token cannot access Workers on this account. Check the Account ID and give the token 'Account > Workers Scripts > Edit' for that account."; ok=0; }
           echo "$p" | grep -q '"success":true' || { echo "::error::Token cannot access Pages on this account. Give the token 'Account > Cloudflare Pages > Edit' for that account."; ok=0; }
           [ $ok = 1 ]
