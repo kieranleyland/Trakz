@@ -80,9 +80,18 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
       corpusCrsByStanox.set(k, prev === undefined || prev === crs ? crs : null);
     }
   }
-  const crsFor = (tiploc, rawCrs, stanox) => {
+  // Last resort: the TIPLOC description, minus platform-group suffixes, matching a station name
+  const normName = (x) => (x || '').toUpperCase().replace(/&/g, 'AND').replace(/[^A-Z0-9 ]/g, ' ')
+    .replace(/\b(LOW LEVEL|HIGH LEVEL|LL|HL|CROSSRAIL|XR|ELIZABETH LINE|ELIZ LINE|ELL|NLL|MAIN LINE|SIDINGS|PLATFORMS?|PLATS?|TL|EAST LONDON LINE|INTERNATIONAL|INTL|DOMESTIC)\b/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  const crsByName = new Map();
+  for (const st of stations) {
+    const k = normName(st.stationName);
+    crsByName.set(k, crsByName.has(k) ? null : st.crsCode);
+  }
+  const crsFor = (tiploc, rawCrs, stanox, desc) => {
     if (rawCrs && stationByCrs.has(rawCrs)) return rawCrs;
-    return corpusCrsByTiploc.get(tiploc) || (stanox && corpusCrsByStanox.get(stanox)) || null;
+    return corpusCrsByTiploc.get(tiploc) || (stanox && corpusCrsByStanox.get(stanox)) || (desc && crsByName.get(normName(desc))) || null;
   };
   const dateSet = dates.map((d) => ({ d, wd: weekdayIndex(d) }));
   const byUid = new Map(); // uid -> [schedule]
@@ -98,7 +107,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     if (obj.TiplocV1) {
       const t = obj.TiplocV1;
       const stanox = t.stanox ? String(Number(t.stanox)) : null;
-      const crs = crsFor(t.tiploc_code, (t.crs_code || '').trim(), stanox);
+      const crs = crsFor(t.tiploc_code, (t.crs_code || '').trim(), stanox, t.tps_description);
       tiplocs.set(t.tiploc_code, {
         crs,
         name: crs ? stationByCrs.get(crs).stationName : titleCase(t.tps_description || t.tiploc_code),
