@@ -49,6 +49,7 @@ if (process.env.TRAKZ_SKIP_TIMETABLE === '1') {
       outDir: dist,
       dates,
       stations: ref.stations,
+      corpus: ref.corpus,
       file: process.env.TRAKZ_SCHEDULE_FILE || undefined,
     }));
   } catch (err) {

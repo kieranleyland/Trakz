@@ -64,6 +64,26 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
   file ??= await downloadSchedule();
   const stationByCrs = new Map(stations.map((s) => [s.crsCode, s]));
   const tiplocs = new Map(); // tiploc -> { crs, name, stanox }
+  // A station often has several TIPLOCs and the SCHEDULE TIPLOC records only give the CRS for one of
+  // them, so fall back to CORPUS: TIPLOC -> 3ALPHA, then STANOX -> 3ALPHA (when unambiguous).
+  const corpusCrsByTiploc = new Map();
+  const corpusCrsByStanox = new Map();
+  for (const row of corpus) {
+    const crs = (row['3ALPHA'] || '').trim();
+    if (!crs || !stationByCrs.has(crs)) continue;
+    const tiploc = (row.TIPLOC || '').trim();
+    if (tiploc) corpusCrsByTiploc.set(tiploc, crs);
+    const sx = (row.STANOX || '').trim();
+    if (/^\d+$/.test(sx)) {
+      const k = String(Number(sx));
+      const prev = corpusCrsByStanox.get(k);
+      corpusCrsByStanox.set(k, prev === undefined || prev === crs ? crs : null);
+    }
+  }
+  const crsFor = (tiploc, rawCrs, stanox) => {
+    if (rawCrs && stationByCrs.has(rawCrs)) return rawCrs;
+    return corpusCrsByTiploc.get(tiploc) || (stanox && corpusCrsByStanox.get(stanox)) || null;
+  };
   const dateSet = dates.map((d) => ({ d, wd: weekdayIndex(d) }));
   const byUid = new Map(); // uid -> [schedule]
 
@@ -77,11 +97,12 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     const obj = JSON.parse(line);
     if (obj.TiplocV1) {
       const t = obj.TiplocV1;
-      const crs = (t.crs_code || '').trim();
+      const stanox = t.stanox ? String(Number(t.stanox)) : null;
+      const crs = crsFor(t.tiploc_code, (t.crs_code || '').trim(), stanox);
       tiplocs.set(t.tiploc_code, {
-        crs: crs && stationByCrs.has(crs) ? crs : null,
-        name: crs && stationByCrs.has(crs) ? stationByCrs.get(crs).stationName : titleCase(t.tps_description || t.tiploc_code),
-        stanox: t.stanox ? String(Number(t.stanox)) : null,
+        crs,
+        name: crs ? stationByCrs.get(crs).stationName : titleCase(t.tps_description || t.tiploc_code),
+        stanox,
       });
       continue;
     }
@@ -134,8 +155,11 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
   }
   console.log(`[timetable] parsed ${n} schedules, ${byUid.size} uids relevant to ${dates.join(', ')}`);
 
-  const nameOf = (tiploc) => tiplocs.get(tiploc)?.name || tiploc;
-  const crsOf = (tiploc) => tiplocs.get(tiploc)?.crs || null;
+  const nameOf = (tiploc) => {
+    const crs = crsOf(tiploc);
+    return crs ? stationByCrs.get(crs).stationName : tiplocs.get(tiploc)?.name || tiploc;
+  };
+  const crsOf = (tiploc) => tiplocs.get(tiploc)?.crs ?? crsFor(tiploc, '', null);
   const PRIORITY = { O: 0, N: 1, P: 2 };
 
   await fs.rm(path.join(outDir, 'tt'), { recursive: true, force: true });
@@ -144,6 +168,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     const boards = new Map(); // crs -> rows
     const buckets = new Map(); // XX -> { uid: train }
     const hcIndex = {}; // headcode -> [[uid, originDep, destArr], ...]
+    const unmapped = new Map(); // public calls at TIPLOCs with no station (diagnostic)
     let trains = 0;
     for (const [uid, recs] of byUid) {
       const today = recs.filter((r) => r.applies.includes(date));
@@ -164,6 +189,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
       for (const [tiploc, arr, dep, plat] of base.calls) {
         const crs = crsOf(tiploc);
         calls.push([nameOf(tiploc), crs, arr, dep, plat]);
+        if (!crs) unmapped.set(tiploc, (unmapped.get(tiploc) || 0) + 1);
         if (!crs || seenCrs.has(crs)) continue;
         seenCrs.add(crs);
         if (!boards.has(crs)) boards.set(crs, []);
@@ -184,6 +210,10 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     for (const [key, obj] of buckets) await fs.writeFile(path.join(dir, 'uid', `${key}.json`), JSON.stringify(obj));
     await fs.writeFile(path.join(dir, 'hc.json'), JSON.stringify(hcIndex));
     stats[date] = { trains, stations: boards.size };
+    if (date === dates[1]) {
+      const top = [...unmapped].sort((x, y) => y[1] - x[1]).slice(0, 12).map(([k, v]) => `${k}:${v}`);
+      console.log(`[timetable] calls with no station match on ${date}: ${[...unmapped.values()].reduce((x, y) => x + y, 0)} (top: ${top.join(' ')})`);
+    }
   }
   await fs.writeFile(path.join(outDir, 'tt', 'index.json'), JSON.stringify({ built: new Date().toISOString(), dates }));
   console.log('[timetable] built', JSON.stringify(stats));
