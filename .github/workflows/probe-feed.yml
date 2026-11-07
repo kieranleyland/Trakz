@@ -3,11 +3,14 @@ name: Probe Network Rail feed
 on:
   workflow_dispatch:
     inputs:
+      what:
+        description: "stomp or schedule"
+        default: stomp
       topic:
-        description: STOMP topic
+        description: STOMP topic (stomp) or SCHEDULE type (schedule)
         default: /topic/TRAIN_MVT_ALL_TOC
-      seconds:
-        description: Seconds to listen
+      arg:
+        description: Seconds to listen (stomp) or day, e.g. toc-full (schedule)
         default: '60'
 
 jobs:
@@ -18,7 +21,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/probe-feed.js "${{ inputs.topic }}" "${{ inputs.seconds }}"
+      - name: Probe
         env:
           NR_USERNAME: ${{ secrets.NR_USERNAME }}
           NR_PASSWORD: ${{ secrets.NR_PASSWORD }}
+        run: |
+          if [ "${{ inputs.what }}" = schedule ]; then
+            node scripts/probe-schedule.js "${{ inputs.topic }}" "${{ inputs.arg }}"
+          else
+            node scripts/probe-feed.js "${{ inputs.topic }}" "${{ inputs.arg }}"
+          fi
