@@ -5,6 +5,8 @@
 // arriving at / departing from / passing a STANOX. A berth's position is derived from the
 // STANOXes of the steps that enter or leave it.
 
+import { linkSignalsToBerths, berthNumber } from './signalberths.js';
+
 const normStanox = (s) => {
   const t = String(s ?? '').trim();
   if (!/^\d+$/.test(t)) return '';
@@ -33,7 +35,7 @@ export { haversineKm };
  * Compile reference data into a compact, JSON-serialisable index:
  * { v, locs: [[lat, lon, name, crs, platform]], steps: {"TD:FROM:TO": i}, berths: {"TD:BERTH": i}, stats }
  */
-export function compileLocations({ smart = [], corpus = [], stations = [], extra = [] }) {
+export function compileLocations({ smart = [], corpus = [], stations = [], extra = [], signals = [] }) {
   // CRS -> station
   const byCrs = new Map();
   for (const s of stations) {
@@ -120,6 +122,25 @@ export function compileLocations({ smart = [], corpus = [], stations = [], extra
     berths[key] = intern(pick.stanox, pick.platform);
   }
 
+  // Signal positions for berths, from OpenStreetMap signal numbers (see signalberths.js)
+  const stationPts = [...byCrs.values()];
+  const nearestName = (lat, lon) => {
+    let best = null;
+    let bestD = Infinity;
+    for (const st of stationPts) {
+      const d = (st.lat - lat) ** 2 + ((st.lon - lon) * Math.cos((lat * Math.PI) / 180)) ** 2;
+      if (d < bestD) { bestD = d; best = st; }
+    }
+    return best && Math.sqrt(bestD) * 111.2 < 8 ? best.name : null;
+  };
+  const known = Object.entries(berths).map(([k, i]) => [k, { lat: locs[i][0], lon: locs[i][1] }]);
+  const link = linkSignalsToBerths(signals, known, nearestName);
+  const sig = {};
+  for (const [k, s] of link.map) {
+    sig[k] = locs.length;
+    locs.push([s.lat, s.lon, s.name || '', '', '', s.ref]);
+  }
+
   // STANOX lookups for TRUST reports
   const stanox = {};
   for (const sx of stanoxLoc.keys()) stanox[sx] = intern(sx, '');
@@ -134,12 +155,17 @@ export function compileLocations({ smart = [], corpus = [], stations = [], extra
       stanoxWithCoords: stanoxLoc.size,
       steps: Object.keys(steps).length,
       berths: Object.keys(berths).length,
+      signalBerths: link.stats.berthsLinked,
+      signalAreas: link.stats.areasLinked,
+      signalCheckKm: link.stats.medianCheckKm,
     },
+    signalPrefixes: link.stats.prefixes,
     locs,
     steps,
     berths,
     stanox,
     names,
+    sig,
   };
 }
 
@@ -150,8 +176,8 @@ export function locationIndexFromCompact(compact) {
     if (i === undefined) return null;
     let l = cache.get(i);
     if (!l) {
-      const [lat, lon, name, crs, platform] = compact.locs[i];
-      l = { lat, lon, name, crs: crs || undefined, platform: platform || undefined };
+      const [lat, lon, name, crs, platform, signal] = compact.locs[i];
+      l = { lat, lon, name, crs: crs || undefined, platform: platform || undefined, signal: signal || undefined };
       cache.set(i, l);
     }
     return l;
@@ -166,6 +192,11 @@ export function locationIndexFromCompact(compact) {
     /** Location for a train sitting in berth. */
     forBerth(td, berth) {
       return loc(compact.berths[`${td}:${berth}`]);
+    },
+    /** Position of the signal at the end of a berth (from OpenStreetMap), if linked. */
+    forSignal(td, berth) {
+      const n = berthNumber(berth);
+      return n ? loc(compact.sig?.[`${td}:${n}`]) : null;
     },
     /** Coordinates for a STANOX (TRUST reporting point), if it maps to a station. */
     forStanox(sx) {

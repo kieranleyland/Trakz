@@ -34,7 +34,18 @@ if (!token) fail('[build] MAPBOX_TOKEN is not set: the map background will not l
 await fs.writeFile(path.join(dist, 'config.js'), `window.TRAKZ_CONFIG = ${JSON.stringify({ mapboxToken: token })};\n`);
 
 const ref = await loadRefData();
-const compact = compileLocations(ref);
+
+let signals = [];
+if (process.env.TRAKZ_SKIP_SIGNALS !== '1') {
+  try {
+    signals = await writeSignals(dist, path.join(config.dataDir, 'osm-signals.json'));
+    console.log(`[build] ${signals.length} signals from OpenStreetMap`);
+  } catch (err) {
+    console.warn(`[build] signals not built: ${err.message}`);
+  }
+}
+
+const compact = compileLocations({ ...ref, signals });
 await fs.mkdir(path.join(dist, 'data'), { recursive: true });
 await fs.writeFile(path.join(dist, 'data', 'locations.json'), JSON.stringify(compact));
 console.log(`[build] location index: ${JSON.stringify(compact.stats)}`);
@@ -55,14 +66,6 @@ if (process.env.TRAKZ_SKIP_TIMETABLE === '1') {
     }));
   } catch (err) {
     fail(`[build] timetable not built: ${err.message}`);
-  }
-}
-if (process.env.TRAKZ_SKIP_SIGNALS !== '1') {
-  try {
-    const count = await writeSignals(dist, path.join(config.dataDir, 'osm-signals.json'));
-    console.log(`[build] ${count} signals from OpenStreetMap`);
-  } catch (err) {
-    console.warn(`[build] signals not built: ${err.message}`);
   }
 }
 const n = await buildStationList({ outDir: dist, stations: ref.stations, corpus: ref.corpus, tiplocs });

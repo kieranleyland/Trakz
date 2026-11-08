@@ -62,6 +62,7 @@ function punctuality(d, live) {
 }
 
 function placeText(t) {
+  if (t?.precision === 'signal') return `At signal ${t.signal}${t.location ? `, near ${t.location}` : ''}`;
   if (!t || !t.location) return null;
   if (t.precision === 'approx') return `Beyond ${t.location}`;
   if (t.precision === 'estimated') return t.location.includes(' – ') ? `Between ${t.location.replace(' – ', ' and ')}` : `Near ${t.location}`;
@@ -117,6 +118,7 @@ export function render() {
 
   const precisionText = t && {
     berth: 'Position from the signal section the train is in.',
+    signal: `Placed at signal ${t.signal}, the signal at the end of the section the train is in (signal position from OpenStreetMap).`,
     estimated: 'Position estimated from the signal section it is in, learned from earlier trains on this line.',
     approx: `Past its last known position by ${t.berthsSinceFix} signal section${t.berthsSinceFix === 1 ? '' : 's'}.`,
     none: 'This signal section has no known position yet.',

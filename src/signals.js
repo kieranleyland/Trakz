@@ -58,5 +58,5 @@ export async function writeSignals(outDir, cacheFile) {
   const fc = compact(elements);
   await fs.mkdir(path.join(outDir, 'data'), { recursive: true });
   await fs.writeFile(path.join(outDir, 'data', 'signals.json'), JSON.stringify(fc));
-  return fc.features.length;
+  return fc.features;
 }

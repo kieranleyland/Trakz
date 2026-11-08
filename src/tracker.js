@@ -134,6 +134,8 @@ export class Tracker {
     t.fromBerth = fromBerth;
     t.updated = ts;
     const key = `${area}:${berth}`;
+    let sig = null;
+    t.signal = null;
     if (fix) {
       // Mapped location from SMART: teach the learner the berths passed since the last one.
       const here = { lat: fix.lat, lon: fix.lon, name: fix.name, ts };
@@ -145,6 +147,20 @@ export class Tracker {
       t.crs = fix.crs || null;
       t.platform = fix.platform || null;
       t.precision = 'berth';
+      t.lastFix = ts;
+      t.berthsSinceFix = 0;
+    } else if ((sig = this.loc.forSignal?.(area, berth))) {
+      // Berth linked to an OpenStreetMap signal: the train is approaching / standing at that signal.
+      const here = { lat: sig.lat, lon: sig.lon, name: sig.name || `signal ${sig.signal}`, ts };
+      if (this.learner && t.anchor && t.path?.length) this.learner.learn(t.anchor, here, t.path);
+      t.anchor = here;
+      t.path = [];
+      this.#moveTo(t, sig.lat, sig.lon, ts);
+      t.location = sig.name || null;
+      t.signal = sig.signal;
+      t.crs = null;
+      t.platform = null;
+      t.precision = 'signal';
       t.lastFix = ts;
       t.berthsSinceFix = 0;
     } else {
@@ -248,6 +264,7 @@ export class Tracker {
       location: t.location,
       crs: t.crs || null,
       platform: t.platform || null,
+      signal: t.signal || null,
       precision: t.precision,
       berthsSinceFix: t.berthsSinceFix,
       updated: t.updated,

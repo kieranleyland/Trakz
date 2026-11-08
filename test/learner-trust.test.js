@@ -145,3 +145,28 @@ test('signal classification from OpenStreetMap tags', async () => {
   const fc = compact([{ type: 'node', lat: 51.5, lon: -0.1, tags: { ref: 'E360', 'railway:signal:main': 'GB-NR:main', 'railway:signal:direction': 'forward' } }]);
   assert.deepEqual(fc.features[0].properties, { t: 'M', r: 'E360', d: 'f' });
 });
+
+test('berths are linked to OpenStreetMap signals by learned prefix, and trains placed at them', async () => {
+  const { compileLocations, locationIndexFromCompact } = await import('../src/locations.js');
+  const pt = (ref, lat, lon) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { r: ref, t: 'M' } });
+  const signals = [
+    pt('CJ3', 51.4645, -0.1700), // at Clapham Junction (berth 0003 is mapped there by SMART)
+    pt('CJ9', 51.4213, -0.2063), // at Wimbledon (berth 0009)
+    pt('CJ7', 51.4380, -0.1880), // between them: berth 0007 has no SMART location
+    pt('XX7', 53.0000, -2.0000), // same number, other prefix far away: ignored
+  ];
+  const compact = compileLocations({ smart: fixture('smart.json').BERTHDATA, corpus: fixture('corpus.json').TIPLOCDATA, stations: loadStations(), signals });
+  assert.deepEqual(compact.signalPrefixes.ZZ, ['CJ']);
+  const loc = locationIndexFromCompact(JSON.parse(JSON.stringify(compact)));
+  const s7 = loc.forSignal('ZZ', '0007');
+  assert.equal(s7.signal, 'CJ7');
+  assert.equal(s7.lat, 51.438);
+  assert.equal(loc.forSignal('YY', '0007'), null); // no prefix learned for YY
+
+  const tr = new Tracker(loc);
+  tr.ingest([{ CA_MSG: { area_id: 'ZZ', from: '0005', to: '0007', descr: '2K15', time: '1762500000000' } }]);
+  const t = tr.snapshot()[0];
+  assert.equal(t.precision, 'signal');
+  assert.equal(t.signal, 'CJ7');
+  assert.equal(t.lat, 51.438);
+});
