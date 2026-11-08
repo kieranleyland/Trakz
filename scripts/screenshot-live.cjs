@@ -56,6 +56,26 @@ const fs = require('fs');
   console.log('signals rendered:', await sp.evaluate(() => window.__trakzMap.queryRenderedFeatures({ layers: ['signals'] }).length));
   await sp.screenshot({ path: 'shots/6-signals.png' });
 
+  // Follow-the-line check: select a moving train with a mapped position and watch its trail
+  const tp = await b.newPage({ viewport: { width: 1366, height: 860 } });
+  watch(tp, 'rail');
+  await tp.goto(base, { waitUntil: 'networkidle' });
+  const railCells = await tp.evaluate(async () => (await (await fetch('/rail/index.json')).json()).cells.length).catch(() => 0);
+  console.log('rail tiles:', railCells);
+  const pick = await tp.evaluate(async () => {
+    const { trains } = await (await fetch('/api/trains')).json();
+    const moving = trains.filter((t) => t.lat !== null && ['berth', 'signal', 'estimated'].includes(t.precision) && t.history?.length >= 3);
+    moving.sort((x, y) => y.history.length - x.history.length);
+    return moving[0] ? { id: moving[0].id, hist: moving[0].history.length } : null;
+  });
+  if (pick) {
+    await tp.goto(`${base}/#train/${encodeURIComponent(pick.id)}`, { waitUntil: 'networkidle' });
+    await tp.waitForTimeout(15000);
+    const trail = await tp.evaluate(() => window.__trakzMap.getSource('trail')?._data?.features?.[0]?.geometry?.coordinates?.length || 0);
+    console.log(`train ${pick.id}: ${pick.hist} positions in history -> trail drawn with ${trail} points (more points = following the track)`);
+    await tp.screenshot({ path: 'shots/7-follow-line.png' });
+  }
+
   const m = await b.newPage({ ...devices['Pixel 7'] });
   watch(m, 'mobile');
   await m.goto(`${base}/#station/WIM`, { waitUntil: 'networkidle' });
