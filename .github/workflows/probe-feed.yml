@@ -30,7 +30,7 @@ jobs:
           NR_PASSWORD: ${{ secrets.NR_PASSWORD }}
         run: |
           if [ "${{ inputs.what }}" = rail ]; then
-            /usr/bin/time -v node scripts/probe-rail.js 2>&1 | grep -E "^(overpass|graph|usage|raw)|Maximum resident|Elapsed"
+            /usr/bin/time -v node scripts/probe-rail.js 2>&1 | grep -vE "^\s+at |^\s+(Voluntary|Involuntary|Page|File|Socket|Signals|Swaps|Exit|Average|Minor|Major|Percent|System|User|Command|Block)" | tail -25
           elif [ "${{ inputs.what }}" = signals ]; then
             node scripts/probe-signals.js
           elif [ "${{ inputs.what }}" = build ]; then
