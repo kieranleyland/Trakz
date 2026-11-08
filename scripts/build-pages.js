@@ -11,6 +11,7 @@ import { config } from '../src/config.js';
 import { loadRefData } from '../src/refdata.js';
 import { compileLocations } from '../src/locations.js';
 import { buildTimetable, buildStationList, ukDate } from '../src/timetable.js';
+import { writeSignals } from '../src/signals.js';
 
 const strict = process.env.TRAKZ_REQUIRE_INDEX === '1';
 const fail = (msg) => {
@@ -54,6 +55,14 @@ if (process.env.TRAKZ_SKIP_TIMETABLE === '1') {
     }));
   } catch (err) {
     fail(`[build] timetable not built: ${err.message}`);
+  }
+}
+if (process.env.TRAKZ_SKIP_SIGNALS !== '1') {
+  try {
+    const count = await writeSignals(dist, path.join(config.dataDir, 'osm-signals.json'));
+    console.log(`[build] ${count} signals from OpenStreetMap`);
+  } catch (err) {
+    console.warn(`[build] signals not built: ${err.message}`);
   }
 }
 const n = await buildStationList({ outDir: dist, stations: ref.stations, corpus: ref.corpus, tiplocs });

@@ -124,3 +124,24 @@ test('TRUST records survive an export/import round trip', () => {
   assert.equal(live.hc, '2K15');
   assert.equal(b.match('2K15', 51.464, -0.17).uid, 'W12345');
 });
+
+test('TRUST record far from the TD train is not matched, even if its headcode is unique', () => {
+  const loc = index();
+  const trust = new TrustBook(loc);
+  trust.ingest([activation, movement('87165', 'LATE', 10)]); // reported at Surbiton
+  // A same-headcode TD train ~200 km away (Chester area)
+  assert.equal(trust.match('2K15', 53.19, -2.88), null);
+  // ...but one at Wimbledon (a few km away) matches
+  assert.equal(trust.match('2K15', 51.421, -0.206).uid, 'W12345');
+});
+
+test('signal classification from OpenStreetMap tags', async () => {
+  const { classify, compact } = await import('../src/signals.js');
+  assert.equal(classify({ 'railway:signal:main': 'GB-NR:main' }), 'M');
+  assert.equal(classify({ 'railway:signal:main_repeated': 'GB-NR:banner' }), 'R');
+  assert.equal(classify({ 'railway:signal:distant': 'GB-NR:distant' }), 'D');
+  assert.equal(classify({ 'railway:signal:shunting': 'GB-NR:shunting' }), 'S');
+  assert.equal(classify({ 'railway:signal:main': 'no', 'railway:signal:whistle': 'GB-NR:board' }), 'B');
+  const fc = compact([{ type: 'node', lat: 51.5, lon: -0.1, tags: { ref: 'E360', 'railway:signal:main': 'GB-NR:main', 'railway:signal:direction': 'forward' } }]);
+  assert.deepEqual(fc.features[0].properties, { t: 'M', r: 'E360', d: 'f' });
+});

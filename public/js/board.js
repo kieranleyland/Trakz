@@ -193,16 +193,16 @@ function render(scroll = false) {
       <button role="tab" aria-selected="${mode === 'arr'}" data-mode="arr">Arrivals</button>
     </div>
     <div class="timebar">
-      <button class="chip" data-shift="-1" aria-label="One hour earlier">−1 h</button>
-      <select data-act="day" aria-label="Day">${dateOpts.map((d) => `<option value="${d}" ${d === cDate ? 'selected' : ''}>${dayLabel(d)}</option>`).join('')}</select>
-      <input type="time" data-act="time" value="${fmtWall(c)}" aria-label="Time">
-      <button class="chip" data-shift="1" aria-label="One hour later">+1 h</button>
+      <button class="chip" data-shift="-1" aria-label="One hour earlier">‹ 1 h</button>
+      <input type="time" data-act="time" value="${fmtWall(c)}" aria-label="Time (UK)">
+      <button class="chip" data-shift="1" aria-label="One hour later">1 h ›</button>
       <button class="chip ${board.center === null ? 'on' : ''}" data-act="now">Now</button>
     </div>
     </div>
     <div class="timebar small">
-      <span>Window</span>
-      ${[1, 2, 3, 4].map((h) => `<button class="chip ${h === half ? 'on' : ''}" data-half="${h}">±${h} h</button>`).join('')}
+      <select data-act="day" aria-label="Day">${dateOpts.map((d) => `<option value="${d}" ${d === cDate ? 'selected' : ''}>${dayLabel(d)}</option>`).join('')}</select>
+      <span>±</span>
+      ${[1, 2, 3, 4].map((h) => `<button class="chip ${h === half ? 'on' : ''}" data-half="${h}" aria-label="${h} hours either side">${h} h</button>`).join('')}
     </div>
     <label class="switch"><input type="checkbox" data-act="others" ${state.showOthers ? '' : 'checked'}> Only show trains calling here on the map</label>
     <ul class="board-list">${

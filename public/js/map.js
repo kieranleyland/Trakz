@@ -1,7 +1,7 @@
 /* global mapboxgl */
 // Mapbox GL map: background style, stations layer, live trains layer (smoothly animated), trail.
 import { state, emit, isApprox, callsAtSelected, trainVisible } from './state.js';
-import { classColor, wallNow, storage } from './util.js';
+import { classColor, wallNow, storage, esc } from './util.js';
 
 export const STYLES = {
   streets: { label: 'Streets', url: 'mapbox://styles/mapbox/streets-v12' },
@@ -11,13 +11,18 @@ export const STYLES = {
 };
 const UK_BOUNDS = [[-8.7, 49.8], [1.9, 60.9]];
 
-// OpenRailwayMap overlays (OpenStreetMap data, CC-BY-SA): track layout and lineside signals incl. repeaters
-const ORM_ATTR = 'Railway data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, style <a href="https://www.openrailwaymap.org/">OpenRailwayMap</a> (CC-BY-SA)';
+// Overlays drawn from our own data
 export const OVERLAYS = {
-  lines: { label: 'Railway lines', tiles: 'standard', minzoom: 5 },
-  signals: { label: 'Signals', tiles: 'signals', minzoom: 11, hint: 'zoom in to see them' },
+  signals: { label: 'Signals', hint: 'from OpenStreetMap; zoom in to see them' },
 };
-const overlayOn = (k) => storage.get(`trakz.overlay.${k}`, k === 'signals');
+export const SIGNAL_TYPES = {
+  M: { label: 'Main (stop) signal', color: '#e03131' },
+  D: { label: 'Distant signal', color: '#f59f00' },
+  R: { label: 'Repeater / banner', color: '#868e96' },
+  S: { label: 'Shunt / position light', color: '#f8f9fa' },
+  B: { label: 'Board / other', color: '#495057' },
+};
+const overlayOn = (k) => storage.get(`trakz.overlay.${k}`, false);
 const LABEL_ZOOM = 9.5;
 const FONT = ['DIN Pro Bold', 'Arial Unicode MS Bold'];
 
@@ -60,9 +65,20 @@ export function initMap(container, cfg) {
   return map;
 }
 
+let signalsData = null;
+async function loadSignals() {
+  try {
+    signalsData ??= fetch('/data/signals.json').then((r) => (r.ok ? r.json() : null));
+    const data = await signalsData;
+    if (data && ready) map.getSource('signals')?.setData(data);
+  } catch { /* not built */ }
+}
+
 export function setOverlay(key, on) {
   storage.set(`trakz.overlay.${key}`, on);
-  if (ready && map.getLayer(`orm-${key}`)) map.setLayoutProperty(`orm-${key}`, 'visibility', on ? 'visible' : 'none');
+  if (!ready) return;
+  for (const id of [key, 'signal-labels']) if (map.getLayer(id) && (id === key || key === 'signals')) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+  if (on && key === 'signals') loadSignals();
 }
 export const isOverlayOn = overlayOn;
 
@@ -94,20 +110,25 @@ function addLayers() {
   const ink = dark ? '#f1f3f5' : '#212529';
   const paper = dark ? '#1b1f27' : '#ffffff';
 
-  for (const [k, o] of Object.entries(OVERLAYS)) {
-    map.addSource(`orm-${k}`, {
-      type: 'raster',
-      tiles: ['a', 'b', 'c'].map((s) => `https://${s}.tiles.openrailwaymap.org/${o.tiles}/{z}/{x}/{y}.png`),
-      tileSize: 256,
-      maxzoom: 19,
-      attribution: ORM_ATTR,
-    });
-    map.addLayer({
-      id: `orm-${k}`, type: 'raster', source: `orm-${k}`, minzoom: o.minzoom,
-      layout: { visibility: overlayOn(k) ? 'visible' : 'none' },
-      paint: { 'raster-opacity': k === 'lines' ? 0.75 : 1 },
-    });
-  }
+  map.addSource('signals', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: 'Signals © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' });
+  const sigVis = overlayOn('signals') ? 'visible' : 'none';
+  map.addLayer({
+    id: 'signals', type: 'circle', source: 'signals', minzoom: 12, layout: { visibility: sigVis },
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, ['match', ['get', 't'], 'S', 2, 'B', 2, 3], 16, ['match', ['get', 't'], 'S', 4, 'B', 4, 6]],
+      'circle-color': ['match', ['get', 't'], ...Object.entries(SIGNAL_TYPES).flatMap(([k, v]) => [k, v.color]), '#495057'],
+      'circle-stroke-color': ['match', ['get', 't'], 'R', '#ffffff', 'S', '#212529', '#111111'],
+      'circle-stroke-width': ['match', ['get', 't'], 'R', 2, 1.2],
+    },
+  });
+  map.addLayer({
+    id: 'signal-labels', type: 'symbol', source: 'signals', minzoom: 14.5, filter: ['has', 'r'], layout: {
+      visibility: sigVis, 'text-field': ['get', 'r'], 'text-font': FONT, 'text-size': 10.5,
+      'text-offset': [0, -1.1], 'text-anchor': 'bottom', 'text-optional': true,
+    },
+    paint: { 'text-color': ink, 'text-halo-color': paper, 'text-halo-width': 1.4 },
+  });
+  if (overlayOn('signals')) loadSignals();
 
   map.addSource('stations', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addSource('trail', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -168,7 +189,7 @@ function addLayers() {
 
 function wireInteractions() {
   const pointer = (on) => () => { map.getCanvas().style.cursor = on ? 'pointer' : ''; };
-  for (const layer of ['train-dots', 'train-labels', 'stations']) {
+  for (const layer of ['train-dots', 'train-labels', 'stations', 'signals']) {
     map.on('mouseenter', layer, pointer(true));
     map.on('mouseleave', layer, pointer(false));
   }
@@ -181,6 +202,15 @@ function wireInteractions() {
     if (train) return emit('select-train', { id: train.properties.id, fly: false });
     const st = hits.find((f) => f.layer.id === 'stations');
     if (st) return emit('select-station', { crs: st.properties.crs, fly: false });
+    const sig = map.getLayer('signals') && map.queryRenderedFeatures(box, { layers: ['signals'] })[0];
+    if (sig) {
+      const p = sig.properties;
+      const dir = { f: 'facing forward along the line', b: 'facing backward along the line' }[p.d] || '';
+      new mapboxgl.Popup({ closeButton: true, maxWidth: '240px' })
+        .setLngLat(sig.geometry.coordinates)
+        .setHTML(`<b>${p.r ? `Signal ${esc(p.r)}` : 'Signal (no number mapped)'}</b><br>${esc(SIGNAL_TYPES[p.t]?.label || 'Signal')}${dir ? `<br><small>${dir}</small>` : ''}<br><small>Source: OpenStreetMap</small>`)
+        .addTo(map);
+    }
   });
   map.on('dragstart', () => { if (state.follow) emit('follow', false); });
 }

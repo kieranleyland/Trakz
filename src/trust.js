@@ -55,7 +55,9 @@ export class TrustBook {
 
   #coords(r) {
     if (r.lastLat === undefined) {
-      const loc = r.lastStanox ? this.loc.forStanox(r.lastStanox) : null;
+      // Last report, or the origin if it hasn't reported yet
+      const sx = r.lastStanox || r.originStanox;
+      const loc = sx ? this.loc.forStanox(sx) : null;
       if (loc || this.loc.stats.stanoxWithCoords) {
         r.lastLat = loc?.lat ?? null;
         r.lastLon = loc?.lon ?? null;
@@ -219,6 +221,8 @@ export class TrustBook {
         if (km < bestKm) { best = r; bestKm = km; }
       }
       if (best && bestKm <= MATCH_KM) return best;
+      // Positions known on both sides but far apart: a different train with the same headcode
+      if (best || pool.every((r) => this.#coords(r))) return null;
     }
     // No position to compare: only trust an unambiguous headcode
     return pool.length === 1 && cands.length === 1 ? pool[0] : null;

@@ -108,6 +108,10 @@ button { font: inherit; color: inherit; }
 .switch { display: flex; align-items: center; gap: 10px; font-size: 14px; margin: 12px 0 4px; cursor: pointer; }
 .switch input { width: 18px; height: 18px; accent-color: var(--accent); }
 .muted { color: var(--muted); font-size: 12.5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); margin: 2px 0 4px 28px; }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; border: 1px solid #111; vertical-align: -1px; }
+.mapboxgl-popup-content { background: var(--surface); color: var(--text); border-radius: 12px; box-shadow: var(--shadow); font: 13px/1.4 system-ui, sans-serif; padding: 10px 14px; }
+.mapboxgl-popup-tip { border-top-color: var(--surface) !important; border-bottom-color: var(--surface) !important; }
 
 /* ---------- Station board ---------- */
 .timebar { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
@@ -120,7 +124,8 @@ button { font: inherit; color: inherit; }
 .timebar input[type="time"] { width: 118px; }
 .sticky-head .timebar { flex-wrap: nowrap; }
 .sticky-head .timebar .chip { flex: none; }
-.sticky-head .timebar select { flex: 1 1 auto; min-width: 0; }
+.sticky-head .timebar input[type="time"] { flex: 1 1 auto; min-width: 0; text-align: center; }
+.timebar.small select { padding: 4px 8px; min-height: 30px; font-size: 13px; }
 .board-list { list-style: none; margin: 10px -8px 0; padding: 0; }
 .board-list .call {
   display: grid; grid-template-columns: 64px 1fr auto; gap: 10px; align-items: center;
@@ -224,9 +229,7 @@ button { font: inherit; color: inherit; }
   .handle span { width: 40px; height: 5px; border-radius: 3px; background: var(--surface-3); }
   .panel-top { padding-top: 2px; }
   .sticky-head .timebar { margin-top: 8px; }
-  .sticky-head .timebar { gap: 5px; }
-  .sticky-head .timebar .chip { padding: 6px 9px; }
-  .timebar input[type="time"] { width: 108px; padding: 6px 4px; }
+  .sticky-head .timebar { gap: 6px; }
   .sticky-head .panel-top h2 { font-size: 18px; }
   .statuspill { left: 10px; bottom: auto; top: calc(max(10px, env(safe-area-inset-top)) + 56px); font-size: 12px; padding: 5px 10px; }
   .banner { top: auto; bottom: 150px; left: 10px; right: 10px; max-width: none; }

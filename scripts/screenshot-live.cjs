@@ -33,12 +33,28 @@ const fs = require('fs');
     await p.screenshot({ path: 'shots/3-train.png' });
     console.log('train:', (await p.textContent('#panel-body')).replace(/\s+/g, ' ').slice(0, 400));
   }
-  // Signals overlay, zoomed in at Clapham Junction
-  await p.goto(`${base}/#station/CLJ`, { waitUntil: 'networkidle' });
-  await p.waitForTimeout(4000);
-  await p.evaluate(() => window.__trakzMap.jumpTo({ center: [-0.1705, 51.4642], zoom: 16 }));
-  await p.waitForTimeout(9000);
-  await p.screenshot({ path: 'shots/6-signals.png' });
+  // Signals overlay: turn it on, then jump to a busy area that has numbered signals in OpenStreetMap
+  const sp = await b.newPage({ viewport: { width: 1366, height: 860 } });
+  watch(sp, 'signals');
+  await sp.addInitScript(() => localStorage.setItem('trakz.overlay.signals', 'true'));
+  await sp.goto(base, { waitUntil: 'networkidle' });
+  await sp.waitForTimeout(5000);
+  const target = await sp.evaluate(async () => {
+    const fc = await (await fetch('/data/signals.json')).json();
+    const cells = new Map();
+    for (const f of fc.features) {
+      if (!f.properties.r) continue;
+      const k = f.geometry.coordinates.map((v) => Math.round(v * 50)).join(',');
+      cells.set(k, (cells.get(k) || []).concat([f.geometry.coordinates]));
+    }
+    const best = [...cells.values()].sort((a, b) => b.length - a.length)[0];
+    return { total: fc.features.length, center: best[0], n: best.length };
+  });
+  console.log('signals file:', target.total, 'features; densest cell has', target.n);
+  await sp.evaluate((c) => window.__trakzMap.jumpTo({ center: c, zoom: 15.5 }), target.center);
+  await sp.waitForTimeout(8000);
+  console.log('signals rendered:', await sp.evaluate(() => window.__trakzMap.queryRenderedFeatures({ layers: ['signals'] }).length));
+  await sp.screenshot({ path: 'shots/6-signals.png' });
 
   const m = await b.newPage({ ...devices['Pixel 7'] });
   watch(m, 'mobile');
