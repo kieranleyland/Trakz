@@ -125,8 +125,10 @@ jobs:
       - uses: actions/cache@v4
         if: steps.check.outputs.ok == 'true'
         with:
-          path: data/osm-signals.json
-          key: osm-signals-${{ steps.week.outputs.week }}
+          path: |
+            data/osm-signals.json
+            data/osm-rail.json
+          key: osm-${{ steps.week.outputs.week }}
 
       - name: Build site, location index and timetable
         if: steps.check.outputs.ok == 'true'

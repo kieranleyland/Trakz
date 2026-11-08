@@ -12,6 +12,7 @@ import { loadRefData } from '../src/refdata.js';
 import { compileLocations } from '../src/locations.js';
 import { buildTimetable, buildStationList, ukDate } from '../src/timetable.js';
 import { writeSignals } from '../src/signals.js';
+import { writeRail } from '../src/raillines.js';
 
 const strict = process.env.TRAKZ_REQUIRE_INDEX === '1';
 const fail = (msg) => {
@@ -42,6 +43,16 @@ if (process.env.TRAKZ_SKIP_SIGNALS !== '1') {
     console.log(`[build] ${signals.length} signals from OpenStreetMap`);
   } catch (err) {
     console.warn(`[build] signals not built: ${err.message}`);
+  }
+}
+
+// Track geometry so the selected train can be animated along the line (optional)
+if (process.env.TRAKZ_SKIP_RAIL !== '1') {
+  try {
+    const r = await writeRail(dist, path.join(config.dataDir, 'osm-rail.json'));
+    console.log(`[build] rail lines: ${JSON.stringify(r)}`);
+  } catch (err) {
+    console.warn(`[build] rail lines not built (trains will move in straight lines): ${err.message}`);
   }
 }
 

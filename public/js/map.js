@@ -2,6 +2,7 @@
 // Mapbox GL map: background style, stations layer, live trains layer (smoothly animated), trail.
 import { state, emit, isApprox, callsAtSelected, trainVisible } from './state.js';
 import { classColor, wallNow, storage, esc } from './util.js';
+import { route, pathFn } from './rail.js';
 
 export const STYLES = {
   streets: { label: 'Streets', url: 'mapbox://styles/mapbox/streets-v12' },
@@ -252,8 +253,19 @@ export function refreshTrains() {
       p.to = target;
       p.start = now;
       p.dur = far ? 0 : Math.min(30_000, Math.max(1_500, now - p.last));
+      p.path = null;
       if (far) p.cur = target;
       p.last = now;
+      // Selected train: follow the railway line instead of a straight line
+      if (!far && t.id === selId) {
+        const from = p.from;
+        route(from, target).then((coords) => {
+          if (coords && p.to === target && p.from === from) {
+            p.path = pathFn(coords);
+            if (!rafId) rafId = requestAnimationFrame(frame);
+          }
+        });
+      }
     } else {
       p.last = now;
     }
@@ -282,7 +294,7 @@ function frame(ts) {
       const p = pos.get(f.properties.id);
       if (!p || p.dur === 0 || (p.cur[0] === p.to[0] && p.cur[1] === p.to[1])) continue;
       const k = Math.min(1, (now - p.start) / p.dur);
-      p.cur = [p.from[0] + (p.to[0] - p.from[0]) * k, p.from[1] + (p.to[1] - p.from[1]) * k];
+      p.cur = k >= 1 ? p.to : p.path ? p.path(k) : [p.from[0] + (p.to[0] - p.from[0]) * k, p.from[1] + (p.to[1] - p.from[1]) * k];
       f.geometry.coordinates = p.cur;
       moving = true;
     }
@@ -302,17 +314,30 @@ export function trainScreenPos(id) {
   return p ? p.cur : null;
 }
 
+const trailRoutes = new Map(); // "lon,lat>lon,lat" -> Promise(coords | null)
+let trailToken = 0;
 export function showTrail(t) {
   if (!ready) return;
-  const data = { type: 'FeatureCollection', features: [] };
-  if (t && t.history?.length > 1) {
-    data.features.push({
-      type: 'Feature',
-      geometry: { type: 'LineString', coordinates: t.history.map(([la, lo]) => [lo, la]) },
-      properties: { color: classColor(t.descr?.[0]) },
-    });
-  }
-  map.getSource('trail')?.setData(data);
+  const token = ++trailToken;
+  const set = (coords) => {
+    const data = { type: 'FeatureCollection', features: [] };
+    if (coords.length > 1) {
+      data.features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { color: classColor(t.descr?.[0]) } });
+    }
+    map.getSource('trail')?.setData(data);
+  };
+  if (!t || !(t.history?.length > 1)) return set([]);
+  const pts = t.history.map(([la, lo]) => [lo, la]);
+  set(pts); // straight lines first, then along the track as routes arrive
+  Promise.all(pts.slice(1).map((b, i) => {
+    const a = pts[i];
+    const key = `${a}>${b}`;
+    if (!trailRoutes.has(key)) trailRoutes.set(key, route(a, b).catch(() => null));
+    return trailRoutes.get(key).then((r) => r || [a, b]);
+  })).then((segs) => {
+    if (token !== trailToken) return;
+    set(segs.flatMap((s, i) => (i ? s.slice(1) : s)));
+  });
 }
 
 export function flyTo(lon, lat, zoom) {
