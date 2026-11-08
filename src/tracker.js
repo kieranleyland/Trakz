@@ -56,6 +56,7 @@ export class Tracker {
     this.trains = new Map(); // id "AREA:DESCR" -> train
     this.berths = new Map(); // "AREA:BERTH" -> descr
     this.departed = new Map(); // trains cancelled out of an area, kept briefly for handoff
+    this.credits = new Map(); // "AREA:BERTH" -> { ok, bad } for signal links / learned positions
     this.changed = new Set();
     this.removed = new Set();
     this.areas = new Map(); // area -> last message time
@@ -134,36 +135,26 @@ export class Tracker {
     t.fromBerth = fromBerth;
     t.updated = ts;
     const key = `${area}:${berth}`;
-    let sig = null;
     t.signal = null;
+    const sig = fix ? null : this.#signalFor(area, berth, key);
+    const learned = fix || sig ? null : this.learner?.get(key);
+
     if (fix) {
-      // Mapped location from SMART: teach the learner the berths passed since the last one.
-      const here = { lat: fix.lat, lon: fix.lon, name: fix.name, ts };
-      if (this.learner && t.anchor && t.path?.length) this.learner.learn(t.anchor, here, t.path);
-      t.anchor = here;
-      t.path = [];
-      this.#moveTo(t, fix.lat, fix.lon, ts);
+      // SMART: Network Rail's own location for this berth step. Always trusted.
+      this.#fix(t, fix, ts, 'berth');
       t.location = fix.name;
       t.crs = fix.crs || null;
       t.platform = fix.platform || null;
-      t.precision = 'berth';
-      t.lastFix = ts;
-      t.berthsSinceFix = 0;
-    } else if ((sig = this.loc.forSignal?.(area, berth))) {
-      // Berth linked to an OpenStreetMap signal: the train is approaching / standing at that signal.
-      const here = { lat: sig.lat, lon: sig.lon, name: sig.name || `signal ${sig.signal}`, ts };
-      if (this.learner && t.anchor && t.path?.length) this.learner.learn(t.anchor, here, t.path);
-      t.anchor = here;
-      t.path = [];
-      this.#moveTo(t, sig.lat, sig.lon, ts);
+    } else if (sig && this.#plausible(t, sig, ts)) {
+      // Berth linked to an OpenStreetMap signal: approaching / standing at that signal.
+      this.#credit(key, true);
+      this.#fix(t, { ...sig, name: sig.name || `signal ${sig.signal}` }, ts, 'signal');
       t.location = sig.name || null;
       t.signal = sig.signal;
       t.crs = null;
       t.platform = null;
-      t.precision = 'signal';
-      t.lastFix = ts;
-      t.berthsSinceFix = 0;
     } else {
+      if (sig) this.#credit(key, false); // the link put the train somewhere it can't have got to
       if (t.anchor && ts - t.anchor.ts < PATH_MAX_AGE_MS) {
         t.path ??= [];
         if (t.path.at(-1)?.[0] !== key) t.path.push([key, ts]);
@@ -173,21 +164,60 @@ export class Tracker {
       }
       t.berthsSinceFix++;
       t.platform = null;
-      const learned = this.learner?.get(key);
-      if (learned) {
+      if (learned && this.#plausible(t, learned, ts)) {
+        this.#credit(key, true);
         this.#moveTo(t, learned.lat, learned.lon, ts);
         t.location = learned.label;
         t.crs = null;
         t.precision = 'estimated';
-      } else if (t.lat !== null) {
-        // Somewhere beyond its last known position
-        t.precision = 'approx';
+      } else {
+        if (learned && this.#credit(key, false) >= 3) this.learner.forget(key);
+        // Somewhere beyond its last trusted position
+        if (t.lat !== null) t.precision = 'approx';
       }
     }
     this.changed.add(id);
   }
 
+  /** A fix that can anchor learning (SMART station position or a linked signal). */
+  #fix(t, pos, ts, precision) {
+    const here = { lat: pos.lat, lon: pos.lon, name: pos.name, ts };
+    if (this.learner && t.anchor && t.path?.length) this.learner.learn(t.anchor, here, t.path);
+    t.anchor = here;
+    t.path = [];
+    this.#moveTo(t, pos.lat, pos.lon, ts);
+    t.precision = precision;
+    t.lastFix = ts;
+    t.berthsSinceFix = 0;
+  }
+
+  /**
+   * Could the train have got from its last position to here in the time since?
+   * Allows 3 km of slack plus 160 km/h. Positions that fail this are rejected, so one bad
+   * signal link or learned position can't throw a train across the country.
+   */
+  #plausible(t, pos, ts) {
+    if (t.lat === null || !t.posTime) return true;
+    const hours = Math.max(0, ts - t.posTime) / 3600_000;
+    return haversineKm({ lat: t.lat, lon: t.lon }, pos) <= 3 + hours * 160;
+  }
+
+  /** Track how often a signal link / learned position for a berth agrees with reality. Returns failures. */
+  #credit(key, ok) {
+    const c = this.credits.get(key) || { ok: 0, bad: 0 };
+    if (ok) c.ok++; else c.bad++;
+    this.credits.set(key, c);
+    return c.bad;
+  }
+
+  #signalFor(area, berth, key) {
+    const c = this.credits.get(key);
+    if (c && c.bad >= 3 && c.bad > c.ok) return null; // link keeps failing: ignore it
+    return this.loc.forSignal?.(area, berth) || null;
+  }
+
   #moveTo(t, lat, lon, ts) {
+    t.posTime = ts;
     const moved = t.lat !== null && (t.lat !== lat || t.lon !== lon);
     if (moved) t.heading = bearing({ lat: t.lat, lon: t.lon }, { lat, lon });
     if (t.lat === null || moved) {

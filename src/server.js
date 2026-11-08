@@ -32,7 +32,7 @@ async function main() {
   }
 
   const learner = new BerthLearner();
-  const learnedFile = path.join(config.dataDir, 'learned-berths.json');
+  const learnedFile = path.join(config.dataDir, 'learned-berths-v2.json');
   try {
     learner.load(JSON.parse(await fs.readFile(learnedFile, 'utf8')));
     console.log(`[trakz] loaded ${learner.size} learned berth positions`);

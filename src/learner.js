@@ -11,11 +11,13 @@ const MAX_KM = 60;            // A and B further apart than this: probably not c
 const MAX_KMH = 260;          // implied speed sanity check
 const MAX_WEIGHT = 10;        // running average weight cap (keeps adapting slowly)
 const PERSIST_AT = new Set([1, 3, MAX_WEIGHT]);
+const OUTLIER_KM = 4;         // once established, ignore observations this far from the estimate
 
 export class BerthLearner {
   constructor() {
     this.map = new Map(); // key "AREA:BERTH" -> { lat, lon, n, label }
     this.dirty = new Set();
+    this.forgotten = new Set();
     this.learnedRuns = 0;
   }
 
@@ -58,12 +60,31 @@ export class BerthLearner {
       this.dirty.add(key);
       return;
     }
+    if (haversineKm(cur, { lat, lon }) > OUTLIER_KM) {
+      // Disagrees with what we know. With little evidence either way, start again from this one.
+      if (cur.n < 3) {
+        this.map.set(key, { lat, lon, n: 1, label });
+        this.dirty.add(key);
+      }
+      return;
+    }
     const w = Math.min(cur.n, MAX_WEIGHT);
     cur.lat = (cur.lat * w + lat) / (w + 1);
     cur.lon = (cur.lon * w + lon) / (w + 1);
     cur.n++;
     cur.label = label;
     if (PERSIST_AT.has(cur.n) || cur.n % 50 === 0) this.dirty.add(key);
+  }
+
+  /** Drop a learned position that keeps contradicting live movements. */
+  forget(key) {
+    if (this.map.delete(key)) this.forgotten.add(key);
+  }
+
+  takeForgotten() {
+    const keys = [...this.forgotten];
+    this.forgotten.clear();
+    return keys;
   }
 
   /** Rows changed since last call: [key, lat, lon, n, label] */

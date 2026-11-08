@@ -24,6 +24,7 @@ export async function openTrain(el, { id = null, uid = null, date = null } = {})
   panel.id = id;
   panel.svc = null;
   panel.live = null;
+  panel.lookedUp = false;
   panel.key = uid && date ? `${uid}@${date}` : null;
   render();
   const t = id && state.trains.get(id);
@@ -37,6 +38,7 @@ export async function openTrain(el, { id = null, uid = null, date = null } = {})
   }
   if (token !== panel.token) return;
   panel.svc = svc;
+  panel.lookedUp = true;
   if (svc) panel.key = `${svc.uid}@${svc.date}`;
   await refreshLive();
   if (token !== panel.token) return;
@@ -146,7 +148,9 @@ export function render() {
       <button class="btn ${state.follow ? 'on' : ''}" data-act="follow" aria-pressed="${state.follow}">${state.follow ? 'Following' : 'Follow'}</button>
     </div>` : ''}
     ${svc ? `<h3 class="section">Calling at</h3><ol class="calls">${callsHtml}</ol>`
-      : `<p class="note">${t ? 'Looking up this train in the timetable…' : 'Timetable not found for this train.'}</p>`}
+      : `<p class="note">${t && !panel.lookedUp ? 'Looking up this train in the timetable…'
+        : t ? 'Not matched to a timetabled service yet. Details appear once it reports to Network Rail\'s train movements feed.'
+        : 'Timetable not found for this train.'}</p>`}
     ${d?.cancelled ? `<p class="note bad">Cancelled${d.cancelAt ? ` at ${esc(d.cancelAt)}` : ''}${d.cancelReason ? ` (reason code ${esc(d.cancelReason)})` : ''}.</p>` : ''}
     <details class="more">
       <summary>Technical details</summary>

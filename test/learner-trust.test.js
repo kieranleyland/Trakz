@@ -170,3 +170,44 @@ test('berths are linked to OpenStreetMap signals by learned prefix, and trains p
   assert.equal(t.signal, 'CJ7');
   assert.equal(t.lat, 51.438);
 });
+
+test('implausible jumps from a bad signal link are rejected, and the link is dropped after repeated failures', async () => {
+  const { compileLocations, locationIndexFromCompact } = await import('../src/locations.js');
+  const pt = (ref, lat, lon) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { r: ref, t: 'M' } });
+  const signals = [
+    pt('CJ3', 51.4645, -0.1700), pt('CJ9', 51.4213, -0.2063),
+    pt('CJ7', 53.0, -2.0), // wrongly mapped: same prefix/number, ~200 km away
+  ];
+  const loc = locationIndexFromCompact(compileLocations({ smart: fixture('smart.json').BERTHDATA, corpus: fixture('corpus.json').TIPLOCDATA, stations: loadStations(), signals }));
+  assert.equal(loc.forSignal('ZZ', '0007').signal, 'CJ7');
+  const tr = new Tracker(loc);
+  const t0 = 1762500000000;
+  const run = (descr, shift) => {
+    tr.ingest([{ CA_MSG: { area_id: 'ZZ', from: '0001', to: '0003', descr, time: String(t0 + shift) } }]); // fix at CLJ
+    tr.ingest([{ CA_MSG: { area_id: 'ZZ', from: '0005', to: '0007', descr, time: String(t0 + shift + 60_000) } }]);
+    return tr.snapshot().find((t) => t.descr === descr);
+  };
+  const a = run('2K15', 0);
+  assert.equal(a.precision, 'approx'); // stayed near Clapham Junction instead of jumping
+  assert.ok(Math.abs(a.lat - 51.46) < 0.02);
+  run('2K16', 1e6);
+  run('2K17', 2e6);
+  // After three failures the link is ignored entirely (no signal precision, no penalty growth needed)
+  const d = run('2K18', 3e6);
+  assert.equal(d.signal, null);
+  assert.equal(d.precision, 'approx');
+});
+
+test('learner ignores outliers once a position is established', () => {
+  const l = new BerthLearner();
+  const a = { lat: 51.0, lon: -0.1, name: 'A', ts: 0 };
+  const b = { lat: 51.05, lon: -0.1, name: 'B', ts: 300_000 };
+  for (let i = 0; i < 4; i++) l.learn(a, b, [['X:1', 150_000]]);
+  const before = { ...l.get('X:1') };
+  // A contaminated run puts X:1 ~40 km away
+  l.learn({ lat: 51.4, lon: -0.1, name: 'C', ts: 0 }, { lat: 51.45, lon: -0.1, name: 'D', ts: 300_000 }, [['X:1', 150_000]]);
+  assert.equal(l.get('X:1').lat, before.lat);
+  l.forget('X:1');
+  assert.equal(l.get('X:1'), null);
+  assert.deepEqual(l.takeForgotten(), ['X:1']);
+});

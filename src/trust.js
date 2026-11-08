@@ -10,7 +10,7 @@ import { haversineKm } from './locations.js';
 
 const KEEP_MS = 6 * 3600_000;
 const KEEP_FINISHED_MS = 45 * 60_000;
-const MATCH_KM = 40;
+const MATCH_KM = 15; // headcodes are reused; TRUST reports are only a few km apart
 
 const trim = (s) => (s ?? '').toString().trim();
 const num = (s) => (s === undefined || s === null || s === '' ? null : Number(s));

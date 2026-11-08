@@ -38,8 +38,10 @@ export class TrakzHub extends DurableObject {
 
     ctx.blockConcurrencyWhile(async () => {
       const sql = ctx.storage.sql;
-      sql.exec('CREATE TABLE IF NOT EXISTS learned (key TEXT PRIMARY KEY, lat REAL, lon REAL, n INTEGER, label TEXT)');
-      const rows = sql.exec('SELECT key, lat, lon, n, label FROM learned').toArray();
+      // v2: positions learned before plausibility checks were partly contaminated, so start afresh
+      sql.exec('DROP TABLE IF EXISTS learned');
+      sql.exec('CREATE TABLE IF NOT EXISTS learned2 (key TEXT PRIMARY KEY, lat REAL, lon REAL, n INTEGER, label TEXT)');
+      const rows = sql.exec('SELECT key, lat, lon, n, label FROM learned2').toArray();
       this.learner.load(rows.map((r) => [r.key, r.lat, r.lon, r.n, r.label]));
       console.log(`[hub] loaded ${rows.length} learned berth positions`);
       // TRUST records saved before a restart (so trains already running keep their details)
@@ -89,12 +91,14 @@ export class TrakzHub extends DurableObject {
     this.lastPersist = Date.now();
     this.persistTrust();
     const rows = this.learner.takeDirty();
-    if (!rows.length) return;
+    const gone = this.learner.takeForgotten();
+    if (!rows.length && !gone.length) return;
     try {
       const sql = this.ctx.storage.sql;
+      for (const key of gone) sql.exec('DELETE FROM learned2 WHERE key = ?', key);
       for (const [key, lat, lon, n, label] of rows) {
         sql.exec(
-          'INSERT INTO learned (key, lat, lon, n, label) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET lat = excluded.lat, lon = excluded.lon, n = excluded.n, label = excluded.label',
+          'INSERT INTO learned2 (key, lat, lon, n, label) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET lat = excluded.lat, lon = excluded.lon, n = excluded.n, label = excluded.label',
           key, lat, lon, n, label,
         );
       }
