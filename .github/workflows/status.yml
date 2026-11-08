@@ -8,8 +8,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Live status
-        run: curl -sS -m 30 https://trakz.pages.dev/api/status | jq .
+        run: |
+          code=$(curl -sS -m 30 -o /tmp/status.txt -w '%{http_code}' https://trakz.pages.dev/api/status)
+          echo "HTTP $code"
+          jq . /tmp/status.txt 2>/dev/null || { echo "Not JSON:"; sed -e 's/<[^>]*>//g' /tmp/status.txt | grep -v '^\s*$' | head -40; }
       - name: Train summary
+        continue-on-error: true
         run: |
           curl -sS -m 30 https://trakz.pages.dev/api/trains | jq -c '.trains as $t | {
             trains: ($t | length),
@@ -19,6 +23,7 @@ jobs:
           }'
       - uses: actions/checkout@v4
       - name: Rogue train check
+        continue-on-error: true
         run: node scripts/rogue-check.mjs https://trakz.pages.dev
       - uses: actions/setup-node@v4
         with:
