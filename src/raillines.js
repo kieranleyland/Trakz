@@ -28,10 +28,12 @@ export function regions() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function overpass(query) {
+async function overpass(query, deadline) {
   for (let attempt = 0; ; attempt++) {
+    if (Date.now() > deadline) throw new Error('Overpass time budget used up');
     const res = await fetch(OVERPASS, {
       method: 'POST',
+      signal: AbortSignal.timeout(Math.max(1000, Math.min(300_000, deadline - Date.now()))),
       headers: { 'User-Agent': USER_AGENT, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: `data=${encodeURIComponent(query)}`,
     });
@@ -44,11 +46,12 @@ async function overpass(query) {
 }
 
 /** All GB running-line ways (deduplicated), each with node ids and inline geometry. */
-export async function fetchRailRaw({ log = () => {} } = {}) {
+export async function fetchRailRaw({ log = () => {}, budgetMs = 25 * 60_000 } = {}) {
+  const deadline = Date.now() + budgetMs;
   const ways = new Map();
   const boxes = regions();
   for (const [i, box] of boxes.entries()) {
-    const data = await overpass(regionQuery(box));
+    const data = await overpass(regionQuery(box), deadline);
     for (const e of data.elements || []) if (e.type === 'way') ways.set(e.id, e);
     log(`region ${i + 1}/${boxes.length}: ${data.elements?.length || 0} ways (total ${ways.size})`);
     await sleep(2_000);
