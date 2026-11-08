@@ -144,16 +144,24 @@ export function tileEdges(edges) {
   return cells;
 }
 
-export async function writeRail(outDir, cacheFile) {
+/** Fetch GB running lines and save them (slow: Overpass can take most of an hour). */
+export async function refreshRailCache(cacheFile, opts) {
+  const elements = (await fetchRailRaw(opts)).elements || [];
+  if (elements.length < 10_000) throw new Error(`only ${elements.length} ways returned; keeping the previous data`);
+  await fs.mkdir(path.dirname(cacheFile), { recursive: true });
+  await fs.writeFile(cacheFile, JSON.stringify(elements));
+  return elements.length;
+}
+
+/** Build track tiles from the saved data. With fetch: false, never contacts Overpass. */
+export async function writeRail(outDir, cacheFile, { fetch: allowFetch = true } = {}) {
   let elements;
   try {
-    const st = await fs.stat(cacheFile);
-    if (Date.now() - st.mtimeMs < 8 * 86_400_000) elements = JSON.parse(await fs.readFile(cacheFile, 'utf8'));
-  } catch { /* fetch */ }
-  if (!elements) {
-    elements = (await fetchRailRaw()).elements || [];
-    await fs.mkdir(path.dirname(cacheFile), { recursive: true });
-    await fs.writeFile(cacheFile, JSON.stringify(elements));
+    elements = JSON.parse(await fs.readFile(cacheFile, 'utf8'));
+  } catch {
+    if (!allowFetch) throw new Error(`no saved track data at ${cacheFile} (run the "Refresh map data" workflow)`);
+    await refreshRailCache(cacheFile);
+    elements = JSON.parse(await fs.readFile(cacheFile, 'utf8'));
   }
   const edges = buildEdges(elements);
   const cells = tileEdges(edges);

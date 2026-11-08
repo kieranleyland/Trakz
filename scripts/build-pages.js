@@ -49,7 +49,7 @@ if (process.env.TRAKZ_SKIP_SIGNALS !== '1') {
 // Track geometry so the selected train can be animated along the line (optional)
 if (process.env.TRAKZ_SKIP_RAIL !== '1') {
   try {
-    const r = await writeRail(dist, path.join(config.dataDir, 'osm-rail.json'));
+    const r = await writeRail(dist, path.join(config.dataDir, 'osm-rail.json'), { fetch: process.env.TRAKZ_RAIL_FETCH !== '0' });
     console.log(`[build] rail lines: ${JSON.stringify(r)}`);
   } catch (err) {
     console.warn(`[build] rail lines not built (trains will move in straight lines): ${err.message}`);

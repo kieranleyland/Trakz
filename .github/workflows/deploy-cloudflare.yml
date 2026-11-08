@@ -125,15 +125,21 @@ jobs:
       - uses: actions/cache@v4
         if: steps.check.outputs.ok == 'true'
         with:
-          path: |
-            data/osm-signals.json
-            data/osm-rail.json
-          key: osm-${{ steps.week.outputs.week }}
+          path: data/osm-signals.json
+          key: osm-signals-${{ steps.week.outputs.week }}
+      # Track geometry comes from the "Refresh map data" workflow (latest saved copy)
+      - uses: actions/cache/restore@v4
+        if: steps.check.outputs.ok == 'true'
+        with:
+          path: data/osm-rail.json
+          key: osm-rail-latest
+          restore-keys: osm-rail-
 
       - name: Build site, location index and timetable
         if: steps.check.outputs.ok == 'true'
         env:
           TRAKZ_REQUIRE_INDEX: '1'
+          TRAKZ_RAIL_FETCH: '0'
         run: npm run build:pages
 
       - name: Create Pages project (first run only)
