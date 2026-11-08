@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "stomp, schedule, build (test the site build) or signals (OpenStreetMap signal data)"
+        description: "stomp, schedule, build (test the site build) signals or rail (OpenStreetMap data)"
         default: stomp
       topic:
         description: STOMP topic (stomp) or SCHEDULE type (schedule)
@@ -29,7 +29,9 @@ jobs:
           NR_USERNAME: ${{ secrets.NR_USERNAME }}
           NR_PASSWORD: ${{ secrets.NR_PASSWORD }}
         run: |
-          if [ "${{ inputs.what }}" = signals ]; then
+          if [ "${{ inputs.what }}" = rail ]; then
+            /usr/bin/time -v node scripts/probe-rail.js 2>&1 | grep -E "^(overpass|graph|usage|raw)|Maximum resident|Elapsed"
+          elif [ "${{ inputs.what }}" = signals ]; then
             node scripts/probe-signals.js
           elif [ "${{ inputs.what }}" = build ]; then
             /usr/bin/time -v npm run build:pages 2>&1 | grep -E "\[|Maximum resident|Elapsed"
