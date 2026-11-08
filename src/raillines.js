@@ -11,22 +11,49 @@ const OVERPASS = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interp
 const USER_AGENT = 'Trakz/0.1 (live UK train map; https://github.com/kieranleyland/trakz)';
 export const CELL = 0.2; // degrees
 
-// Running lines only: no sidings, yards or spurs (crossovers kept: they join parallel tracks)
-export const QUERY = `[out:json][timeout:900][maxsize:2000000000];
-area["ISO3166-1"="GB"][admin_level=2]->.gb;
-way["railway"="rail"](area.gb)["service"!~"siding|yard|spur"];
-out body;
->;
-out skel qt;`;
+// Running lines only: no sidings, yards or spurs (crossovers kept: they join parallel tracks).
+// GB in one request is too heavy for Overpass (504), so it is fetched as a grid of regions.
+const FILTER = '["railway"="rail"]["service"!~"siding|yard|spur"]';
+export const regionQuery = ([s, w, n, e]) => `[out:json][timeout:240];
+way${FILTER}(${s},${w},${n},${e});
+out body geom qt;`;
 
-export async function fetchRailRaw() {
-  const res = await fetch(OVERPASS, {
-    method: 'POST',
-    headers: { 'User-Agent': USER_AGENT, 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: `data=${encodeURIComponent(QUERY)}`,
-  });
-  if (!res.ok) throw new Error(`Overpass HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  return res.json();
+export function regions() {
+  const out = [];
+  for (let lat = 49.8; lat < 61; lat += 1.4) {
+    for (let lon = -8.4; lon < 2; lon += 1.6) out.push([+lat.toFixed(2), +lon.toFixed(2), +(lat + 1.4).toFixed(2), +(lon + 1.6).toFixed(2)]);
+  }
+  return out;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function overpass(query) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(OVERPASS, {
+      method: 'POST',
+      headers: { 'User-Agent': USER_AGENT, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `data=${encodeURIComponent(query)}`,
+    });
+    if (res.ok) return res.json();
+    if (attempt >= 4 || ![429, 502, 503, 504].includes(res.status)) {
+      throw new Error(`Overpass HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`);
+    }
+    await sleep(15_000 * (attempt + 1)); // busy: back off
+  }
+}
+
+/** All GB running-line ways (deduplicated), each with node ids and inline geometry. */
+export async function fetchRailRaw({ log = () => {} } = {}) {
+  const ways = new Map();
+  const boxes = regions();
+  for (const [i, box] of boxes.entries()) {
+    const data = await overpass(regionQuery(box));
+    for (const e of data.elements || []) if (e.type === 'way') ways.set(e.id, e);
+    log(`region ${i + 1}/${boxes.length}: ${data.elements?.length || 0} ways (total ${ways.size})`);
+    await sleep(2_000);
+  }
+  return { elements: [...ways.values()] };
 }
 
 const R = 6371000;
@@ -67,7 +94,11 @@ export function buildEdges(elements, { tolerance = 8 } = {}) {
   const ways = [];
   for (const e of elements) {
     if (e.type === 'node') coords.set(e.id, [e.lon, e.lat]);
-    else if (e.type === 'way' && e.nodes?.length > 1) ways.push(e.nodes);
+    else if (e.type === 'way' && e.nodes?.length > 1) {
+      // "out geom" gives coordinates inline, in the same order as the node ids
+      e.geometry?.forEach((g, i) => g && coords.set(e.nodes[i], [g.lon, g.lat]));
+      ways.push(e.nodes);
+    }
   }
   // Vertices: way ends and any node used by more than one way (junctions)
   const uses = new Map();

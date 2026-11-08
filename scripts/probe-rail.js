@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { fetchRailRaw, buildEdges, tileEdges } from '../src/raillines.js';
 
 let t = Date.now();
-const raw = await fetchRailRaw();
+const raw = await fetchRailRaw({ log: console.log });
 const els = raw.elements || [];
 const ways = els.filter((e) => e.type === 'way').length;
 console.log(`overpass: ${((Date.now() - t) / 1000).toFixed(0)} s, ${els.length} elements (${ways} ways), remark: ${raw.remark || 'none'}`);
