@@ -18,6 +18,8 @@ jobs:
             sample: [$t[] | select(.details != null and .precision == "estimated") | {descr, location, origin: .details.origin, running: .details.variation, last: .details.lastReport}][0:3]
           }'
       - uses: actions/checkout@v4
+      - name: Rogue train check
+        run: node scripts/rogue-check.mjs https://trakz.pages.dev
       - uses: actions/setup-node@v4
         with:
           node-version: 22
