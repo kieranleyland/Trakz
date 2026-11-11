@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "stomp, schedule, build (test the site build) signals or rail (OpenStreetMap data)"
+        description: "stomp, schedule, build (test the site build) signals, rail (OpenStreetMap data) or tls (certificate check)"
         default: stomp
       topic:
         description: STOMP topic (stomp) or SCHEDULE type (schedule)
@@ -29,7 +29,18 @@ jobs:
           NR_USERNAME: ${{ secrets.NR_USERNAME }}
           NR_PASSWORD: ${{ secrets.NR_PASSWORD }}
         run: |
-          if [ "${{ inputs.what }}" = rail ]; then
+          if [ "${{ inputs.what }}" = tls ]; then
+            # Which host's certificate is the problem? (read-only: certificate dates and redirect target)
+            for u in "https://publicdatafeeds.networkrail.co.uk/ntrod/SupportingFileAuthenticate?type=CORPUS" "https://publicdatafeeds.networkrail.co.uk/ntrod/CifFileAuthenticate?type=CIF_ALL_FULL_DAILY&day=toc-full"; do
+              echo "== ${u%%\?*}"
+              loc=$(curl -sS -o /dev/null -u "$NR_USERNAME:$NR_PASSWORD" -w "%{http_code} %{redirect_url}" "$u" 2>&1)
+              echo "HTTP ${loc%%\?*}"
+              for h in publicdatafeeds.networkrail.co.uk $(echo "$loc" | grep -oE 'https?://[^/]+' | sed -E 's#https?://##'); do
+                echo "-- certificate for $h:"
+                echo | openssl s_client -connect "$h:443" -servername "$h" 2>/dev/null | openssl x509 -noout -subject -issuer -dates 2>&1 | sed 's/^/   /'
+              done
+            done
+          elif [ "${{ inputs.what }}" = rail ]; then
             /usr/bin/time -v node scripts/probe-rail.js 2>&1 | grep -vE "^\s+at |^\s+(Voluntary|Involuntary|Page|File|Socket|Signals|Swaps|Exit|Average|Minor|Major|Percent|System|User|Command|Block)" | tail -25
           elif [ "${{ inputs.what }}" = signals ]; then
             node scripts/probe-signals.js
