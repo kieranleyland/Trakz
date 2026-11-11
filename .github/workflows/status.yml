@@ -2,6 +2,10 @@ name: Check live site
 
 on:
   workflow_dispatch:
+    inputs:
+      headcode:
+        description: Optional headcode to inspect (e.g. 2H42)
+        default: ''
 
 jobs:
   status:
@@ -22,6 +26,10 @@ jobs:
             sample: [$t[] | select(.details != null and .precision == "estimated") | {descr, location, origin: .details.origin, running: .details.variation, last: .details.lastReport}][0:3]
           }'
       - uses: actions/checkout@v4
+      - name: Inspect train
+        if: inputs.headcode != ''
+        continue-on-error: true
+        run: node scripts/inspect-train.mjs "${{ inputs.headcode }}"
       - name: Rogue train check
         continue-on-error: true
         run: node scripts/rogue-check.mjs https://trakz.pages.dev
