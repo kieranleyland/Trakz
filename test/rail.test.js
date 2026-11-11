@@ -56,3 +56,28 @@ test('route follows the curved track instead of a straight line', async () => {
   // Off the network: no route
   assert.equal(await route([-0.1, 51.2], to), null);
 });
+
+test('routing stays fast on a dense network (London-sized tile set)', async () => {
+  // A 120 x 120 grid of short edges (~29k edges, ~14k junctions) in one area
+  const els = [];
+  let id = 1;
+  const nid = (i, j) => 1_000_000 + i * 1000 + j;
+  const N = 120, step = 0.0012;
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) els.push({ type: 'node', id: nid(i, j), lon: -0.2 + j * step, lat: 51.45 + i * step * 0.62 });
+  for (let i = 0; i < N; i++) for (let j = 0; j < N - 1; j++) els.push({ type: 'way', id: id++, nodes: [nid(i, j), nid(i, j + 1)] });
+  for (let j = 0; j < N; j++) for (let i = 0; i < N - 1; i++) els.push({ type: 'way', id: id++, nodes: [nid(i, j), nid(i + 1, j)] });
+  const cells = tileEdges(buildEdges(els));
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith('/rail/index.json')) return new Response(JSON.stringify({ cell: CELL, cells: [...cells.keys()] }));
+    const k = /\/rail\/(.+)\.json$/.exec(u)?.[1];
+    return cells.has(k) ? new Response(JSON.stringify({ e: cells.get(k) })) : new Response('', { status: 404 });
+  };
+  const mod = await import(`../public/js/rail.js?dense=${Date.now()}`);
+  const t0 = performance.now();
+  const path = await mod.route([-0.2 + 5 * step, 51.45 + 5 * step * 0.62], [-0.2 + 100 * step, 51.45 + 90 * step * 0.62]);
+  const ms = performance.now() - t0;
+  assert.ok(path, 'route found');
+  console.log(`dense route: ${Math.round(ms)} ms`);
+  assert.ok(ms < 1500, `took ${Math.round(ms)} ms`);
+});

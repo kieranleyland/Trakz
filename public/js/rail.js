@@ -2,7 +2,7 @@
 // finds the shortest path along the track between them, so a train can be animated along the line.
 import { getJSON } from './util.js';
 
-const SNAP_M = 250;       // a position must be this close to a mapped track
+const SNAP_M = 400;       // a position must be this close to a mapped track (station points can be off the line)
 const MAX_DETOUR = 2.5;   // reject routes much longer than the straight line
 const MAX_KM = 40;
 
@@ -12,6 +12,42 @@ const cells = new Map(); // "x_y" -> Promise(edges)
 async function railIndex() {
   index ??= getJSON('/rail/index.json').then((d) => ({ cell: d.cell, set: new Set(d.cells) }), () => null);
   return index;
+}
+
+// Binary min-heap of [priority, value]
+class Heap {
+  constructor() { this.a = []; }
+  get size() { return this.a.length; }
+  push(item) {
+    const a = this.a;
+    a.push(item);
+    let i = a.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (a[p][0] <= a[i][0]) break;
+      [a[p], a[i]] = [a[i], a[p]];
+      i = p;
+    }
+  }
+  pop() {
+    const a = this.a;
+    const top = a[0];
+    const last = a.pop();
+    if (a.length) {
+      a[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i;
+        if (l < a.length && a[l][0] < a[m][0]) m = l;
+        if (r < a.length && a[r][0] < a[m][0]) m = r;
+        if (m === i) break;
+        [a[m], a[i]] = [a[i], a[m]];
+        i = m;
+      }
+    }
+    return top;
+  }
 }
 
 const R = 6371000;
@@ -115,16 +151,18 @@ export async function route(a, b) {
   const dist = new Map([[sa.e.a, sa.along], [sa.e.b, sa.e.len - sa.along]]);
   const prev = new Map([[sa.e.a, null], [sa.e.b, null]]);
   const done = new Set();
-  const heap = [[sa.along, sa.e.a], [sa.e.len - sa.along, sa.e.b]];
-  const pop = () => { let m = 0; for (let i = 1; i < heap.length; i++) if (heap[i][0] < heap[m][0]) m = i; return heap.splice(m, 1)[0]; };
+  const heap = new Heap();
+  heap.push([sa.along, sa.e.a]);
+  heap.push([sa.e.len - sa.along, sa.e.b]);
   const limit = straight * MAX_DETOUR + 500;
-  while (heap.length) {
-    const [d, v] = pop();
-    if (done.has(v) || d > limit) continue;
+  while (heap.size) {
+    const [d, v] = heap.pop();
+    if (d > limit) break; // everything left is further still
+    if (done.has(v)) continue;
     done.add(v);
     for (const [e, w] of adj.get(v) || []) {
       const nd = d + e.len;
-      if (nd < (dist.get(w) ?? Infinity)) { dist.set(w, nd); prev.set(w, [v, e]); heap.push([nd, w]); }
+      if (nd <= limit && nd < (dist.get(w) ?? Infinity)) { dist.set(w, nd); prev.set(w, [v, e]); heap.push([nd, w]); }
     }
   }
   for (const [end, tail] of [[sb.e.a, sb.along], [sb.e.b, sb.e.len - sb.along]]) {

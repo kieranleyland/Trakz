@@ -74,7 +74,7 @@ const fs = require('fs');
     await tp.waitForTimeout(15000);
     const trail = await tp.evaluate(() => window.__trakzMap.getSource('trail')?._data?.features?.[0]?.geometry?.coordinates?.length || 0);
     console.log(`train ${pick.id}: ${pick.hist} positions in history -> trail drawn with ${trail} points (more points = following the track)`);
-    await tp.screenshot({ path: 'shots/7-follow-line.png' });
+    await tp.screenshot({ path: 'shots/7-follow-line.png', timeout: 90_000 });
   }
 
   const m = await b.newPage({ ...devices['Pixel 7'] });
