@@ -37,3 +37,16 @@ jobs:
         run: |
           npx wrangler deployments status -c cloudflare/feed-worker/wrangler.toml || true
           npx wrangler deployments list -c cloudflare/feed-worker/wrangler.toml 2>&1 | tail -40 || true
+      - name: Feed worker logs (60 s)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          (timeout 75 npx wrangler tail trakz-feed --format json -c cloudflare/feed-worker/wrangler.toml > /tmp/tail.json 2>/tmp/tail.err &)
+          sleep 12
+          for i in 1 2 3; do curl -sS -m 20 -o /dev/null -w "api/status -> %{http_code}\n" https://trakz.pages.dev/api/status; sleep 8; done
+          sleep 45
+          echo "--- tail stderr"; tail -5 /tmp/tail.err
+          echo "--- exceptions and logs"
+          jq -c '{outcome, exceptions: [.exceptions[]? | {name, message}], logs: [.logs[]? | .message | tostring | .[0:300]] }' /tmp/tail.json 2>/dev/null | head -20 || head -c 3000 /tmp/tail.json
+
