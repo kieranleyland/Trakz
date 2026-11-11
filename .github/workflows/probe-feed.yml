@@ -33,7 +33,7 @@ jobs:
             # Which host's certificate is the problem? (read-only: certificate dates and redirect target)
             for u in "https://publicdatafeeds.networkrail.co.uk/ntrod/SupportingFileAuthenticate?type=CORPUS" "https://publicdatafeeds.networkrail.co.uk/ntrod/CifFileAuthenticate?type=CIF_ALL_FULL_DAILY&day=toc-full"; do
               echo "== ${u%%\?*}"
-              loc=$(curl -sS -o /dev/null -u "$NR_USERNAME:$NR_PASSWORD" -w "%{http_code} %{redirect_url}" "$u" 2>&1)
+              loc=$(curl -sS -o /dev/null -u "$NR_USERNAME:$NR_PASSWORD" -w "%{http_code} %{redirect_url}" "$u" 2>&1 || true)
               echo "HTTP ${loc%%\?*}"
               for h in publicdatafeeds.networkrail.co.uk $(echo "$loc" | grep -oE 'https?://[^/]+' | sed -E 's#https?://##'); do
                 echo "-- certificate for $h:"
