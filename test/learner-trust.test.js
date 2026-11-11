@@ -247,3 +247,18 @@ test('lookup by TRUST id, and where a train was cancelled from', () => {
   assert.equal(byId.cx, '87201');
   assert.equal(trust.lookup(['W12345@2026-11-07'])['W12345@2026-11-07'].cx, '87201');
 });
+
+test('a train last reported at a junction (no coordinates) still matches by its previous report', () => {
+  const loc = index();
+  const trust = new TrustBook(loc);
+  // Same headcode running elsewhere today (makes "unique headcode" fallback impossible)
+  const other = { ...activation, body: { ...activation.body, train_id: '552K15MW07', train_uid: 'Z99999' } };
+  trust.ingest([other, { ...movement('87219', 'ON TIME', 0), body: { ...movement('87219', 'ON TIME', 0).body, train_id: '552K15MW07', loc_stanox: '87219' } }]);
+  // Our train: reported at Surbiton, then at a junction STANOX that has no coordinates
+  trust.ingest([activation, movement('87165', 'LATE', 19)]);
+  trust.ingest([{ ...movement('99999', 'LATE', 19), body: { ...movement('99999', 'LATE', 19).body, actual_timestamp: '1762500400000' } }]);
+  // TD train a few km from Surbiton: matched to our late train, not the on-time one at Clapham Junction
+  const m = trust.match('2K15', 51.40, -0.31);
+  assert.equal(m?.uid, 'W12345');
+  assert.equal(trust.details(m).variation, 19);
+});

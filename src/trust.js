@@ -55,9 +55,19 @@ export class TrustBook {
 
   #coords(r) {
     if (r.lastLat === undefined) {
-      // Last report, or the origin if it hasn't reported yet
-      const sx = r.lastStanox || r.originStanox;
-      const loc = sx ? this.loc.forStanox(sx) : null;
+      // Last report; if that's a junction or other place without coordinates, the most recent
+      // report that has them; if it hasn't reported yet, its origin
+      let sx = r.lastStanox || r.originStanox;
+      let loc = sx ? this.loc.forStanox(sx) : null;
+      if (!loc && r.seen) {
+        const recent = Object.entries(r.seen)
+          .map(([k, ev]) => [k, Math.max(...Object.values(ev))])
+          .sort((a, b) => b[1] - a[1]);
+        for (const [k] of recent) {
+          loc = this.loc.forStanox(k);
+          if (loc) { sx = k; break; }
+        }
+      }
       if (loc || this.loc.stats.stanoxWithCoords) {
         r.lastLat = loc?.lat ?? null;
         r.lastLon = loc?.lon ?? null;
