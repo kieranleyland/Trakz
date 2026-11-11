@@ -35,10 +35,22 @@ const weekdayIndex = (date) => (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) %
 
 async function downloadSchedule() {
   const file = path.join(config.dataDir, 'schedule-full.json.gz');
+  let have = false;
   try {
     const st = await fs.stat(file);
-    if (Date.now() - st.mtimeMs < 20 * 3600_000) return file;
+    have = true;
+    if (process.env.TRAKZ_REFRESH !== '1' && Date.now() - st.mtimeMs < 20 * 3600_000) return file;
   } catch { /* download */ }
+  try {
+    return await fetchSchedule(file);
+  } catch (err) {
+    if (!have) throw err;
+    console.warn(`[timetable] ${err.message}; using the previously downloaded extract`);
+    return file;
+  }
+}
+
+async function fetchSchedule(file) {
   const { username, password } = config.nr;
   if (!username || !password) throw new Error('NR_USERNAME / NR_PASSWORD not set');
   const url = 'https://publicdatafeeds.networkrail.co.uk/ntrod/CifFileAuthenticate?type=CIF_ALL_FULL_DAILY&day=toc-full';

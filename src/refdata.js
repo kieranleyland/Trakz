@@ -46,6 +46,8 @@ async function loadOrFetch(type, { refresh = false } = {}) {
   const file = path.join(config.dataDir, FILES[type]);
   const age = await fileAgeDays(file);
   const haveCreds = Boolean(config.nr.username && config.nr.password);
+  // TRAKZ_REFRESH=1 (CI): always try to download; a cached copy is only the fallback
+  refresh ||= process.env.TRAKZ_REFRESH === '1';
   if (haveCreds && (refresh || age > config.refdataMaxAgeDays)) {
     try {
       console.log(`[refdata] downloading ${type}...`);
