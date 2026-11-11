@@ -77,14 +77,15 @@ const fs = require('fs');
     await tp.screenshot({ path: 'shots/7-follow-line.png', timeout: 90_000 });
   }
 
+  for (const pg of [p, sp, tp]) await pg.close().catch(() => {});
   const m = await b.newPage({ ...devices['Pixel 7'] });
   watch(m, 'mobile');
   await m.goto(`${base}/#station/WIM`, { waitUntil: 'networkidle' });
   await m.waitForTimeout(9000);
-  await m.screenshot({ path: 'shots/4-mobile-board.png' });
+  await m.screenshot({ path: 'shots/4-mobile-board.png', timeout: 90_000 });
   await m.goto(`${base}/`, { waitUntil: 'networkidle' });
   await m.waitForTimeout(6000);
-  await m.screenshot({ path: 'shots/5-mobile-home.png' });
+  await m.screenshot({ path: 'shots/5-mobile-home.png', timeout: 90_000 });
   console.log('errors:\n' + [...new Set(errs)].slice(0, 25).join('\n'));
   // Also print screenshots into the log as JPEG/base64 (artifacts are not always downloadable)
   const q = await b.newPage();

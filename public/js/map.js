@@ -248,7 +248,9 @@ export function refreshTrains() {
       p = { cur: target, to: target, from: target, start: now, dur: 0, last: now };
       pos.set(t.id, p);
     } else if (p.to[0] !== target[0] || p.to[1] !== target[1]) {
-      const far = Math.abs(p.cur[0] - target[0]) + Math.abs(p.cur[1] - target[1]) > 0.35 || document.hidden;
+      // Zoomed out, a train's move is smaller than a pixel: jump instead of animating (saves battery)
+      const zoomedOut = ready && map.getZoom() < 8 && t.id !== selId;
+      const far = zoomedOut || Math.abs(p.cur[0] - target[0]) + Math.abs(p.cur[1] - target[1]) > 0.35 || document.hidden;
       p.from = p.cur;
       p.to = target;
       p.start = now;
@@ -287,7 +289,7 @@ export function refreshTrains() {
 function frame(ts) {
   rafId = 0;
   let moving = false;
-  if (ts - lastFrame >= 80) {
+  if (ts - lastFrame >= 120) {
     lastFrame = ts;
     const now = performance.now();
     for (const f of trainFC.features) {
