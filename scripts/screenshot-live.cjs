@@ -4,7 +4,8 @@ const fs = require('fs');
 (async () => {
   const base = process.argv[2] || 'https://trakz.pages.dev';
   fs.mkdirSync('shots', { recursive: true });
-  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const args = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+  const b = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }));
   const errs = [];
   const watch = (p, tag) => {
     p.on('pageerror', (e) => errs.push(`${tag} pageerror: ${e.message}`));
