@@ -174,7 +174,11 @@ function addLayers() {
     id: 'train-labels', type: 'symbol', source: 'trains', minzoom: LABEL_ZOOM,
     layout: {
       'icon-image': 'pill', 'icon-text-fit': 'both', 'icon-text-fit-padding': [2, 4, 2, 4],
-      'text-field': ['get', 'descr'], 'text-font': FONT, 'text-size': 12,
+      // "1A23 +6" when running 2+ minutes late
+      'text-field': ['case',
+        ['>=', ['get', 'late'], 2], ['concat', ['get', 'descr'], ' +', ['to-string', ['get', 'late']]],
+        ['get', 'descr']],
+      'text-font': FONT, 'text-size': 12,
       'icon-allow-overlap': true, 'text-allow-overlap': true,
       'symbol-sort-key': ['case', ['get', 'sel'], 2, ['get', 'dim'], 0, 1],
     },
@@ -305,6 +309,7 @@ export function refreshTrains() {
       properties: {
         id: t.id, descr: t.descr, color: classColor(t.descr?.[0]), approx: isApprox(t),
         sel: t.id === selId, dim: !calls,
+        late: Math.max(0, t.details?.variation ?? 0),
       },
     });
   }

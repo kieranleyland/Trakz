@@ -19,7 +19,7 @@ const bus = new EventTarget();
 export const on = (name, fn) => bus.addEventListener(name, (e) => fn(e.detail));
 export const emit = (name, detail) => bus.dispatchEvent(new CustomEvent(name, { detail }));
 
-export const isApprox = (t) => t.precision === 'approx' || t.precision === 'none';
+export const isApprox = (t) => t.precision === 'approx' || t.precision === 'none' || t.precision === 'report';
 
 /** Does live train t call at the selected station? */
 export function callsAtSelected(t, nowWall) {

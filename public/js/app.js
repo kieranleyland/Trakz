@@ -159,7 +159,8 @@ function renderStatus(s) {
     if (s.feed.state === 'no-credentials') { cls = 'err'; text = 'Feed not configured'; }
     else if ((s.feed.state === 'connected' || s.feed.state === 'replay') && silent < 90) {
       cls = 'ok';
-      text = `Live · ${s.tracker.placed.toLocaleString()} train${s.tracker.placed === 1 ? '' : 's'}`;
+      const n = s.tracker.placed + (s.tracker.reportOnly || 0);
+      text = `Live · ${n.toLocaleString()} train${n === 1 ? '' : 's'}`;
     } else text = s.feed.state === 'connected' ? 'Waiting for data…' : 'Reconnecting to Network Rail…';
   }
   pill.className = `statuspill ${cls}`;
@@ -214,7 +215,8 @@ function renderHomeStats() {
   if (!el || !s) return;
   let withDetails = 0;
   for (const t of state.trains.values()) if (t.details) withDetails++;
-  el.textContent = `${s.tracker.placed.toLocaleString()} train${s.tracker.placed === 1 ? '' : 's'} on the map · ${s.tracker.areas} signalling areas · ${withDetails.toLocaleString()} with live running info`;
+  const n = s.tracker.placed + (s.tracker.reportOnly || 0);
+  el.textContent = `${n.toLocaleString()} train${n === 1 ? '' : 's'} on the map · ${s.tracker.areas} signalling areas · ${withDetails.toLocaleString()} with live running info`;
 }
 
 // ---------- Start ----------

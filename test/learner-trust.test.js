@@ -211,3 +211,39 @@ test('learner ignores outliers once a position is established', () => {
   assert.equal(l.get('X:1'), null);
   assert.deepEqual(l.takeForgotten(), ['X:1']);
 });
+
+test('trains known only to TRUST are shown at their last report until the signalling feed places them', () => {
+  const loc = index();
+  let now = 1762500300000;
+  const trust = new TrustBook(loc, { now: () => now });
+  const tr = new Tracker(loc, { trust, now: () => now });
+  trust.ingest([activation, movement('87165', 'LATE', 6)]); // Surbiton
+  const snap = tr.snapshot();
+  assert.equal(snap.length, 1);
+  assert.equal(snap[0].id, `T:${activation.body.train_id}`);
+  assert.equal(snap[0].precision, 'report');
+  assert.equal(snap[0].location, 'Surbiton');
+  assert.equal(snap[0].details.variation, 6);
+  tr.drain();
+  // TD now places 2K15 near Surbiton: the TRUST-only entry is removed
+  tr.ingest([{ CA_MSG: { area_id: 'YY', from: '0100', to: '0102', descr: '2K15', time: String(now) } }]);
+  const d = tr.drain();
+  assert.ok(d.removes.includes(`T:${activation.body.train_id}`));
+  assert.equal(tr.snapshot().filter((t) => t.precision === 'report').length, 0);
+  // Stale reports drop off
+  now += 20 * 60_000;
+  assert.equal(tr.summary().reportOnly, 0);
+});
+
+test('lookup by TRUST id, and where a train was cancelled from', () => {
+  const loc = index();
+  const trust = new TrustBook(loc);
+  trust.ingest([activation, movement('87219', 'LATE', 2), {
+    header: { msg_type: '0002' },
+    body: { train_id: activation.body.train_id, loc_stanox: '87201', canx_type: 'EN ROUTE', canx_reason_code: 'XW' },
+  }]);
+  const byId = trust.lookup([`id:${activation.body.train_id}`])[`id:${activation.body.train_id}`];
+  assert.equal(byId.x, 1);
+  assert.equal(byId.cx, '87201');
+  assert.equal(trust.lookup(['W12345@2026-11-07'])['W12345@2026-11-07'].cx, '87201');
+});

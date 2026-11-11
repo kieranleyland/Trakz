@@ -1,7 +1,7 @@
 // Train panel: a live train (from the map) and/or a timetabled service (from a station board).
 import { state, emit, isApprox } from './state.js';
 import { esc, operatorName, classLabel, classColor, fmtWall, fmtUk, ago, wallNow, wallDate } from './util.js';
-import { service, guessService, ttIndex } from './timetable.js';
+import { service, guessService, ttIndex, callStates } from './timetable.js';
 import { fetchTrust } from './live.js';
 import { statusFor } from './board.js';
 
@@ -48,13 +48,21 @@ export async function openTrain(el, { id = null, uid = null, date = null } = {})
 }
 
 async function refreshLive() {
-  if (!panel.key) return;
-  panel.live = (await fetchTrust([panel.key]))[panel.key] || null;
+  const t = panel.id && state.trains.get(panel.id);
+  const idKey = t?.details?.trainId ? `id:${t.details.trainId}` : null;
+  const keys = [panel.key, idKey].filter(Boolean);
+  if (!keys.length) return;
+  const got = await fetchTrust(keys);
+  panel.live = got[panel.key] || got[idKey] || null;
 }
 
 function punctuality(d, live) {
   const cancelled = d?.cancelled || live?.x;
-  if (cancelled) return { text: 'Cancelled', cls: 'bad' };
+  if (cancelled) {
+    // Cancelled part-way ("EN ROUTE") still runs as far as the cancellation point
+    if (d?.cancelType === 'EN ROUTE' && d.cancelAt) return { text: `Terminates at ${d.cancelAt}`, cls: 'bad' };
+    return { text: 'Cancelled', cls: 'bad' };
+  }
   if (d?.offRoute) return { text: 'Off route', cls: 'late' };
   const v = live?.v ?? d?.variation;
   if (v === null || v === undefined) return null;
@@ -64,6 +72,11 @@ function punctuality(d, live) {
 }
 
 function placeText(t) {
+  if (t?.precision === 'report') {
+    const d = t.details;
+    const verb = d?.lastEvent === 'DEPARTURE' ? 'Departed' : d?.lastEvent === 'ARRIVAL' ? 'Arrived at' : 'Last reported at';
+    return `${verb} ${t.location}${d?.lastTime ? ` ${fmtWall(d.lastTime)}` : ''} (approximate)`;
+  }
   if (t?.precision === 'signal') return `At signal ${t.signal}${t.location ? `, near ${t.location}` : ''}`;
   if (!t || !t.location) return null;
   if (t.precision === 'approx') return `Beyond ${t.location}`;
@@ -92,10 +105,11 @@ export function render() {
   let callsHtml = '';
   if (svc) {
     let nextFound = false;
+    const cstates = callStates(svc, live, state.stationByCrs);
     const statuses = svc.calls.map((c, i) => {
       const st = c.crs ? state.stationByCrs.get(c.crs) : null;
-      const mode = i === svc.calls.length - 1 ? 'arr' : 'dep';
-      return statusFor({ ...c, flags: svc.flags, startW: first.depW ?? now }, mode, live, st?.sx || []);
+      const mode = i === svc.calls.length - 1 || cstates[i] === 'terminates' ? 'arr' : 'dep';
+      return statusFor({ ...c, flags: svc.flags, startW: first.depW ?? now }, mode, live, st?.sx || [], cstates[i]);
     });
     // Everything before the last reported stop has been passed, even without its own report
     let lastDone = -1;
@@ -103,13 +117,15 @@ export function render() {
     callsHtml = svc.calls.map((c, i) => {
       const mode = i === svc.calls.length - 1 ? 'arr' : 'dep';
       let s = statuses[i];
-      const passed = s.done || i < lastDone || Boolean(live?.t);
+      const cancelled = cstates[i] === 'cancelled' || svc.flags.includes('C');
+      const passed = !cancelled && (s.done || i < lastDone || Boolean(live?.t));
       if (passed && !s.done) s = { text: '', cls: '' };
+      if (cstates[i] === 'terminates' && !s.done) s = { text: 'Terminates here', cls: 'bad' };
       let cur = '';
-      if (!passed && !nextFound && live) { cur = 'next'; nextFound = true; }
+      if (!passed && !cancelled && !nextFound && live) { cur = 'next'; nextFound = true; }
       const sched = mode === 'dep' ? c.depW : c.arrW;
       return `
-        <li class="${passed ? 'passed' : ''} ${cur}">
+        <li class="${passed ? 'passed' : ''} ${cancelled ? 'cancelled' : ''} ${cur}">
           <span class="dot" aria-hidden="true"></span>
           <span class="time"><b>${fmtWall(sched)}</b>${s.text ? `<small class="st ${s.cls}">${esc(s.text.replace(/^(Departed|Arrived) /, ''))}</small>` : ''}</span>
           <span class="name">${c.crs ? `<button class="link" data-crs="${esc(c.crs)}">${esc(c.name)}</button>` : esc(c.name)}</span>
@@ -124,6 +140,7 @@ export function render() {
     estimated: 'Position estimated from the signal section it is in, learned from earlier trains on this line.',
     approx: `Past its last known position by ${t.berthsSinceFix} signal section${t.berthsSinceFix === 1 ? '' : 's'}.`,
     none: 'This signal section has no known position yet.',
+    report: "This train isn't placed by the signalling feed here, so it is shown at its last reported station from Network Rail's train movements feed.",
   }[t.precision];
   const rtt = svc && /^[A-Z]\d{5}$/.test(svc.uid)
     ? `<a href="https://www.realtimetrains.co.uk/service/gb-nr:${esc(svc.uid)}/${esc(svc.date)}/detailed" target="_blank" rel="noopener">Open on Realtime Trains ↗</a>`
@@ -149,13 +166,15 @@ export function render() {
     </div>` : ''}
     ${svc ? `<h3 class="section">Calling at</h3><ol class="calls">${callsHtml}</ol>`
       : `<p class="note">${t && !panel.lookedUp ? 'Looking up this train in the timetable…'
+        : t?.precision === 'report' ? 'Not found in the timetable.'
         : t ? 'Not matched to a timetabled service yet. Details appear once it reports to Network Rail\'s train movements feed.'
         : 'Timetable not found for this train.'}</p>`}
     ${d?.cancelled ? `<p class="note bad">Cancelled${d.cancelAt ? ` at ${esc(d.cancelAt)}` : ''}${d.cancelReason ? ` (reason code ${esc(d.cancelReason)})` : ''}.</p>` : ''}
     <details class="more">
       <summary>Technical details</summary>
       <dl>
-        ${t ? `<dt>Signalling</dt><dd>${esc(t.area)} berth ${t.fromBerth ? `${esc(t.fromBerth)} → ` : ''}${esc(t.berth)}</dd>
+        ${t?.area ? `<dt>Signalling</dt><dd>${esc(t.area)} berth ${t.fromBerth ? `${esc(t.fromBerth)} → ` : ''}${esc(t.berth)}</dd>` : ''}
+        ${t ? `
         <dt>Last movement</dt><dd>${fmtUk(t.updated, true)} (${ago(t.updated)})</dd>` : ''}
         ${d?.lastReport ? `<dt>Last TRUST report</dt><dd>${esc(d.lastEvent === 'DEPARTURE' ? 'Departed' : d.lastEvent === 'ARRIVAL' ? 'Arrived' : 'At')} ${esc(d.lastReport)}${d.lastTime ? ` ${fmtWall(d.lastTime)}` : ''}</dd>` : ''}
         ${svc ? `<dt>Train UID</dt><dd>${esc(svc.uid)} (${esc(svc.date)})</dd>` : ''}

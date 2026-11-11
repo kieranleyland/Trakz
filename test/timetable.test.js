@@ -57,3 +57,13 @@ test('builds station boards and train calling patterns with STP overlays, cancel
   assert.deepEqual(list.find((s) => s.c === 'WIM').sx, ['87201']);
   assert.match(ukDate(0), /^\d{4}-\d{2}-\d{2}$/);
 });
+
+test('per-stop cancellation states from TRUST (cancelled part-way, at origin, change of origin)', async () => {
+  const { callStates } = await import('../public/js/timetable.js');
+  const svc = { calls: ['WAT', 'CLJ', 'WIM', 'SUR', 'WOK'].map((crs) => ({ crs })) };
+  const st = new Map([['WAT', { sx: ['87701'] }], ['CLJ', { sx: ['87219'] }], ['WIM', { sx: ['87201'] }], ['SUR', { sx: ['87165'] }], ['WOK', { sx: ['86901'] }]]);
+  assert.deepEqual(callStates(svc, { x: 1, cx: '87201' }, st), [null, null, 'terminates', 'cancelled', 'cancelled']);
+  assert.deepEqual(callStates(svc, { x: 1, cx: '87701' }, st), Array(5).fill('cancelled'));
+  assert.deepEqual(callStates(svc, { x: 0, co: '87219' }, st), ['cancelled', 'starts', null, null, null]);
+  assert.deepEqual(callStates(svc, { x: 0 }, st), Array(5).fill(null));
+});

@@ -57,6 +57,7 @@ export class Tracker {
     this.berths = new Map(); // "AREA:BERTH" -> descr
     this.departed = new Map(); // trains cancelled out of an area, kept briefly for handoff
     this.credits = new Map(); // "AREA:BERTH" -> { ok, bad } for signal links / learned positions
+    this.reportSent = new Map(); // TRUST-only train id -> signature last broadcast
     this.changed = new Set();
     this.removed = new Set();
     this.areas = new Map(); // area -> last message time
@@ -305,13 +306,60 @@ export class Tracker {
   }
 
   snapshot() {
-    return [...this.trains.values()].map((t) => this.serialize(t));
+    const reports = this.#reportTrains();
+    this.reportSent = new Map(reports.map((r) => [r.id, r.sig]));
+    return [...[...this.trains.values()].map((t) => this.serialize(t)), ...reports.map((r) => r.train)];
+  }
+
+  /**
+   * Trains TRUST says are running that the signalling feed hasn't placed (areas without TD
+   * coverage, or berths we can't locate): shown at their last reported station.
+   */
+  #reportTrains() {
+    if (!this.trust) return [];
+    const matched = new Set();
+    for (const t of this.trains.values()) {
+      const r = this.trust.match(t.descr, t.lat, t.lon);
+      if (r) matched.add(r.trainId);
+    }
+    const out = [];
+    for (const r of this.trust.active()) {
+      if (matched.has(r.trainId)) continue;
+      const c = this.trust.coordsOf(r);
+      if (!c) continue;
+      const d = this.trust.details(r);
+      const train = {
+        id: `T:${r.trainId}`,
+        descr: r.headcode,
+        class: trainClass(r.headcode).code,
+        classLabel: trainClass(r.headcode).label,
+        area: null, previousArea: null, berth: null, fromBerth: null,
+        lat: c.lat, lon: c.lon, heading: null,
+        location: d.lastReport, crs: null, platform: d.platform, signal: null,
+        precision: 'report',
+        berthsSinceFix: 0,
+        updated: r.received, lastFix: r.received, firstSeen: r.received,
+        history: [],
+        details: d,
+      };
+      out.push({ id: train.id, train, sig: `${c.lat},${c.lon},${d.variation},${d.lastEvent},${d.lastTime}` });
+    }
+    return out;
   }
 
   /** Changes since the last call. */
   drain() {
     const upserts = [...this.changed].map((id) => this.trains.get(id)).filter(Boolean).map((t) => this.serialize(t));
     const removes = [...this.removed];
+    // TRUST-only trains: send the ones that appeared or changed, remove the ones now placed by TD / finished
+    const reports = this.#reportTrains();
+    const now = new Set();
+    for (const r of reports) {
+      now.add(r.id);
+      if (this.reportSent.get(r.id) !== r.sig) upserts.push(r.train);
+    }
+    for (const id of this.reportSent.keys()) if (!now.has(id)) removes.push(id);
+    this.reportSent = new Map(reports.map((r) => [r.id, r.sig]));
     this.changed.clear();
     this.removed.clear();
     return { upserts, removes };
@@ -328,6 +376,7 @@ export class Tracker {
       learnedBerths: this.learner?.size ?? 0,
       learnedRuns: this.learner?.learnedRuns ?? 0,
       trust: this.trust ? { ...this.trust.stats, records: this.trust.trains.size } : null,
+      reportOnly: this.reportSent.size,
     };
   }
 }

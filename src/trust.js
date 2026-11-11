@@ -185,11 +185,14 @@ export class TrustBook {
    */
   lookup(keys) {
     const out = {};
+    const sx = (s) => (s ? String(Number(s)) : null);
     for (const key of keys) {
-      const id = this.byUid.get(key);
+      const id = key.startsWith('id:') ? key.slice(3) : this.byUid.get(key);
       const r = id && this.trains.get(id);
       if (!r) continue;
       out[key] = {
+        cx: r.cancelled ? sx(r.cancelStanox) : null, // cancelled from this STANOX onwards
+        co: r.originChanged ? sx(r.originStanox) : null, // now starts here (earlier stops cancelled)
         v: r.variation ?? null,
         st: r.variationStatus || null,
         x: r.cancelled ? 1 : 0,
@@ -250,6 +253,22 @@ export class TrustBook {
       cancelled: Boolean(r.cancelled),
       cancelReason: r.cancelReason || null,
       cancelAt: this.#name(r.cancelStanox),
+      cancelType: r.cancelType || null,
     };
+  }
+
+  /** Position of a record's last report (or origin), if it is a place with coordinates. */
+  coordsOf(r) {
+    return this.#coords(r);
+  }
+
+  /** Trains currently running according to TRUST: reported recently, not finished. */
+  *active(maxAgeMs = 15 * 60_000) {
+    const now = this.now();
+    for (const r of this.trains.values()) {
+      if (r.terminated || r.cancelled || !r.lastStanox) continue;
+      if (now - r.received > maxAgeMs) continue;
+      yield r;
+    }
   }
 }

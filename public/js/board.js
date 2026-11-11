@@ -1,7 +1,7 @@
 // Station board: departures / arrivals at a station in an adjustable time window, with live status.
 import { state, emit } from './state.js';
 import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, HEADCODE_MATCH_KM } from './util.js';
-import { stationCalls, ttIndex } from './timetable.js';
+import { stationCalls, ttIndex, service, callStates } from './timetable.js';
 import { fetchTrust } from './live.js';
 
 const board = {
@@ -11,6 +11,7 @@ const board = {
   half: storage.get('trakz.window', 2), // hours either side
   calls: [],
   live: {},
+  cstate: {}, // key -> per-station cancellation state (see callStates)
   timer: null,
   el: null,
 };
@@ -32,6 +33,7 @@ export async function openBoard(el, crs) {
     board.center = null;
     board.calls = [];
     board.live = {};
+    board.cstate = {};
   }
   render(true);
   await load();
@@ -90,16 +92,42 @@ function visibleCalls() {
 }
 
 async function refreshLive() {
-  const keys = visibleCalls().map((c) => c.key);
-  if (!keys.length) return;
-  board.live = { ...board.live, ...(await fetchTrust(keys)) };
+  const calls = visibleCalls();
+  if (!calls.length) return;
+  // Timetable ID first; for trains on the map, also their TRUST ID (works even if the hub
+  // missed the train's activation and so can't link it to the timetable)
+  const findTrain = liveTrainIndex();
+  const idKey = new Map();
+  for (const c of calls) {
+    const tid = state.trains.get(findTrain(c))?.details?.trainId;
+    if (tid) idKey.set(c.key, `id:${tid}`);
+  }
+  const got = await fetchTrust([...calls.map((c) => c.key), ...idKey.values()]);
+  const live = {};
+  for (const c of calls) {
+    const l = got[c.key] || got[idKey.get(c.key)];
+    if (l) live[c.key] = l;
+  }
+  board.live = { ...board.live, ...live };
+  // Cancelled part-way / starting late: work out whether it affects this station
+  await Promise.all(calls.filter((c) => live[c.key]?.x || live[c.key]?.co).map(async (c) => {
+    const svc = await service(c.uid, c.date);
+    if (!svc) return;
+    const states = callStates(svc, live[c.key], state.stationByCrs);
+    const i = svc.calls.findIndex((x) => x.crs === board.crs);
+    board.cstate[c.key] = i >= 0 ? states[i] : null;
+  }));
 }
 
-export function statusFor(call, mode, live, stanoxes) {
+export function statusFor(call, mode, live, stanoxes, cstate) {
   const now = wallNow();
   const sched = mode === 'dep' ? call.depW : call.arrW;
   if (call.flags.includes('C')) return { text: 'Cancelled', cls: 'bad' };
-  if (live?.x) return { text: 'Cancelled', cls: 'bad' };
+  // Cancelled only from part-way, or starting later: decided per stop (cstate)
+  if (cstate === 'cancelled') return { text: 'Cancelled', cls: 'bad' };
+  if (cstate === 'terminates' && mode === 'dep') return { text: 'Terminates here', cls: 'bad' };
+  if (cstate === 'starts' && mode === 'arr') return { text: 'Starts here', cls: 'bad' };
+  if (live?.x && cstate === undefined) return { text: 'Cancelled', cls: 'bad' };
   if (live) {
     let actual = null;
     for (const sx of stanoxes) {
@@ -160,7 +188,7 @@ function render(scroll = false) {
       listHtml += '<li class="now-line" aria-hidden="true"><span>Now ' + fmtWall(now) + '</span></li>';
       nowMarked = true;
     }
-    const s = statusFor(call, board.mode, board.live[call.key], stanoxes);
+    const s = statusFor(call, board.mode, board.live[call.key], stanoxes, board.cstate[call.key]);
     const trainId = findTrain(call);
     const place = board.mode === 'dep' ? call.dest : call.origin;
     const sameStation = place === st?.n;

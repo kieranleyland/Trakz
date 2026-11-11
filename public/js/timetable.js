@@ -96,3 +96,29 @@ export async function guessService(t, dates, nowWall, stationByCrs) {
   // within ~25 km of one of its calling points
   return best && Math.sqrt(bestD) * 111 < 25 ? best : null;
 }
+
+/**
+ * Per-stop state from a live TRUST record: null (runs), 'cancelled', 'terminates' (cut short here)
+ * or 'starts' (now starts here). Uses where the train was cancelled from (cx) / now starts (co).
+ */
+export function callStates(svc, live, stationByCrs) {
+  const states = svc.calls.map(() => null);
+  if (!live) return states;
+  const idxOf = (stanox) => svc.calls.findIndex((c) => c.crs && stationByCrs.get(c.crs)?.sx?.includes(stanox));
+  if (live.x) {
+    const i = live.cx ? idxOf(live.cx) : -1;
+    if (i <= 0) states.fill('cancelled'); // at origin, or somewhere we can't place: whole train
+    else {
+      states[i] = 'terminates';
+      for (let j = i + 1; j < states.length; j++) states[j] = 'cancelled';
+    }
+  }
+  if (live.co) {
+    const i = idxOf(live.co);
+    if (i > 0) {
+      for (let j = 0; j < i; j++) states[j] = 'cancelled';
+      if (!states[i]) states[i] = 'starts';
+    }
+  }
+  return states;
+}
