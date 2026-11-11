@@ -2,7 +2,7 @@
 // Mapbox GL map: background style, stations layer, live trains layer (smoothly animated), trail.
 import { state, emit, isApprox, callsAtSelected, trainVisible } from './state.js';
 import { classColor, wallNow, storage, esc } from './util.js';
-import { route, pathFn } from './rail.js';
+import { route, pathFn, snapPoint } from './rail.js';
 
 export const STYLES = {
   streets: { label: 'Streets', url: 'mapbox://styles/mapbox/streets-v12' },
@@ -62,6 +62,7 @@ export function initMap(container, cfg) {
     emit('map-ready');
   });
   map.on('error', (e) => console.warn('[map]', e.error?.message || e));
+  map.on('moveend', () => { if (map.getZoom() >= SNAP_ZOOM) queueRefresh(); });
   wireInteractions();
   return map;
 }
@@ -231,6 +232,33 @@ export function refreshStations() {
 }
 
 // ---- Trains ----
+// Positions snapped onto the track for display. Learned estimates lie on straight lines between
+// stations and can be a km or two off a curving line; station / signal points are usually close.
+const snapped = new Map(); // "lon,lat,radius" -> [lon, lat] | null (pending: undefined)
+const SNAP_ZOOM = 9.5;
+function displayPos(t, selId) {
+  const raw = [t.lon, t.lat];
+  const radius = t.precision === 'estimated' || t.precision === 'approx' ? 3000 : 400;
+  const key = `${t.lon},${t.lat},${radius}`;
+  if (snapped.has(key)) return snapped.get(key) || raw;
+  const visible = t.id === selId || (ready && map.getZoom() >= SNAP_ZOOM && map.getBounds().contains(raw));
+  if (!visible) return raw;
+  if (snapped.size > 20_000) snapped.clear();
+  snapped.set(key, null);
+  snapPoint(raw, radius).then((pt) => {
+    if (!pt) return;
+    snapped.set(key, pt);
+    queueRefresh();
+  }).catch(() => {});
+  return raw;
+}
+let refreshQueued = false;
+function queueRefresh() {
+  if (refreshQueued) return;
+  refreshQueued = true;
+  setTimeout(() => { refreshQueued = false; refreshTrains(); }, 250);
+}
+
 /** Rebuild train features (visibility, dimming, selection) and start animations toward new positions. */
 export function refreshTrains() {
   const now = performance.now();
@@ -242,7 +270,7 @@ export function refreshTrains() {
     if (!trainVisible(t) && t.id !== selId) continue;
     const calls = callsAtSelected(t, nowWall);
     if (!calls && !state.showOthers && t.id !== selId) continue;
-    const target = [t.lon, t.lat];
+    const target = displayPos(t, selId);
     let p = pos.get(t.id);
     if (!p) {
       p = { cur: target, to: target, from: target, start: now, dur: 0, last: now };
@@ -329,14 +357,14 @@ export function showTrail(t) {
     map.getSource('trail')?.setData(data);
   };
   if (!t || !(t.history?.length > 1)) return set([]);
-  const pts = t.history.map(([la, lo]) => [lo, la]);
-  set(pts); // straight lines first, then along the track as routes arrive
-  Promise.all(pts.slice(1).map((b, i) => {
+  const raw = t.history.map(([la, lo]) => [lo, la]);
+  set(raw); // straight lines first, then along the track as routes arrive
+  Promise.all(raw.map((p) => snapPoint(p, 3000).then((q) => q || p, () => p))).then((pts) => Promise.all(pts.slice(1).map((b, i) => {
     const a = pts[i];
     const key = `${a}>${b}`;
     if (!trailRoutes.has(key)) trailRoutes.set(key, route(a, b).catch(() => null));
     return trailRoutes.get(key).then((r) => r || [a, b]);
-  })).then((segs) => {
+  }))).then((segs) => {
     if (token !== trailToken) return;
     set(segs.flatMap((s, i) => (i ? s.slice(1) : s)));
   });

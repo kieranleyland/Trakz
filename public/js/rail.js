@@ -93,7 +93,7 @@ async function edgesAround(a, b) {
 }
 
 /** Nearest point on any edge: { e, along, point, dist } */
-function snap(edges, p) {
+function snap(edges, p, maxM = SNAP_M) {
   let best = null;
   const cosLat = Math.cos((p[1] * Math.PI) / 180);
   for (const e of edges) {
@@ -108,7 +108,14 @@ function snap(edges, p) {
       if (!best || d < best.dist) best = { e, along: e.cum[i - 1] + t * (e.cum[i] - e.cum[i - 1]), point: q, dist: d, seg: i };
     }
   }
-  return best && best.dist <= SNAP_M ? best : null;
+  return best && best.dist <= maxM ? best : null;
+}
+
+/** Nearest point on the track within maxM metres of p ([lon, lat]), or null. */
+export async function snapPoint(p, maxM) {
+  const edges = await edgesAround(p, p);
+  if (!edges?.length) return null;
+  return snap(edges, p, maxM)?.point || null;
 }
 
 /** Points of edge e between distances d1 and d2 (either direction). */

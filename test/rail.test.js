@@ -55,6 +55,15 @@ test('route follows the curved track instead of a straight line', async () => {
   assert.ok(meters(path[0], from) < 30 && meters(path.at(-1), to) < 30);
   // Off the network: no route
   assert.equal(await route([-0.1, 51.2], to), null);
+
+  // Snapping: a point ~1.5 km inside the arc lands on the track within 3 km, but not within 400 m
+  const { snapPoint } = await import('../public/js/rail.js');
+  const inside = [-0.1, 51.5 + 0.045 * 0.7]; // on the axis, 30% in from the top of the arc
+  const on = await snapPoint(inside, 3000);
+  assert.ok(on, 'snapped');
+  const r = Math.hypot((on[0] + 0.1) / 0.07, (on[1] - 51.5) / 0.045);
+  assert.ok(Math.abs(r - 1) < 0.01, 'snapped point lies on the track');
+  assert.equal(await snapPoint(inside, 400), null);
 });
 
 test('routing stays fast on a dense network (London-sized tile set)', async () => {
