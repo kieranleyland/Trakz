@@ -1,6 +1,6 @@
 // Train panel: a live train (from the map) and/or a timetabled service (from a station board).
 import { state, emit, isApprox } from './state.js';
-import { esc, operatorName, classLabel, fmtWall, fmtUk, ago, wallNow, wallDate, punctualityOf, PUNCTUALITY } from './util.js';
+import { esc, operatorName, classLabel, fmtWall, fmtUk, ago, wallNow, wallDate, punctualityOf, PUNCTUALITY, storage } from './util.js';
 import { service, guessService, ttIndex, callStates } from './timetable.js';
 import { fetchTrust, fetchTrain } from './live.js';
 import { statusFor } from './board.js';
@@ -140,6 +140,17 @@ export function render() {
     let nextFound = false;
     const cstates = callStates(svc, live, state.stationByCrs);
     const statuses = svc.calls.map((c, i) => {
+      if (c.isPass) {
+        // Passing point: any report there (pass, or arrival/departure if it was stopped)
+        const seen = live?.seen?.[c.stanox];
+        const at = seen ? seen.p ?? seen.d ?? seen.a : null;
+        if (!at) {
+          const v = live?.v ?? 0;
+          return live && v > 0 ? { text: `Exp ${fmtWall(c.passW + v * 60_000)}`, cls: v >= 5 ? 'late' : 'warn' } : { text: '', cls: '' };
+        }
+        const late = Math.round((at - c.passW) / 60_000);
+        return { text: `Passed ${fmtWall(at)}`, cls: late >= 5 ? 'late' : late >= 2 ? 'warn' : 'ok', done: true };
+      }
       const st = c.crs ? state.stationByCrs.get(c.crs) : null;
       const mode = i === svc.calls.length - 1 || cstates[i] === 'terminates' ? 'arr' : 'dep';
       return statusFor({ ...c, flags: svc.flags, startW: first.depW ?? now }, mode, live, st?.sx || [], cstates[i]);
@@ -147,7 +158,9 @@ export function render() {
     // Everything before the last reported stop has been passed, even without its own report
     let lastDone = -1;
     statuses.forEach((x, i) => { if (x.done) lastDone = i; });
+    const showPasses = storage.get('trakz.passes', false);
     callsHtml = svc.calls.map((c, i) => {
+      if (c.isPass && !showPasses) return '';
       const mode = i === svc.calls.length - 1 ? 'arr' : 'dep';
       let s = statuses[i];
       const cancelled = cstates[i] === 'cancelled' || svc.flags.includes('C');
@@ -155,8 +168,17 @@ export function render() {
       if (passed && !s.done) s = { text: '', cls: '' };
       if (cstates[i] === 'terminates' && !s.done) s = { text: 'Terminates here', cls: 'bad' };
       let cur = '';
-      if (!passed && !cancelled && !nextFound && live) { cur = 'next'; nextFound = true; }
-      const sched = mode === 'dep' ? c.depW : c.arrW;
+      if (!passed && !cancelled && !nextFound && live && (!c.isPass || showPasses)) { cur = 'next'; nextFound = true; }
+      const sched = c.isPass ? c.passW : mode === 'dep' ? c.depW : c.arrW;
+      if (c.isPass) {
+        return `
+        <li class="pass ${passed ? 'passed' : ''} ${cur}">
+          <span class="dot" aria-hidden="true"></span>
+          <span class="time"><b>${fmtWall(sched)}</b>${s.text ? `<small class="st ${s.cls}">${esc(s.text.replace(/^Passed /, ''))}</small>` : ''}</span>
+          <span class="name">${esc(c.name)} <small class="muted">passes</small></span>
+          <span class="plat"></span>
+        </li>`;
+      }
       return `
         <li class="${passed ? 'passed' : ''} ${cancelled ? 'cancelled' : ''} ${cur}">
           <span class="dot" aria-hidden="true"></span>
@@ -198,7 +220,10 @@ export function render() {
       <button class="btn" data-act="zoom">Show on map</button>
       <button class="btn ${state.follow ? 'on' : ''}" data-act="follow" aria-pressed="${state.follow}">${state.follow ? 'Following' : 'Follow'}</button>
     </div>` : ''}
-    ${svc ? `<h3 class="section">Calling at</h3><ol class="calls">${callsHtml}</ol>`
+    ${svc ? `<h3 class="section">Calling at</h3>${(() => {
+      const n = svc.calls.filter((c) => c.isPass).length;
+      return n ? `<button class="chip passes" data-act="passes">${storage.get('trakz.passes', false) ? 'Hide' : 'Show'} ${n} passing point${n === 1 ? '' : 's'}</button>` : '';
+    })()}<ol class="calls">${callsHtml}</ol>`
       : `<p class="note">${t && !panel.lookedUp ? 'Looking up this train in the timetable…'
         : t?.precision === 'report' ? 'Not found in the timetable.'
         : t ? 'Not matched to a timetabled service yet. Details appear once it reports to Network Rail\'s train movements feed.'
@@ -219,6 +244,10 @@ export function render() {
       ${rtt ? `<p class="note">${rtt}</p>` : ''}
     </details>`;
   el.querySelector('[data-act="back"]').onclick = () => emit('back');
+  el.querySelector('[data-act="passes"]')?.addEventListener('click', () => {
+    storage.set('trakz.passes', !storage.get('trakz.passes', false));
+    render();
+  });
   el.querySelector('[data-act="zoom"]')?.addEventListener('click', () => emit('zoom-train', panel.id));
   el.querySelector('[data-act="follow"]')?.addEventListener('click', () => emit('follow', !state.follow));
   el.querySelectorAll('[data-crs]').forEach((b) => (b.onclick = () => emit('select-station', { crs: b.dataset.crs, fly: true })));

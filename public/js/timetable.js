@@ -52,8 +52,10 @@ export async function service(uid, date) {
     ...s,
     uid,
     date,
-    calls: s.calls.map(([name, crs, arr, dep, plat]) => ({
-      name, crs, arr, dep, plat,
+    calls: s.calls.map(([name, crs, arr, dep, plat, pass = null, stanox = null]) => ({
+      name, crs, arr, dep, plat, stanox,
+      isPass: pass !== null,
+      passW: pass === null ? null : base + pass * 60_000,
       arrW: arr === null ? null : base + arr * 60_000,
       depW: dep === null ? null : base + dep * 60_000,
     })),
@@ -104,7 +106,7 @@ export async function guessService(t, dates, nowWall, stationByCrs) {
 export function callStates(svc, live, stationByCrs) {
   const states = svc.calls.map(() => null);
   if (!live) return states;
-  const idxOf = (stanox) => svc.calls.findIndex((c) => c.crs && stationByCrs.get(c.crs)?.sx?.includes(stanox));
+  const idxOf = (stanox) => svc.calls.findIndex((c) => !c.isPass && c.crs && stationByCrs.get(c.crs)?.sx?.includes(stanox));
   if (live.x) {
     const i = live.cx ? idxOf(live.cx) : -1;
     if (i <= 0) states.fill('cancelled'); // at origin, or somewhere we can't place: whole train

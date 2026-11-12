@@ -10,6 +10,7 @@ import { haversineKm } from './locations.js';
 
 const KEEP_MS = 6 * 3600_000;
 const KEEP_FINISHED_MS = 45 * 60_000;
+const SEEN_MAX = 60; // reports kept per train
 const MATCH_KM = 15; // headcodes are reused; TRUST reports are only a few km apart
 
 const trim = (s) => (s ?? '').toString().trim();
@@ -126,11 +127,17 @@ export class TrustBook {
           r.nextStanox = trim(b.next_report_stanox) || null;
           r.terminated = b.train_terminated === 'true';
           // Every report, so boards can show actual times at each station
-          // Only places with coordinates (stations) are needed by boards; junctions etc. are skipped
-          if (b.loc_stanox && r.lastTime && (!this.loc.stats.stanoxWithCoords || this.loc.forStanox(b.loc_stanox))) {
+          // Every report (stations and passing points such as junctions), capped per train
+          if (b.loc_stanox && r.lastTime) {
             r.seen ??= {};
             const ev = r.lastEvent === 'ARRIVAL' ? 'a' : r.lastEvent === 'DEPARTURE' ? 'd' : 'p';
             (r.seen[String(Number(b.loc_stanox))] ??= {})[ev] = r.lastTime;
+            const keys = Object.keys(r.seen);
+            if (keys.length > SEEN_MAX) {
+              // drop the oldest
+              const oldest = keys.map((k) => [k, Math.max(...Object.values(r.seen[k]))]).sort((x, y) => x[1] - y[1])[0][0];
+              delete r.seen[oldest];
+            }
           }
           if (r.terminated) r.finishedAt = this.now();
           break;

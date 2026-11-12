@@ -46,6 +46,11 @@ test('builds station boards and train calling patterns with STP overlays, cancel
   // Per-train calling pattern
   const bucket = JSON.parse(await fs.readFile(path.join(outDir, 'tt', '2026-11-06', 'uid', 'W1.json'), 'utf8'));
   assert.deepEqual(bucket.W10001.calls.map((c) => c[1]), ['CLJ', 'WIM', 'SUR']);
+  // Thursday's base schedule passes Earlsfield at 10:03 without stopping
+  const thuSvc = JSON.parse(await fs.readFile(path.join(outDir, 'tt', '2026-11-05', 'uid', 'W1.json'), 'utf8')).W10001;
+  const ead = thuSvc.calls.find((c) => c[0] === 'Earlsfield');
+  assert.deepEqual(ead, ['Earlsfield', 'EAD', null, null, '', 603, '87213']);
+  assert.equal(thuSvc.calls.length, 4);
   assert.equal(bucket.W10001.calls[0][3], 600); // [name, crs, arr, dep, plat]
 
   const hc = JSON.parse(await fs.readFile(path.join(outDir, 'tt', '2026-11-06', 'hc.json'), 'utf8'));

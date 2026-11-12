@@ -4,7 +4,8 @@
 //   tt/index.json                    { built, dates: ["YYYY-MM-DD", ...] }
 //   tt/<date>/st/<CRS>.json          { crs, rows: [[uid, headcode, atoc, origin, dest, arr, dep, plat, flags, originDep, destArr], ...] }
 //   tt/<date>/hc.json                { <headcode>: [[uid, originDep, destArr], ...] }
-//   tt/<date>/uid/<XX>.json          { <uid>: { hc, atoc, flags, calls: [[name, crs, arr, dep, plat], ...] } }  (XX = first 2 chars of uid)
+//   tt/<date>/uid/<XX>.json          { <uid>: { hc, atoc, flags, calls: [[name, crs, arr, dep, plat, pass, stanox], ...] } }  (XX = first 2 chars of uid)
+//                                    passing points have pass set and arr/dep null
 // Times are minutes after midnight (UK local) of <date>; trains running past midnight have values >= 1440.
 // flags: C = cancelled (STP cancellation), B = bus, O/N = STP overlay/new schedule.
 import fs from 'node:fs/promises';
@@ -162,7 +163,16 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
         let pd = parseTime(l.public_departure);
         if (pa === 0 && parseTime(l.arrival) !== null && parseTime(l.arrival) > 2 && parseTime(l.arrival) < 1438) pa = null;
         if (pd === 0 && parseTime(l.departure) !== null && parseTime(l.departure) > 2 && parseTime(l.departure) < 1438) pd = null;
-        if (pa === null && pd === null && !isEnd) return;
+        if (pa === null && pd === null && !isEnd) {
+          // Passing point (junction, or a station it runs through): keep its working pass time
+          const ps = parseTime(l.pass) ?? parseTime(l.departure) ?? parseTime(l.arrival);
+          if (ps !== null) {
+            let v = ps + offset;
+            if (prev >= 0 && v < prev - 720) v += 1440;
+            calls.push([l.tiploc_code, null, null, (l.platform || '').trim(), 'PASS', v]);
+          }
+          return;
+        }
         if (pa === null && l.location_type !== 'LO') pa = parseTime(l.arrival);
         if (pd === null && l.location_type !== 'LT') pd = parseTime(l.departure);
         const fix = (t) => {
@@ -171,12 +181,12 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
           if (prev >= 0 && v < prev - 720) v += 1440; // public time just after midnight
           return v;
         };
-        calls.push([l.tiploc_code, fix(pa), fix(pd), (l.platform || '').trim(), l.location_type]);
+        calls.push([l.tiploc_code, fix(pa), fix(pd), (l.platform || '').trim(), l.location_type, null]);
       });
-      if (calls.length < 2) continue;
+      if (calls.filter((c) => c[4] !== 'PASS').length < 2) continue;
       if (calls[0][4] === 'LO') calls[0][1] = null;
       if (calls.at(-1)[4] === 'LT') calls.at(-1)[2] = null;
-      rec.calls = calls.map((x) => x.slice(0, 4));
+      rec.calls = calls.map(([t, a, d, p, , ps]) => [t, a, d, p, ps]); // [tiploc, arr, dep, plat, pass]
     }
     const uid = s.CIF_train_uid;
     if (!byUid.has(uid)) byUid.set(uid, []);
@@ -207,17 +217,20 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
       if (!base) continue;
       trains++;
       const flags = `${cancelled ? 'C' : ''}${BUS.has(base.status) ? 'B' : ''}${base.stp === 'P' ? '' : base.stp}`;
-      const first = base.calls[0];
-      const last = base.calls.at(-1);
+      const stops = base.calls.filter((c) => c[4] === null || c[4] === undefined);
+      const first = stops[0];
+      const last = stops.at(-1);
       const origin = nameOf(first[0]);
       const dest = nameOf(last[0]);
       const originDep = first[2] ?? first[1];
       const destArr = last[1] ?? last[2];
       const calls = [];
       const seenCrs = new Set();
-      for (const [tiploc, arr, dep, plat] of base.calls) {
+      for (const [tiploc, arr, dep, plat, pass] of base.calls) {
         const crs = crsOf(tiploc);
-        calls.push([nameOf(tiploc), crs, arr, dep, plat]);
+        // [name, crs, arr, dep, plat, pass, stanox] - pass is set (and arr/dep null) for passing points
+        calls.push([nameOf(tiploc), crs, arr, dep, plat, pass ?? null, tiplocs.get(tiploc)?.stanox ?? null]);
+        if (pass !== null && pass !== undefined) continue; // passing, not calling: not on station boards
         if (!crs) unmapped.set(tiploc, (unmapped.get(tiploc) || 0) + 1);
         if (!crs || seenCrs.has(crs)) continue;
         seenCrs.add(crs);

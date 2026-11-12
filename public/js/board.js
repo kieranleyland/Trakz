@@ -114,7 +114,7 @@ async function refreshLive() {
     const svc = await service(c.uid, c.date);
     if (!svc) return;
     const states = callStates(svc, live[c.key], state.stationByCrs);
-    const i = svc.calls.findIndex((x) => x.crs === board.crs);
+    const i = svc.calls.findIndex((x) => !x.isPass && x.crs === board.crs);
     board.cstate[c.key] = i >= 0 ? states[i] : null;
   }));
 }
