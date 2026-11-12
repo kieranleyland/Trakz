@@ -6,6 +6,9 @@ on:
       headcode:
         description: Optional headcode to inspect (e.g. 2H42)
         default: ''
+      watch_minutes:
+        description: Optional minutes to watch the hub for restarts
+        default: '0'
 
 jobs:
   status:
@@ -16,6 +19,19 @@ jobs:
           code=$(curl -sS -m 30 -o /tmp/status.txt -w '%{http_code}' https://trakz.pages.dev/api/status)
           echo "HTTP $code"
           jq . /tmp/status.txt 2>/dev/null || { echo "Not JSON:"; sed -e 's/<[^>]*>//g' /tmp/status.txt | grep -v '^\s*$' | head -40; }
+      - name: Watch for hub restarts
+        if: inputs.watch_minutes != '0'
+        run: |
+          end=$(( $(date +%s) + ${{ inputs.watch_minutes }} * 60 )); prev=0
+          while [ $(date +%s) -lt $end ]; do
+            r=$(curl -sS -m 20 -w ' %{http_code}' https://trakz.pages.dev/api/status || echo ' ERR')
+            code=${r##* }; body=${r% *}
+            m=$(echo "$body" | jq -r '.tracker.messages // empty' 2>/dev/null); t=$(echo "$body" | jq -r '.tracker.trains // empty' 2>/dev/null)
+            flag=''; [ -n "$m" ] && [ "$m" -lt "$prev" ] && flag='  <-- RESTARTED'
+            echo "$(date -u +%H:%M:%S) http=$code messages=$m trains=$t$flag $( [ "$code" != 200 ] && echo "$body" | head -c 120)"
+            [ -n "$m" ] && prev=$m
+            sleep 20
+          done
       - name: Train summary
         continue-on-error: true
         run: |
