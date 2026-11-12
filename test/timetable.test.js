@@ -67,3 +67,15 @@ test('per-stop cancellation states from TRUST (cancelled part-way, at origin, ch
   assert.deepEqual(callStates(svc, { x: 0, co: '87219' }, st), ['cancelled', 'starts', null, null, null]);
   assert.deepEqual(callStates(svc, { x: 0 }, st), Array(5).fill(null));
 });
+
+test('train colours by punctuality', async () => {
+  const { punctualityOf } = await import('../public/js/util.js');
+  assert.equal(punctualityOf(null), 'unknown');
+  assert.equal(punctualityOf({ variation: null }), 'unknown');
+  assert.equal(punctualityOf({ variation: -2 }), 'ontime');
+  assert.equal(punctualityOf({ variation: 1 }), 'ontime');
+  assert.equal(punctualityOf({ variation: 2 }), 'minor');
+  assert.equal(punctualityOf({ variation: 9 }), 'minor');
+  assert.equal(punctualityOf({ variation: 10 }), 'major');
+  assert.equal(punctualityOf({ variation: 0, cancelled: true }), 'major');
+});

@@ -1,6 +1,6 @@
 // Search box: stations (by name or CRS code) and live trains (by headcode).
 import { state, emit } from './state.js';
-import { esc, storage, classColor, classLabel } from './util.js';
+import { esc, storage, classLabel, punctualityOf, PUNCTUALITY } from './util.js';
 
 const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 let indexed = null;
@@ -72,7 +72,7 @@ export function initSearch(root) {
     }
     list.innerHTML = (input.value.trim() ? '' : '<li class="hint">Recent stations</li>') + items.map((it, i) => it.type === 'station'
       ? `<li role="option" id="opt-${i}" data-i="${i}" class="${i === active ? 'active' : ''}"><span class="ico st"></span><span><b>${esc(it.s.n)}</b><small>${esc(it.s.c)} · station</small></span></li>`
-      : `<li role="option" id="opt-${i}" data-i="${i}" class="${i === active ? 'active' : ''}"><span class="hc" style="--cls:${classColor(it.t.descr[0])}">${esc(it.t.descr)}</span><span><b>${esc(it.t.location || 'Train')}</b><small>${esc(classLabel(it.t.descr[0]))} · ${esc(it.t.area)}</small></span></li>`).join('');
+      : `<li role="option" id="opt-${i}" data-i="${i}" class="${i === active ? 'active' : ''}"><span class="hc ${punctualityOf(it.t.details)}" style="--cls:${PUNCTUALITY[punctualityOf(it.t.details)].color}">${esc(it.t.descr)}</span><span><b>${esc(it.t.location || 'Train')}</b><small>${esc(classLabel(it.t.descr[0]))} · ${esc(it.t.area)}</small></span></li>`).join('');
     list.hidden = false;
     input.setAttribute('aria-expanded', 'true');
   };

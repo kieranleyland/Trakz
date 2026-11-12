@@ -1,6 +1,6 @@
 // Trakz front end: wires map, live feed, search, station board and train panel together.
 import { state, on, emit } from './state.js';
-import { $, esc, getJSON, storage, CLASSES, CLASS_ORDER, wallNow, km } from './util.js';
+import { $, esc, getJSON, storage, CLASSES, CLASS_ORDER, wallNow, km, PUNCTUALITY } from './util.js';
 import { service } from './timetable.js';
 import { initMap, refreshStations, refreshTrains, showTrail, flyTo, setStyle, STYLES, trainScreenPos, OVERLAYS, setOverlay, isOverlayOn, SIGNAL_TYPES } from './map.js';
 import { connectLive, socketOpen } from './live.js';
@@ -190,8 +190,10 @@ function renderHome() {
     <h3 class="section">Map layers</h3>
     ${Object.entries(OVERLAYS).map(([k, o]) => `<label class="switch"><input type="checkbox" data-overlay="${k}" ${isOverlayOn(k) ? 'checked' : ''}> ${esc(o.label)}${o.hint ? ` <small class="muted">(${esc(o.hint)})</small>` : ''}</label>`).join('')}
     <div class="legend">${Object.values(SIGNAL_TYPES).map((v) => `<span><i style="background:${v.color}"></i>${esc(v.label)}</span>`).join('')}</div>
+    <h3 class="section">Train colours</h3>
+    <div class="legend trains">${Object.values(PUNCTUALITY).map((v) => `<span><i style="background:${v.color}"></i>${esc(v.label)}</span>`).join('')}</div>
     <h3 class="section">Show trains</h3>
-    <div class="chips">${CLASS_ORDER.map((c) => [c, CLASSES[c]]).map(([c, v]) => `<button class="chip" data-class="${c}" aria-pressed="${state.classes.has(c)}"><i style="background:${v.color}"></i>${esc(v.label)}</button>`).join('')}</div>
+    <div class="chips">${CLASS_ORDER.map((c) => [c, CLASSES[c]]).map(([c, v]) => `<button class="chip" data-class="${c}" aria-pressed="${state.classes.has(c)}">${esc(v.label)}</button>`).join('')}</div>
     <label class="switch"><input type="checkbox" id="approx" ${state.showApprox ? 'checked' : ''}> Include trains with an approximate position</label>
     <p class="fineprint">Data: Network Rail Open Data (signalling, train movements, timetable), Open Government Licence v3.0. Map © Mapbox © OpenStreetMap. Signals © OpenStreetMap contributors (ODbL).</p>`;
   renderHomeStats();

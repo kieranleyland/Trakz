@@ -1,7 +1,7 @@
 /* global mapboxgl */
 // Mapbox GL map: background style, stations layer, live trains layer (smoothly animated), trail.
 import { state, emit, isApprox, callsAtSelected, trainVisible } from './state.js';
-import { classColor, wallNow, storage, esc } from './util.js';
+import { wallNow, storage, esc, punctualityOf, PUNCTUALITY } from './util.js';
 import { route, pathFn, snapPoint } from './rail.js';
 
 export const STYLES = {
@@ -186,7 +186,8 @@ function addLayers() {
       'icon-color': ['case', ['get', 'approx'], paper, ['get', 'color']],
       'icon-halo-color': ['case', ['get', 'sel'], '#d6336c', ['get', 'color']],
       'icon-halo-width': ['case', ['get', 'sel'], 3, ['get', 'approx'], 2, 0],
-      'text-color': ['case', ['get', 'approx'], ['get', 'color'], '#ffffff'],
+      // Dark text on amber for contrast
+      'text-color': ['case', ['get', 'approx'], ['get', 'color'], ['==', ['get', 'p'], 'minor'], '#212529', '#ffffff'],
       'icon-opacity': ['case', ['get', 'dim'], 0.25, 1],
       'text-opacity': ['case', ['get', 'dim'], 0.3, 1],
     },
@@ -307,7 +308,7 @@ export function refreshTrains() {
       type: 'Feature',
       geometry: { type: 'Point', coordinates: p.cur },
       properties: {
-        id: t.id, descr: t.descr, color: classColor(t.descr?.[0]), approx: isApprox(t),
+        id: t.id, descr: t.descr, p: punctualityOf(t.details), color: PUNCTUALITY[punctualityOf(t.details)].color, approx: isApprox(t),
         sel: t.id === selId, dim: !calls,
         late: Math.max(0, t.details?.variation ?? 0),
       },
@@ -357,7 +358,7 @@ export function showTrail(t) {
   const set = (coords) => {
     const data = { type: 'FeatureCollection', features: [] };
     if (coords.length > 1) {
-      data.features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { color: classColor(t.descr?.[0]) } });
+      data.features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { color: PUNCTUALITY[punctualityOf(t.details)].color } });
     }
     map.getSource('trail')?.setData(data);
   };

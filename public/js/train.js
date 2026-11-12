@@ -1,6 +1,6 @@
 // Train panel: a live train (from the map) and/or a timetabled service (from a station board).
 import { state, emit, isApprox } from './state.js';
-import { esc, operatorName, classLabel, classColor, fmtWall, fmtUk, ago, wallNow, wallDate } from './util.js';
+import { esc, operatorName, classLabel, fmtWall, fmtUk, ago, wallNow, wallDate, punctualityOf, PUNCTUALITY } from './util.js';
 import { service, guessService, ttIndex, callStates } from './timetable.js';
 import { fetchTrust, fetchTrain } from './live.js';
 import { statusFor } from './board.js';
@@ -129,6 +129,8 @@ export function render() {
   const title = svc ? `${fmtWall(first.depW ?? first.arrW)} ${first.name} → ${last.name}` : t ? classLabel(cls) : 'Train';
   const op = svc ? operatorName(svc.atoc) : '';
   const p = punctuality(d, live);
+  // Colour from the freshest running info: live lookup, else the train's details
+  const pd = live ? { variation: live.v, cancelled: Boolean(live.x || d?.cancelled) } : d;
   const where = placeText(t);
   const now = wallNow();
 
@@ -184,7 +186,7 @@ export function render() {
         <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
       </button>
       <div class="titles">
-        <h2><span class="hc ${t && isApprox(t) ? 'approx' : ''}" style="--cls:${classColor(cls)}">${esc(descr)}</span> ${esc(title)}</h2>
+        <h2><span class="hc ${t && isApprox(t) ? 'approx' : ''} ${punctualityOf(pd)}" style="--cls:${PUNCTUALITY[punctualityOf(pd)].color}">${esc(descr)}</span> ${esc(title)}</h2>
         <p class="sub">${esc([op, svc ? classLabel(cls) : '', svc?.flags.includes('B') ? 'Bus' : ''].filter(Boolean).join(' · '))}</p>
       </div>
     </header>

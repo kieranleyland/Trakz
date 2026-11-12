@@ -33,6 +33,27 @@ export const classOf = (descr) => CLASSES[descr?.[0]] ? descr[0] : '?';
 export const classColor = (c) => CLASSES[c]?.color || '#495057';
 export const classLabel = (c) => CLASSES[c]?.label || 'Other';
 
+// ---- Punctuality colours (trains are coloured by how late they are) ----
+export const MINOR_DELAY_MIN = 2; // amber from this many minutes late
+export const MAJOR_DELAY_MIN = 10; // red from this many minutes late (and cancelled)
+export const PUNCTUALITY = {
+  ontime: { label: 'On time', color: '#2f9e44' },
+  minor: { label: `${MINOR_DELAY_MIN}–${MAJOR_DELAY_MIN - 1} min late`, color: '#f59f00' },
+  major: { label: `${MAJOR_DELAY_MIN}+ min late or cancelled`, color: '#e03131' },
+  unknown: { label: 'No live running info', color: '#868e96' },
+};
+/** 'ontime' | 'minor' | 'major' | 'unknown' from a train's live details */
+export function punctualityOf(d) {
+  if (!d) return 'unknown';
+  if (d.cancelled) return 'major';
+  const v = d.variation;
+  if (v === null || v === undefined) return 'unknown';
+  if (v >= MAJOR_DELAY_MIN) return 'major';
+  if (v >= MINOR_DELAY_MIN) return 'minor';
+  return 'ontime';
+}
+export const punctualityColor = (d) => PUNCTUALITY[punctualityOf(d)].color;
+
 // ---- Time ----
 // Timetable and TRUST times are UK wall-clock times. We work in "wall ms": UK local time encoded as if UTC,
 // so formatting with timeZone 'UTC' shows UK time, independent of the viewer's own time zone.
