@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "stomp, schedule, build (test the site build) signals, rail (OpenStreetMap data) or tls (certificate check)"
+        description: "stomp, schedule, build (test the site build) signals, rail (OpenStreetMap data) tls (certificate check) or darwin (Rail Data Marketplace Kafka)"
         default: stomp
       topic:
         description: STOMP topic (stomp) or SCHEDULE type (schedule)
@@ -28,8 +28,16 @@ jobs:
         env:
           NR_USERNAME: ${{ secrets.NR_USERNAME }}
           NR_PASSWORD: ${{ secrets.NR_PASSWORD }}
+          DARWIN_KAFKA_BROKERS: ${{ secrets.DARWIN_KAFKA_BROKERS }}
+          DARWIN_KAFKA_TOPIC: ${{ secrets.DARWIN_KAFKA_TOPIC }}
+          DARWIN_KAFKA_USERNAME: ${{ secrets.DARWIN_KAFKA_USERNAME }}
+          DARWIN_KAFKA_PASSWORD: ${{ secrets.DARWIN_KAFKA_PASSWORD }}
+          DARWIN_KAFKA_GROUP: ${{ secrets.DARWIN_KAFKA_GROUP }}
         run: |
-          if [ "${{ inputs.what }}" = tls ]; then
+          if [ "${{ inputs.what }}" = darwin ]; then
+            npm i --no-save kafkajs@2.2.4 >/dev/null 2>&1
+            node scripts/probe-darwin.mjs "${{ inputs.arg }}"
+          elif [ "${{ inputs.what }}" = tls ]; then
             # Which host's certificate is the problem? (read-only: certificate dates and redirect target)
             for u in "https://publicdatafeeds.networkrail.co.uk/ntrod/SupportingFileAuthenticate?type=CORPUS" "https://publicdatafeeds.networkrail.co.uk/ntrod/CifFileAuthenticate?type=CIF_ALL_FULL_DAILY&day=toc-full"; do
               echo "== ${u%%\?*}"
