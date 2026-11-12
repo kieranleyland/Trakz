@@ -5,7 +5,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { connect } from 'cloudflare:sockets';
 import { runStomp } from '../../../src/stomp-lite.js';
-import { Tracker } from '../../../src/tracker.js';
+import { Tracker, compactTrain } from '../../../src/tracker.js';
 import { BerthLearner } from '../../../src/learner.js';
 import { TrustBook } from '../../../src/trust.js';
 import { locationIndexFromCompact, emptyLocationIndex } from '../../../src/locations.js';
@@ -213,7 +213,7 @@ export class TrakzHub extends DurableObject {
     const { upserts, removes } = this.tracker.drain();
     const sockets = this.ctx.getWebSockets();
     if (!sockets.length) return;
-    const msg = JSON.stringify({ type: 'delta', upserts, removes, status: this.status() });
+    const msg = JSON.stringify({ type: 'd', u: upserts.map(compactTrain), r: removes, status: this.status() });
     for (const ws of sockets) {
       try { ws.send(msg); } catch { /* closed */ }
     }
@@ -235,11 +235,17 @@ export class TrakzHub extends DurableObject {
       if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
       const { 0: client, 1: server } = new WebSocketPair();
       this.ctx.acceptWebSocket(server);
-      server.send(JSON.stringify({ type: 'snapshot', trains: this.tracker.snapshot(), status: this.status() }));
+      // The map loads its snapshot from /api/map (compressed); the socket only carries changes
+      server.send(JSON.stringify({ type: 'hello', status: this.status() }));
       return new Response(null, { status: 101, webSocket: client });
     }
     const json = (o) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
     if (url.pathname === '/api/trains') return json({ trains: this.tracker.snapshot(), status: this.status() });
+    if (url.pathname === '/api/map') return json({ v: 1, trains: this.tracker.snapshot().map(compactTrain), status: this.status() });
+    if (url.pathname === '/api/train') {
+      const t = this.tracker.full(url.searchParams.get('id') || '');
+      return t ? json(t) : new Response('Not found', { status: 404 });
+    }
     if (url.pathname === '/api/status') return json(this.status());
     if (url.pathname === '/api/trust') {
       const keys = (url.searchParams.get('keys') || '').split(',').filter(Boolean).slice(0, 600);

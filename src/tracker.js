@@ -33,6 +33,23 @@ export function trainClass(descr) {
   }
 }
 
+const r5 = (x) => (x === null || x === undefined ? null : Math.round(x * 1e5) / 1e5);
+
+/**
+ * Compact wire format for the map (full details are fetched per train on demand):
+ * [id, descr, lat, lon, precision, location, area, updated, platform, signal,
+ *  variation, cancelled, uid, runDate, trainId, dueOrigin]
+ */
+export function compactTrain(s) {
+  const d = s.details;
+  return [
+    s.id, s.descr, r5(s.lat), r5(s.lon), s.precision, s.location ?? null, s.area ?? null, s.updated,
+    s.platform ?? null, s.signal ?? null,
+    d ? d.variation ?? null : null, d?.cancelled ? 1 : 0, d?.uid ?? null, d?.runDate ?? null, d?.trainId ?? null,
+    d && !d.lastReport && !d.cancelled && d.originDep ? d.originDep : null,
+  ];
+}
+
 // Real headcodes are digit + letter + two digits (e.g. 1A23). TD areas also show
 // placeholders such as "****", "0000" or text used by signallers; ignore those.
 export function isHeadcode(descr) {
@@ -383,6 +400,13 @@ export class Tracker {
       out.push({ id: train.id, train, sig: `${c.lat},${c.lon},${d.variation},${d.lastEvent},${d.lastTime}` });
     }
     return out;
+  }
+
+  /** Everything about one train (map entry or TRUST-only), for the train panel. */
+  full(id) {
+    const t = this.trains.get(id);
+    if (t) return this.serialize(t);
+    return this.#reportTrains().find((r) => r.id === id)?.train || null;
   }
 
   /** Compact copy of the trains on the map, so a restarted hub can show them straight away. */

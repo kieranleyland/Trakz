@@ -5,7 +5,7 @@ import { WebSocketServer } from 'ws';
 import { config } from './config.js';
 import { loadRefData } from './refdata.js';
 import { buildLocationIndex } from './locations.js';
-import { Tracker } from './tracker.js';
+import { Tracker, compactTrain } from './tracker.js';
 import { connectTdFeed, connectTrustFeed, replayFile } from './feed.js';
 import { BerthLearner } from './learner.js';
 import { TrustBook } from './trust.js';
@@ -75,6 +75,15 @@ async function main() {
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/api/map') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ v: 1, trains: tracker.snapshot().map(compactTrain), status: status() }));
+    }
+    if (url.pathname === '/api/train') {
+      const t = tracker.full(url.searchParams.get('id') || '');
+      res.writeHead(t ? 200 : 404, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify(t));
+    }
     if (url.pathname === '/api/trains') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ trains: tracker.snapshot(), status: status() }));
@@ -117,13 +126,13 @@ async function main() {
 
   const wss = new WebSocketServer({ server, path: '/ws' });
   wss.on('connection', (ws) => {
-    ws.send(JSON.stringify({ type: 'snapshot', trains: tracker.snapshot(), status: status() }));
+    ws.send(JSON.stringify({ type: 'hello', status: status() }));
   });
 
   setInterval(() => {
     tracker.prune();
     const { upserts, removes } = tracker.drain();
-    const msg = JSON.stringify({ type: 'delta', upserts, removes, status: status() });
+    const msg = JSON.stringify({ type: 'd', u: upserts.map(compactTrain), r: removes, status: status() });
     for (const ws of wss.clients) if (ws.readyState === ws.OPEN) ws.send(msg);
   }, config.broadcastMs);
 

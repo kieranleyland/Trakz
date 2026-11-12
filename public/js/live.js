@@ -1,27 +1,74 @@
-// WebSocket connection to the Trakz hub: snapshot + deltas of live trains, and feed status.
+// Live trains: compact snapshot over HTTP (/api/map, compressed), then changes over a WebSocket.
+// Full details for one train come from /api/train?id= when it is opened.
 import { state, emit } from './state.js';
 
 let ws;
 let retry = 1000;
+let ready = false; // snapshot applied
+let queued = [];
+
+/** Expand the compact wire format (see compactTrain in src/tracker.js). */
+export function expand(a) {
+  const [id, descr, lat, lon, precision, location, area, updated, platform, signal, v, x, uid, runDate, trainId, due] = a;
+  return {
+    id, descr, lat, lon, precision, location, area, updated, platform, signal,
+    details: trainId ? { variation: v, cancelled: Boolean(x), uid, runDate, trainId, originDep: due, lastReport: due ? null : undefined } : null,
+  };
+}
+
+function apply(msg) {
+  const changed = new Set();
+  for (const id of msg.r || []) state.trains.delete(id);
+  for (const a of msg.u || []) {
+    const t = expand(a);
+    state.trains.set(t.id, t);
+    changed.add(t.id);
+  }
+  state.status = msg.status;
+  emit('trains', { snapshot: false, changed, removed: msg.r || [] });
+  emit('status', msg.status);
+}
+
+async function loadSnapshot() {
+  ready = false;
+  try {
+    const res = await fetch('/api/map', { cache: 'no-store' });
+    const data = await res.json();
+    state.trains.clear();
+    for (const a of data.trains) {
+      const t = expand(a);
+      state.trains.set(t.id, t);
+    }
+    state.status = data.status;
+    ready = true;
+    emit('trains', { snapshot: true, changed: new Set(), removed: [] });
+    emit('status', data.status);
+    for (const m of queued) apply(m);
+  } catch {
+    setTimeout(loadSnapshot, 3000);
+  }
+  queued = [];
+}
 
 export function connectLive() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { retry = 1000; emit('socket', true); };
+  ws.onopen = () => {
+    retry = 1000;
+    emit('socket', true);
+    loadSnapshot();
+  };
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
-    const changed = new Set();
-    if (msg.type === 'snapshot') {
-      state.trains.clear();
-      for (const t of msg.trains) state.trains.set(t.id, t);
-    } else if (msg.type === 'delta') {
-      for (const id of msg.removes) state.trains.delete(id);
-      for (const t of msg.upserts) { state.trains.set(t.id, t); changed.add(t.id); }
+    if (msg.type === 'hello') {
+      state.status = msg.status;
+      emit('status', msg.status);
+    } else if (msg.type === 'd') {
+      if (ready) apply(msg);
+      else queued.push(msg);
     }
-    state.status = msg.status;
-    emit('trains', { snapshot: msg.type === 'snapshot', changed, removed: msg.removes || [] });
-    emit('status', msg.status);
   };
   ws.onclose = () => {
+    ready = false;
     emit('socket', false);
     setTimeout(connectLive, retry);
     retry = Math.min(retry * 2, 30_000);
@@ -30,7 +77,17 @@ export function connectLive() {
 
 export const socketOpen = () => ws?.readyState === 1;
 
-/** Live TRUST status for timetable entries: keys "uid@date". */
+/** Everything about one train (details, trail), fetched on demand. */
+export async function fetchTrain(id) {
+  try {
+    const res = await fetch(`/api/train?id=${encodeURIComponent(id)}`);
+    return res.ok ? res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Live TRUST status for timetable entries: keys "uid@date" or "id:<trust id>". */
 export async function fetchTrust(keys) {
   const out = {};
   for (let i = 0; i < keys.length; i += 250) {

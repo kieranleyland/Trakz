@@ -2,13 +2,34 @@
 import { state, emit, isApprox } from './state.js';
 import { esc, operatorName, classLabel, classColor, fmtWall, fmtUk, ago, wallNow, wallDate } from './util.js';
 import { service, guessService, ttIndex, callStates } from './timetable.js';
-import { fetchTrust } from './live.js';
+import { fetchTrust, fetchTrain } from './live.js';
 import { statusFor } from './board.js';
 
 const panel = { el: null, id: null, svc: null, key: null, live: null, timer: null, token: 0 };
 
+// Full record of the open train (details + trail); the map only carries a compact version
+async function loadFull() {
+  if (!panel.id) return;
+  const id = panel.id;
+  const full = await fetchTrain(id);
+  if (id !== panel.id) return;
+  panel.full = full;
+  panel.fullAt = Date.now();
+  if (full) emit('train-full', full);
+}
+
+/** Live train merged with its full record (live position wins: it's fresher). */
+function current() {
+  const t = panel.id ? state.trains.get(panel.id) : null;
+  if (!t) return panel.full;
+  if (!panel.full) return t;
+  return { ...panel.full, ...t, details: panel.full.details ? { ...panel.full.details, ...stripUndef(t.details) } : t.details };
+}
+const stripUndef = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v !== undefined));
+
 export function closeTrain() {
   panel.token++;
+  panel.full = null;
   panel.el = null;
   clearInterval(panel.timer);
   panel.timer = null;
@@ -27,7 +48,10 @@ export async function openTrain(el, { id = null, uid = null, date = null } = {})
   panel.lookedUp = false;
   panel.key = uid && date ? `${uid}@${date}` : null;
   render();
-  const t = id && state.trains.get(id);
+  panel.full = null;
+  if (id) await loadFull();
+  if (token !== panel.token) return;
+  const t = id && current();
   if (!uid && t?.details?.uid) { uid = t.details.uid; date = t.details.runDate; }
   let svc = uid ? await service(uid, date) : null;
   if (!svc && t) {
@@ -48,7 +72,7 @@ export async function openTrain(el, { id = null, uid = null, date = null } = {})
 }
 
 async function refreshLive() {
-  const t = panel.id && state.trains.get(panel.id);
+  const t = panel.id && current();
   const idKey = t?.details?.trainId ? `id:${t.details.trainId}` : null;
   const keys = [panel.key, idKey].filter(Boolean);
   if (!keys.length) return;
@@ -94,7 +118,7 @@ function placeText(t) {
 export function render() {
   const el = panel.el;
   if (!el) return;
-  const t = panel.id ? state.trains.get(panel.id) : null;
+  const t = panel.id ? current() : null;
   const svc = panel.svc;
   const d = t?.details;
   const live = panel.live;
@@ -199,6 +223,12 @@ export function render() {
 }
 
 export function trainChanged(id) {
-  if (panel.id && panel.id === id && panel.el) render();
+  if (!(panel.id && panel.id === id && panel.el)) return;
+  render();
+  // Refresh the full record now and then (details, trail)
+  if (Date.now() - (panel.fullAt || 0) > 10_000) {
+    panel.fullAt = Date.now();
+    loadFull().then(() => panel.el && render());
+  }
 }
 export const currentTrainId = () => panel.id;

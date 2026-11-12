@@ -66,7 +66,7 @@ function routeTo(view, { push = true, fly = false } = {}) {
   body.scrollTop = 0;
   refreshStations();
   refreshTrains();
-  showTrail(view.type === 'train' ? state.trains.get(view.id) : null);
+  showTrail(null); // drawn when the train's full record arrives (train-full)
 }
 
 function routeFromHash(push = false) {
@@ -136,7 +136,6 @@ on('trains', ({ changed, removed }) => {
       trainChanged(v.id);
     } else if (changed.has(v.id)) {
       trainChanged(v.id);
-      showTrail(state.trains.get(v.id));
     }
   } else if (v.type === 'station') {
     boardTrainsChanged();
@@ -147,7 +146,12 @@ on('trains', ({ changed, removed }) => {
 });
 on('status', renderStatus);
 on('socket', () => renderStatus(state.status));
-on('map-ready', () => showTrail(state.view.type === 'train' ? state.trains.get(state.view.id) : null));
+let lastFull = null;
+on('train-full', (full) => {
+  lastFull = full;
+  if (state.view.type === 'train' && state.view.id === full.id) showTrail(full);
+});
+on('map-ready', () => showTrail(state.view.type === 'train' && lastFull?.id === state.view.id ? lastFull : null));
 
 function renderStatus(s) {
   const pill = $('#statuspill');
