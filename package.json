@@ -25,6 +25,7 @@
   },
   "license": "MIT",
   "devDependencies": {
+    "@cloudflare/containers": "0.3.7",
     "wrangler": "4.148.0"
   }
 }

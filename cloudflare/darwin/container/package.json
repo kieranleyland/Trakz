@@ -1,0 +1,8 @@
+{
+  "name": "trakz-darwin-container",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "kafkajs": "2.2.4"
+  }
+}

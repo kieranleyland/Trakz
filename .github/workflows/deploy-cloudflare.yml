@@ -33,6 +33,12 @@ jobs:
       NR_USERNAME: ${{ secrets.NR_USERNAME }}
       NR_PASSWORD: ${{ secrets.NR_PASSWORD }}
       MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}
+      DARWIN_KAFKA_BROKERS: ${{ secrets.DARWIN_KAFKA_BROKERS }}
+      DARWIN_KAFKA_TOPIC: ${{ secrets.DARWIN_KAFKA_TOPIC }}
+      DARWIN_KAFKA_USERNAME: ${{ secrets.DARWIN_KAFKA_USERNAME }}
+      DARWIN_KAFKA_PASSWORD: ${{ secrets.DARWIN_KAFKA_PASSWORD }}
+      DARWIN_KAFKA_GROUP: ${{ secrets.DARWIN_KAFKA_GROUP }}
+      DARWIN_KAFKA_SASL: ${{ secrets.DARWIN_KAFKA_SASL }}
     steps:
       - name: Check secrets
         id: check
@@ -75,6 +81,18 @@ jobs:
           else
             echo "deploy=false" >> "$GITHUB_OUTPUT"
             echo "Feed worker unchanged: not redeploying it."
+          fi
+
+      # Darwin container: redeploying restarts it (forecasts rebuild from the feed), so only when changed
+      - name: Does the Darwin service need deploying?
+        id: darwinchg
+        if: steps.check.outputs.ok == 'true' && env.DARWIN_KAFKA_BROKERS != ''
+        run: |
+          if [ "${{ github.event_name }}" = workflow_dispatch ] || ! git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null \
+             || git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" | grep -qE '^cloudflare/darwin/'; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Verify Cloudflare access
@@ -144,6 +162,26 @@ jobs:
           path: data/osm-rail.json
           key: osm-rail-latest
           restore-keys: osm-rail-
+
+      - name: Deploy Darwin service (container)
+        id: darwin
+        if: steps.check.outputs.ok == 'true' && steps.darwinchg.outputs.deploy == 'true'
+        continue-on-error: true # e.g. Workers Paid plan not active yet: the rest of the site still deploys
+        run: |
+          npx wrangler deploy -c cloudflare/darwin/wrangler.toml
+          node -e 'const k=["DARWIN_KAFKA_BROKERS","DARWIN_KAFKA_TOPIC","DARWIN_KAFKA_USERNAME","DARWIN_KAFKA_PASSWORD","DARWIN_KAFKA_GROUP","DARWIN_KAFKA_SASL"];process.stdout.write(JSON.stringify(Object.fromEntries(k.filter(x=>process.env[x]).map(x=>[x,process.env[x]]))))' > darwin-secrets.json
+          npx wrangler secret bulk darwin-secrets.json -c cloudflare/darwin/wrangler.toml
+          rm darwin-secrets.json
+
+      - name: Link the site to the Darwin service (if it exists)
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          if npx wrangler deployments status -c cloudflare/darwin/wrangler.toml >/dev/null 2>&1; then
+            printf '\n[[services]]\nbinding = "DARWIN_SVC"\nservice = "trakz-darwin"\n' >> wrangler.toml
+            echo "Darwin service linked"
+          else
+            echo "Darwin service not deployed yet: site deploys without it"
+          fi
 
       - name: Build site, location index and timetable
         if: steps.check.outputs.ok == 'true'
