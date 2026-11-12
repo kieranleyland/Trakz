@@ -178,8 +178,10 @@ export class TrustBook {
 
   /** Records worth keeping across a restart (activations are only sent when a train starts). */
   exportRecords() {
-    // Records linked to the timetable: activations aren't repeated, so these can't be rebuilt
-    return [...this.trains.values()].filter((r) => r.uid);
+    // Records linked to the timetable (activations aren't repeated, so these can't be rebuilt),
+    // plus anything that reported in the last half hour (trains running now)
+    const recent = this.now() - 30 * 60_000;
+    return [...this.trains.values()].filter((r) => r.uid || (r.lastStanox && r.received >= recent));
   }
 
   importRecords(records) {
