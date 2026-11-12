@@ -126,7 +126,8 @@ export class TrustBook {
           r.nextStanox = trim(b.next_report_stanox) || null;
           r.terminated = b.train_terminated === 'true';
           // Every report, so boards can show actual times at each station
-          if (b.loc_stanox && r.lastTime) {
+          // Only places with coordinates (stations) are needed by boards; junctions etc. are skipped
+          if (b.loc_stanox && r.lastTime && (!this.loc.stats.stanoxWithCoords || this.loc.forStanox(b.loc_stanox))) {
             r.seen ??= {};
             const ev = r.lastEvent === 'ARRIVAL' ? 'a' : r.lastEvent === 'DEPARTURE' ? 'd' : 'p';
             (r.seen[String(Number(b.loc_stanox))] ??= {})[ev] = r.lastTime;
@@ -177,7 +178,8 @@ export class TrustBook {
 
   /** Records worth keeping across a restart (activations are only sent when a train starts). */
   exportRecords() {
-    return [...this.trains.values()].filter((r) => r.uid || r.lastStanox);
+    // Records linked to the timetable: activations aren't repeated, so these can't be rebuilt
+    return [...this.trains.values()].filter((r) => r.uid);
   }
 
   importRecords(records) {

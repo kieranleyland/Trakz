@@ -385,6 +385,29 @@ export class Tracker {
     return out;
   }
 
+  /** Compact copy of the trains on the map, so a restarted hub can show them straight away. */
+  exportState() {
+    return [...this.trains.values()].map((t) => [
+      t.id, t.descr, t.area, t.berth, t.lat, t.lon, t.precision, t.location, t.updated, t.firstSeen,
+      t.platform || null, t.crs || null, t.signal || null, t.heading ?? null, t.berthsSinceFix || 0, t.history?.slice(-6) || [],
+    ]);
+  }
+
+  importState(rows, maxAgeMs = 10 * 60_000) {
+    const cutoff = this.now() - maxAgeMs;
+    let n = 0;
+    for (const [id, descr, area, berth, lat, lon, precision, location, updated, firstSeen, platform, crs, signal, heading, bsf, history] of rows) {
+      if (updated < cutoff || this.trains.has(id)) continue;
+      this.trains.set(id, {
+        id, descr, area, berth, lat, lon, precision, location, updated, firstSeen, platform, crs, signal, heading,
+        class: trainClass(descr), history: history || [], berthsSinceFix: bsf, posTime: updated, lastFix: updated, path: [], anchor: null,
+      });
+      this.berths.set(`${area}:${berth}`, descr);
+      n++;
+    }
+    return n;
+  }
+
   /** Changes since the last call. */
   drain() {
     const upserts = [...this.changed].map((id) => this.trains.get(id)).filter(Boolean).map((t) => this.serialize(t));

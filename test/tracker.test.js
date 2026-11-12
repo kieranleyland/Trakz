@@ -100,3 +100,22 @@ test('drain reports upserts and removals; prune drops stale trains', () => {
   tr2.prune();
   assert.deepEqual(tr2.snapshot().map((t) => t.id).sort(), ['ZZ:2K99']);
 });
+
+test('tracker state survives an export/import (hub restart recovery)', () => {
+  let now = frames[0].t;
+  const tr = new Tracker(index(), { now: () => now });
+  for (const f of frames.slice(0, 5)) { now = f.t; tr.ingest(f.body); }
+  const before = tr.snapshot();
+  const rows = JSON.parse(JSON.stringify(tr.exportState()));
+  const tr2 = new Tracker(index(), { now: () => now });
+  assert.equal(tr2.importState(rows), before.length);
+  const after = tr2.snapshot();
+  assert.deepEqual(after.map((t) => [t.id, t.lat, t.lon, t.precision, t.location]), before.map((t) => [t.id, t.lat, t.lon, t.precision, t.location]));
+  // The restored train carries on moving normally
+  now += 3000;
+  tr2.ingest(frames[5].body);
+  assert.equal(tr2.snapshot()[0].berth, '0011');
+  // Old snapshots are ignored
+  const tr3 = new Tracker(index(), { now: () => now + 3600_000 });
+  assert.equal(tr3.importState(rows), 0);
+});

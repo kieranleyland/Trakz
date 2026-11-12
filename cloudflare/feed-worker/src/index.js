@@ -13,6 +13,8 @@ import { locationIndexFromCompact, emptyLocationIndex } from '../../../src/locat
 const BROADCAST_MS = 2_000;
 const WATCHDOG_MS = 30_000;
 const PERSIST_MS = 5 * 60_000;
+const TRUST_PERSIST_MS = 15 * 60_000;
+const SNAPSHOT_MS = 60_000;
 const INDEX_REFRESH_MS = 24 * 3600_000;
 
 export class TrakzHub extends DurableObject {
@@ -35,6 +37,8 @@ export class TrakzHub extends DurableObject {
     this.running = false;
     this.ticker = null;
     this.lastPersist = Date.now();
+    this.lastTrustPersist = Date.now();
+    this.lastSnapshot = Date.now();
 
     ctx.blockConcurrencyWhile(async () => {
       const sql = ctx.storage.sql;
@@ -49,6 +53,10 @@ export class TrakzHub extends DurableObject {
       const records = [...saved.values()].flat();
       this.trust.importRecords(records);
       console.log(`[hub] restored ${this.trust.trains.size} TRUST records`);
+      // Trains that were on the map a moment ago (restart recovery)
+      const snap = await ctx.storage.list({ prefix: 'snap:' });
+      const n = this.tracker.importState([...snap.values()].flat());
+      console.log(`[hub] restored ${n} trains from the last snapshot`);
     });
   }
 
@@ -86,10 +94,30 @@ export class TrakzHub extends DurableObject {
     }
   }
 
+  async persistSnapshot() {
+    if (Date.now() - this.lastSnapshot < SNAPSHOT_MS) return;
+    this.lastSnapshot = Date.now();
+    try {
+      const rows = this.tracker.exportState();
+      const entries = {};
+      for (let i = 0; i * 200 < rows.length; i++) entries[`snap:${i}`] = rows.slice(i * 200, (i + 1) * 200);
+      await this.ctx.storage.put(entries);
+      const old = await this.ctx.storage.list({ prefix: 'snap:' });
+      const stale = [...old.keys()].filter((k) => !(k in entries));
+      if (stale.length) await this.ctx.storage.delete(stale);
+    } catch (err) {
+      console.warn('[hub] saving snapshot failed:', err.message);
+    }
+  }
+
   persistLearned(force = false) {
+    this.persistSnapshot();
+    if (Date.now() - this.lastTrustPersist >= TRUST_PERSIST_MS) {
+      this.lastTrustPersist = Date.now();
+      this.persistTrust();
+    }
     if (!force && Date.now() - this.lastPersist < PERSIST_MS) return;
     this.lastPersist = Date.now();
-    this.persistTrust();
     const rows = this.learner.takeDirty();
     const gone = this.learner.takeForgotten();
     if (!rows.length && !gone.length) return;
