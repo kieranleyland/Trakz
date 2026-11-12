@@ -115,6 +115,7 @@ export async function runStomp(socket, { login, passcode, destination, clientId,
   } finally {
     clearInterval(hb);
     try { await writer.close(); } catch { /* already closed */ }
+    try { socket.close?.(); } catch { /* already closed */ }
   }
   if (failure) throw failure;
 }

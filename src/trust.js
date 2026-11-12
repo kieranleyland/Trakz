@@ -189,6 +189,9 @@ export class TrustBook {
       if (!r?.trainId || this.trains.has(r.trainId)) continue;
       const nr = this.#get(r.trainId);
       Object.assign(nr, r);
+      // Positions are recomputed (a saved "no position" may predate the location index loading)
+      nr.lastLat = undefined;
+      nr.lastLon = undefined;
       if (nr.uid) this.byUid.set(`${nr.uid}@${nr.runDate}`, nr.trainId);
     }
     this.prune();

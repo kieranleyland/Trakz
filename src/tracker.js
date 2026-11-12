@@ -368,6 +368,14 @@ export class Tracker {
    */
   #reportTrains() {
     if (!this.trust) return [];
+    const now = this.now();
+    if (this.reportCache && now >= this.reportCache.at && now - this.reportCache.at < 10_000) return this.reportCache.list;
+    const list = this.#buildReportTrains();
+    this.reportCache = { at: now, list };
+    return list;
+  }
+
+  #buildReportTrains() {
     const matched = new Set();
     for (const t of this.trains.values()) {
       const r = this.trust.match(t.descr, t.lat, t.lon);

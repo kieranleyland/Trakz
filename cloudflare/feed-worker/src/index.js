@@ -15,6 +15,10 @@ const WATCHDOG_MS = 30_000;
 const PERSIST_MS = 5 * 60_000;
 const TRUST_PERSIST_MS = 15 * 60_000;
 const SNAPSHOT_MS = 60_000;
+// Durable Objects limit the CPU time of a single invocation. The feed connections run inside one
+// long invocation, so they are restarted from the alarm every few minutes to get a fresh budget
+// (in-memory state is kept); otherwise the runtime resets the whole object.
+const ROTATE_MS = 5 * 60_000;
 const INDEX_REFRESH_MS = 24 * 3600_000;
 
 export class TrakzHub extends DurableObject {
@@ -36,6 +40,9 @@ export class TrakzHub extends DurableObject {
     };
     this.running = false;
     this.ticker = null;
+    this.gen = 0;
+    this.lastRotate = 0;
+    this.abort = null;
     this.lastPersist = Date.now();
     this.lastTrustPersist = Date.now();
     this.lastSnapshot = Date.now();
@@ -164,28 +171,43 @@ export class TrakzHub extends DurableObject {
       return;
     }
     this.running = true;
+    this.rotate();
+  }
+
+  /** (Re)start the feed connections and broadcast timer in the current invocation. */
+  rotate() {
+    this.gen++;
+    this.lastRotate = Date.now();
+    this.abort?.abort();
+    this.abort = new AbortController();
+    const { signal } = this.abort;
+    const gen = this.gen;
+    clearInterval(this.ticker);
+    this.ticker = setInterval(() => this.broadcast(), BROADCAST_MS);
     // Separate connections: a topic the account isn't subscribed to can't take the other down.
-    this.ctx.waitUntil(this.connectLoop('td', this.env.NR_TD_TOPIC || '/topic/TD_ALL_SIG_AREA', (m) => this.tracker.ingest(m)));
+    this.ctx.waitUntil(this.connectLoop('td', this.env.NR_TD_TOPIC || '/topic/TD_ALL_SIG_AREA', (m) => this.tracker.ingest(m), gen, signal));
     const trustTopic = this.env.NR_TRUST_TOPIC || '/topic/TRAIN_MVT_ALL_TOC';
     if (trustTopic !== 'off') {
-      this.ctx.waitUntil(this.connectLoop('trust', trustTopic, (m) => this.tracker.ingestTrust(m)));
+      this.ctx.waitUntil(this.connectLoop('trust', trustTopic, (m) => this.tracker.ingestTrust(m), gen, signal));
     } else {
       this.setStatus('trust', 'off');
     }
   }
 
-  async connectLoop(feed, destination, handle) {
+  async connectLoop(feed, destination, handle, gen, signal) {
     const hostname = this.env.NR_STOMP_HOST || 'publicdatafeeds.networkrail.co.uk';
     const port = Number(this.env.NR_STOMP_PORT) || 61618;
     let backoff = 1_000;
-    while (this.running) {
+    while (this.running && gen === this.gen && !signal.aborted) {
       this.setStatus(feed, 'connecting', `${hostname}:${port}`);
       try {
         await runStomp(connect({ hostname, port }), {
           login: this.env.NR_USERNAME,
           passcode: this.env.NR_PASSWORD,
           destination,
-          clientId: `trakz-cf-${this.env.NR_USERNAME}-${feed}`,
+          signal,
+          // Alternate client ids so a new connection isn't refused while the old one closes
+          clientId: `trakz-cf-${this.env.NR_USERNAME}-${feed}-${gen % 2}`,
           onConnected: () => {
             backoff = 1_000;
             this.setStatus(feed, 'connected', destination);
@@ -198,8 +220,10 @@ export class TrakzHub extends DurableObject {
             }
           },
         });
+        if (signal.aborted) return; // rotated: the new connection takes over
         this.setStatus(feed, 'reconnecting', 'connection closed');
       } catch (err) {
+        if (signal.aborted) return;
         this.setStatus(feed, 'error', err.message);
       }
       await new Promise((r) => setTimeout(r, backoff));
@@ -223,6 +247,7 @@ export class TrakzHub extends DurableObject {
   async alarm() {
     await this.loadIndex();
     await this.ensureRunning();
+    if (this.running && Date.now() - this.lastRotate >= (Number(this.env.TRAKZ_ROTATE_MS) || ROTATE_MS)) this.rotate();
     await this.ctx.storage.setAlarm(Date.now() + WATCHDOG_MS);
   }
 

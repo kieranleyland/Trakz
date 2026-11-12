@@ -225,7 +225,8 @@ test('trains known only to TRUST are shown at their last report until the signal
   assert.equal(snap[0].location, 'Surbiton');
   assert.equal(snap[0].details.variation, 6);
   tr.drain();
-  // TD now places 2K15 near Surbiton: the TRUST-only entry is removed
+  // TD now places 2K15 near Surbiton: the TRUST-only entry is removed (list refreshes within 10 s)
+  now += 11_000;
   tr.ingest([{ CA_MSG: { area_id: 'YY', from: '0100', to: '0102', descr: '2K15', time: String(now) } }]);
   const d = tr.drain();
   assert.ok(d.removes.includes(`T:${activation.body.train_id}`));
