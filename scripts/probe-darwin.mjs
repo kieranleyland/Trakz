@@ -40,9 +40,19 @@ const stop = setTimeout(async () => {
   await consumer.disconnect();
   console.log('stats', JSON.stringify({ messages: stats.messages, kb: Math.round(stats.bytes / 1024) }));
   for (const [k, n] of Object.entries(stats.kinds).sort((a, b) => b[1] - a[1]).slice(0, 15)) console.log(`  ${n}\t${k}`);
-  for (const [k, s] of Object.entries(samples)) console.log(`--- sample (${k}):\n${s}`);
+  console.log('inner update types:');
+  for (const [k, n] of Object.entries(inner).sort((a, b) => b[1] - a[1])) console.log(`  ${n}\t${k}`);
+  for (const [k, o] of Object.entries(innerSamples)) console.log(`--- ${k}:\n${JSON.stringify(o).slice(0, 3000)}`);
   process.exit(0);
 }, seconds * 1000);
+const inner = {}; // uR/sR child types
+const innerSamples = {};
+const want = {
+  'TS+et': (o) => JSON.stringify(o).includes('"et"'),
+  'TS+plat': (o) => JSON.stringify(o).includes('"plat"'),
+  'TS+lateReason': (o) => JSON.stringify(o).includes('LateReason'),
+  'schedule+can': (o) => JSON.stringify(o).includes('"can"'),
+};
 await consumer.run({
   eachMessage: async ({ message }) => {
     const text = message.value?.toString('utf8') || '';
@@ -50,9 +60,27 @@ await consumer.run({
     stats.bytes += text.length;
     const k = kindOf(text);
     stats.kinds[k] = (stats.kinds[k] || 0) + 1;
-    // Keep a few samples, preferring ones that mention train status / cancellations
-    const tag = /"?TS"?|<(ns\d+:)?TS/.test(text) ? 'TS' : k.slice(0, 40);
-    if (!samples[tag] || (/can|plat/i.test(text) && samples[tag].length < 500)) samples[tag] = text.slice(0, 2500);
+    let env;
+    try { env = JSON.parse(text); } catch { return; }
+    let body;
+    try { body = typeof env.bytes === 'string' ? JSON.parse(env.bytes) : env; } catch { return; }
+    for (const top of ['uR', 'sR']) {
+      const u = body[top];
+      if (!u) continue;
+      for (const [key, val] of Object.entries(u)) {
+        if (['updateOrigin', 'requestSource', 'requestID'].includes(key)) continue;
+        const items = Array.isArray(val) ? val : [val];
+        inner[`${top}.${key}`] = (inner[`${top}.${key}`] || 0) + items.length;
+        for (const it of items) {
+          const name = `${top}.${key}`;
+          if (!innerSamples[name]) innerSamples[name] = it;
+          for (const [w, test] of Object.entries(want)) {
+            if (w.split('+')[0] === key && !innerSamples[w] && test(it)) innerSamples[w] = it;
+          }
+        }
+      }
+    }
+    if (!body.uR && !body.sR) inner[`other:${Object.keys(body).join(',')}`] = (inner[`other:${Object.keys(body).join(',')}`] || 0) + 1;
   },
 });
 void stop;
