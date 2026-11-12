@@ -72,6 +72,13 @@ function punctuality(d, live) {
 }
 
 function placeText(t) {
+  // Activated but not moved yet: waiting at its first station
+  const d0 = t?.details;
+  if (t && d0 && !d0.lastReport && !d0.cancelled && d0.originDep && (t.precision === 'origin' || t.precision === 'berth' || t.precision === 'signal')) {
+    const where = t.precision === 'origin' ? t.location : t.location || d0.origin;
+    return `Waiting to depart ${where}${t.platform ? `, platform ${t.platform}` : ''} · due ${fmtWall(d0.originDep)}`;
+  }
+  if (t?.precision === 'origin') return `At ${t.location}`;
   if (t?.precision === 'report') {
     const d = t.details;
     const verb = d?.lastEvent === 'DEPARTURE' ? 'Departed' : d?.lastEvent === 'ARRIVAL' ? 'Arrived at' : 'Last reported at';
@@ -141,6 +148,7 @@ export function render() {
     approx: `Past its last known position by ${t.berthsSinceFix} signal section${t.berthsSinceFix === 1 ? '' : 's'}.`,
     none: 'This signal section has no known position yet.',
     report: "This train isn't placed by the signalling feed here, so it is shown at its last reported station from Network Rail's train movements feed.",
+    origin: "Shown at the station it starts from: Network Rail has activated it but it hasn't moved yet.",
   }[t.precision];
   const rtt = svc && /^[A-Z]\d{5}$/.test(svc.uid)
     ? `<a href="https://www.realtimetrains.co.uk/service/gb-nr:${esc(svc.uid)}/${esc(svc.date)}/detailed" target="_blank" rel="noopener">Open on Realtime Trains ↗</a>`

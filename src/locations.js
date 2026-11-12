@@ -160,6 +160,16 @@ export function compileLocations({ smart = [], corpus = [], stations = [], extra
       signalCheckKm: link.stats.medianCheckKm,
     },
     signalPrefixes: link.stats.prefixes,
+    areas: (() => {
+      const acc = {};
+      for (const [k, i] of Object.entries(berths)) {
+        const a = k.split(':')[0];
+        const [lat, lon] = locs[i];
+        (acc[a] ??= [0, 0, 0]);
+        acc[a][0] += lat; acc[a][1] += lon; acc[a][2]++;
+      }
+      return Object.fromEntries(Object.entries(acc).map(([a, [la, lo, n]]) => [a, [+(la / n).toFixed(5), +(lo / n).toFixed(5)]]));
+    })(),
     locs,
     steps,
     berths,
@@ -192,6 +202,11 @@ export function locationIndexFromCompact(compact) {
     /** Location for a train sitting in berth. */
     forBerth(td, berth) {
       return loc(compact.berths[`${td}:${berth}`]);
+    },
+    /** Rough centre of a TD area (average of its berths with known positions). */
+    areaCentre(td) {
+      const c = compact.areas?.[td];
+      return c ? { lat: c[0], lon: c[1] } : null;
     },
     /** Position of the signal at the end of a berth (from OpenStreetMap), if linked. */
     forSignal(td, berth) {

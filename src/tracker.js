@@ -12,6 +12,8 @@ const HANDOFF_WINDOW_MS = 10 * 60_000;
 const HANDOFF_MAX_KM = 25;
 const HISTORY_LEN = 12;
 const PATH_MAX_AGE_MS = 2 * 3600_000;
+const WAITING_MAX_MS = 4 * 3600_000;
+const ORIGIN_MATCH_KM = 60; // TD area centre to the train's origin station
 
 // First character of a headcode gives the train class.
 export function trainClass(descr) {
@@ -165,7 +167,9 @@ export class Tracker {
       }
       t.berthsSinceFix++;
       t.platform = null;
-      if (learned && this.#plausible(t, learned, ts)) {
+      if (t.lat === null && this.#placeAtOrigin(t, ts)) {
+        // placed at its origin station (waiting to depart)
+      } else if (learned && this.#plausible(t, learned, ts)) {
         this.#credit(key, true);
         this.#moveTo(t, learned.lat, learned.lon, ts);
         t.location = learned.label;
@@ -178,6 +182,25 @@ export class Tracker {
       }
     }
     this.changed.add(id);
+  }
+
+  /**
+   * A train in a berth we can't locate, that TRUST says hasn't set off yet: put it at its origin
+   * station. The origin must be near this TD area, since headcodes are reused around the country.
+   */
+  #placeAtOrigin(t, ts) {
+    if (!this.trust || t.area === null) return false;
+    const centre = this.loc.areaCentre?.(t.area);
+    if (!centre) return false;
+    const r = this.trust.match(t.descr, centre.lat, centre.lon, ORIGIN_MATCH_KM);
+    if (!r || r.lastStanox) return false;
+    const o = this.trust.originCoords(r);
+    if (!o) return false;
+    this.#moveTo(t, o.lat, o.lon, ts);
+    t.location = o.name;
+    t.crs = o.crs || null;
+    t.precision = 'origin';
+    return true;
   }
 
   /** A fix that can anchor learning (SMART station position or a linked signal). */
@@ -234,7 +257,12 @@ export class Tracker {
     if (!this.trust) return;
     const headcodes = this.trust.ingest(payload);
     if (!headcodes.size) return;
-    for (const t of this.trains.values()) if (headcodes.has(t.descr)) this.changed.add(t.id);
+    for (const t of this.trains.values()) {
+      if (!headcodes.has(t.descr)) continue;
+      // Activation can arrive after the train was put in a berth we couldn't place
+      if (t.lat === null) this.#placeAtOrigin(t, this.now());
+      this.changed.add(t.id);
+    }
   }
 
   // A train leaving one TD area appears in the neighbouring one with the same headcode.
@@ -271,7 +299,13 @@ export class Tracker {
   /** Drop trains that haven't moved for a long time. */
   prune() {
     const cutoff = this.now() - this.staleMs;
-    for (const [id, t] of this.trains) if (t.updated < cutoff) this.#remove(id);
+    const waitingCutoff = this.now() - WAITING_MAX_MS;
+    for (const [id, t] of this.trains) {
+      if (t.updated >= cutoff) continue;
+      // Still shown in its berth by the signalling system (e.g. waiting at a platform to depart): keep it
+      if (this.berths.get(`${t.area}:${t.berth}`) === t.descr && t.updated >= waitingCutoff) continue;
+      this.#remove(id);
+    }
     const handoffCutoff = this.now() - HANDOFF_WINDOW_MS;
     for (const [id, t] of this.departed) if (t.updated < handoffCutoff) this.departed.delete(id);
     this.trust?.prune();
@@ -323,9 +357,13 @@ export class Tracker {
       if (r) matched.add(r.trainId);
     }
     const out = [];
-    for (const r of this.trust.active()) {
+    const candidates = [
+      ...[...this.trust.active()].map((r) => [r, this.trust.coordsOf(r), 'report']),
+      // Activated and due to leave soon, but not moving yet: at the origin station
+      ...[...this.trust.due()].map((r) => [r, this.trust.originCoords(r), 'origin']),
+    ];
+    for (const [r, c, precision] of candidates) {
       if (matched.has(r.trainId)) continue;
-      const c = this.trust.coordsOf(r);
       if (!c) continue;
       const d = this.trust.details(r);
       const train = {
@@ -335,8 +373,8 @@ export class Tracker {
         classLabel: trainClass(r.headcode).label,
         area: null, previousArea: null, berth: null, fromBerth: null,
         lat: c.lat, lon: c.lon, heading: null,
-        location: d.lastReport, crs: null, platform: d.platform, signal: null,
-        precision: 'report',
+        location: precision === 'origin' ? d.origin : d.lastReport, crs: null, platform: d.platform, signal: null,
+        precision,
         berthsSinceFix: 0,
         updated: r.received, lastFix: r.received, firstSeen: r.received,
         history: [],

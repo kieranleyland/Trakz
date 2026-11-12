@@ -13,6 +13,14 @@ const KEEP_FINISHED_MS = 45 * 60_000;
 const MATCH_KM = 15; // headcodes are reused; TRUST reports are only a few km apart
 
 const trim = (s) => (s ?? '').toString().trim();
+
+// TRUST times are UK wall-clock times; "now" in the same terms
+const offsetFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', timeZoneName: 'shortOffset' });
+export function ukWallNow(ms = Date.now()) {
+  const part = offsetFmt.formatToParts(new Date(ms)).find((p) => p.type === 'timeZoneName')?.value || 'GMT';
+  const m = /GMT([+-]\d+)/.exec(part);
+  return ms + (m ? Number(m[1]) * 3600_000 : 0);
+}
 const num = (s) => (s === undefined || s === null || s === '' ? null : Number(s));
 
 export class TrustBook {
@@ -218,7 +226,7 @@ export class TrustBook {
   }
 
   /** Find the TRUST record for a TD train (same headcode, nearest last report). */
-  match(descr, lat, lon) {
+  match(descr, lat, lon, maxKm = MATCH_KM) {
     const ids = this.byHeadcode.get(descr);
     if (!ids?.size) return null;
     const cands = [...ids].map((id) => this.trains.get(id));
@@ -233,7 +241,7 @@ export class TrustBook {
         const km = haversineKm({ lat, lon }, c);
         if (km < bestKm) { best = r; bestKm = km; }
       }
-      if (best && bestKm <= MATCH_KM) return best;
+      if (best && bestKm <= maxKm) return best;
       // Positions known on both sides but far apart: a different train with the same headcode
       if (best || pool.every((r) => this.#coords(r))) return null;
     }
@@ -270,6 +278,20 @@ export class TrustBook {
   /** Position of a record's last report (or origin), if it is a place with coordinates. */
   coordsOf(r) {
     return this.#coords(r);
+  }
+
+  originCoords(r) {
+    return r.originStanox ? this.loc.forStanox(r.originStanox) : null;
+  }
+
+  /** Activated trains that haven't moved yet and are due to depart soon (UK wall-clock window). */
+  *due(beforeMin = 20, afterMin = 10) {
+    const now = ukWallNow(this.now());
+    for (const r of this.trains.values()) {
+      if (!r.uid || r.lastStanox || r.cancelled || r.terminated || !r.originDep) continue;
+      if (r.originDep - now > beforeMin * 60_000 || now - r.originDep > afterMin * 60_000) continue;
+      yield r;
+    }
   }
 
   /** Trains currently running according to TRUST: reported recently, not finished. */

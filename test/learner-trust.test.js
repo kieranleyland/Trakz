@@ -262,3 +262,40 @@ test('a train last reported at a junction (no coordinates) still matches by its 
   assert.equal(m?.uid, 'W12345');
   assert.equal(trust.details(m).variation, 19);
 });
+
+test('a train waiting in an unplaced berth is shown at its origin once TRUST has activated it', () => {
+  const loc = index();
+  const dep = Number(activation.body.origin_dep_timestamp);
+  let now = dep - 10 * 60_000; // 10 minutes before departure (UK = UTC in November)
+  const trust = new TrustBook(loc, { now: () => now });
+  const tr = new Tracker(loc, { trust, now: () => now });
+  const act = { ...activation, body: { ...activation.body, sched_origin_stanox: '87219' } }; // starts at Clapham Junction
+
+  // Interposed into a berth with no known position, before activation: not placed yet
+  tr.ingest([{ CC_MSG: { area_id: 'ZZ', to: '0001', descr: '2K15', time: String(now) } }]);
+  assert.equal(tr.snapshot()[0].lat, null);
+  // Activation arrives: placed at Clapham Junction, waiting to depart
+  tr.ingestTrust([act]);
+  const t = tr.snapshot().find((x) => x.id === 'ZZ:2K15');
+  assert.equal(t.precision, 'origin');
+  assert.equal(t.location, 'Clapham Junction');
+  assert.equal(t.details.originDep, dep);
+  // No duplicate TRUST-only entry for the same train
+  assert.equal(tr.snapshot().length, 1);
+});
+
+test('activated trains due to depart soon appear at their origin even without signalling data', () => {
+  const loc = index();
+  const dep = Number(activation.body.origin_dep_timestamp);
+  let now = dep - 15 * 60_000;
+  const trust = new TrustBook(loc, { now: () => now });
+  const tr = new Tracker(loc, { trust, now: () => now });
+  trust.ingest([{ ...activation, body: { ...activation.body, sched_origin_stanox: '87201' } }]); // Wimbledon
+  const due = tr.snapshot();
+  assert.equal(due.length, 1);
+  assert.equal(due[0].precision, 'origin');
+  assert.equal(due[0].location, 'Wimbledon');
+  // An hour before departure it isn't shown yet
+  now = dep - 60 * 60_000;
+  assert.equal(tr.snapshot().length, 0);
+});

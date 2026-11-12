@@ -80,9 +80,23 @@ test('drain reports upserts and removals; prune drops stale trains', () => {
   let d = tr.drain();
   assert.deepEqual(d.upserts.map((t) => t.id), ['ZZ:2K15']);
   assert.deepEqual(tr.drain(), { upserts: [], removes: [] });
+  // Still in its berth (e.g. waiting at a platform): kept beyond the stale limit...
   now += 2 * 60_000;
+  tr.prune();
+  assert.equal(tr.snapshot().length, 1);
+  // ...but not forever
+  now += 5 * 3600_000;
   tr.prune();
   d = tr.drain();
   assert.deepEqual(d.removes, ['ZZ:2K15']);
   assert.equal(tr.snapshot().length, 0);
+
+  // A train whose berth has since been taken by another train is dropped at the normal limit
+  now = frames[0].t;
+  const tr2 = new Tracker(index(), { now: () => now, staleMinutes: 1 });
+  tr2.ingest(frames[1].body); // 2K15 into ZZ 0003
+  tr2.ingest([{ CC_MSG: { area_id: 'ZZ', to: '0003', descr: '2K99', time: String(now) } }]);
+  now += 2 * 60_000;
+  tr2.prune();
+  assert.deepEqual(tr2.snapshot().map((t) => t.id).sort(), ['ZZ:2K99']);
 });
