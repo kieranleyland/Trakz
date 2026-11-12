@@ -55,6 +55,19 @@ jobs:
           echo "--- tail: hub log lines"
           jq -r '.logs[]? | "\(.timestamp/1000 | todate) \(.message | tostring | .[0:200])"' /tmp/tail.json 2>/dev/null | grep -E "hub\]|restored|loaded|failed|error" | head -30
           tail -5 /tmp/tail.err
+      - name: Payload sizes and timings
+        continue-on-error: true
+        run: |
+          for u in / /api/trains /api/map /data/stations.json /vendor/mapbox-gl/mapbox-gl.js /data/signals.json; do
+            curl -sS -o /dev/null --compressed -w "$u  %{http_code}  %{size_download} bytes on the wire  %{time_total}s\n" "https://trakz.pages.dev$u"
+          done
+          echo "uncompressed /api/trains: $(curl -sS https://trakz.pages.dev/api/trains | wc -c) bytes"
+          node -e "
+            const ws = new WebSocket('wss://trakz.pages.dev/ws'); const t0 = Date.now(); let n = 0, bytes = 0, first = 0;
+            ws.onmessage = (e) => { n++; bytes += e.data.length; if (!first) first = e.data.length;
+              if (n === 1) console.log('websocket first message', first, 'bytes after', Date.now() - t0, 'ms'); };
+            setTimeout(() => { console.log('websocket 20 s:', n, 'messages,', bytes, 'bytes'); process.exit(0); }, 20000);
+          "
       - name: Train summary
         continue-on-error: true
         run: |
