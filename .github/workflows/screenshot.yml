@@ -19,7 +19,8 @@ jobs:
       - name: Loading performance
         run: node scripts/perf-live.cjs https://trakz.pages.dev
       - run: node scripts/screenshot-live.cjs https://trakz.pages.dev
-      - uses: actions/upload-artifact@v4
+      - if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: screenshots
           path: shots/

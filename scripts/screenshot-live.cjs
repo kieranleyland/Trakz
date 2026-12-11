@@ -13,7 +13,7 @@ const fs = require('fs');
   };
   const p = await b.newPage({ viewport: { width: 1366, height: 860 } });
   watch(p, 'desktop');
-  await p.goto(base, { waitUntil: 'networkidle' });
+  await p.goto(base, { waitUntil: 'load', timeout: 60_000 });
   await p.waitForTimeout(8000);
   await p.screenshot({ path: 'shots/1-home.png' });
   console.log('status:', (await p.textContent('#statuspill')).trim());
@@ -27,7 +27,7 @@ const fs = require('fs');
   const rows = await p.$$eval('.ldb tr.call', (ls) => ls.map((l) => (l.querySelector('.livedot') ? 'live ' : '') + l.innerText.replace(/\s+/g, ' ')));
   console.log('rows:', rows.length, '| with status:', rows.filter((r) => /Departed|Exp|On time|Cancelled/.test(r)).length, '| live:', rows.filter((r) => /live/.test(r)).length);
   console.log(rows.slice(0, 6).join('\n'));
-  const live = p.locator('.ldb tr.call:has(.livedot)').first();
+  const live = p.locator('.ldb tr.call:has(.livedot) td.hc').first();
   if (await live.count()) {
     await live.click();
     await p.waitForTimeout(6000);
@@ -35,7 +35,7 @@ const fs = require('fs');
     console.log('train:', (await p.textContent('#panel-body')).replace(/\s+/g, ' ').slice(0, 400));
   }
   // Route finder: direct trains Cambridge -> London Kings Cross
-  await p.goto(`${base}/#route/CBG/KGX`, { waitUntil: 'networkidle' });
+  await p.goto(`${base}/#route/CBG/KGX`, { waitUntil: 'load', timeout: 60_000 });
   await p.waitForTimeout(9000);
   await p.screenshot({ path: 'shots/10-route.png' });
   console.log('route:', JSON.stringify(await p.evaluate(() => {
@@ -43,16 +43,16 @@ const fs = require('fs');
     return { rows: rows.length, live: rows.filter((r) => r.querySelector('.st')).length, sample: rows.slice(0, 4).map((r) => r.innerText.replace(/\s+/g, ' ')) };
   })));
   // A journey that needs a change: Cambridge -> Brighton
-  await p.goto(`${base}/#route/CBG/BTN`, { waitUntil: 'networkidle' });
+  await p.goto(`${base}/#route/CBG/BTN`, { waitUntil: 'load', timeout: 60_000 });
   await p.waitForTimeout(15000);
   const ch = p.locator('.journey.with-change').first();
   if (await ch.count()) { await ch.click(); await p.waitForTimeout(500); }
   await p.screenshot({ path: 'shots/12-route-change.png' });
   console.log('route change:', JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.board-list li.journey')].slice(0, 6).map((r) => r.innerText.replace(/\s+/g, ' ')))));
-  await p.goto(`${base}/#route/CBG/LDS`, { waitUntil: 'networkidle' });
+  await p.goto(`${base}/#route/CBG/LDS`, { waitUntil: 'load', timeout: 60_000 });
   await p.waitForTimeout(15000);
   console.log('route CBG-LDS:', JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.board-list li.journey')].slice(0, 5).map((r) => r.innerText.replace(/\s+/g, ' ')))));
-  await p.goto(base, { waitUntil: 'networkidle' });
+  await p.goto(base, { waitUntil: 'load', timeout: 60_000 });
   await p.waitForTimeout(7000);
   await p.screenshot({ path: 'shots/11-desktop-home.png' });
   console.log('near:', await p.$$eval('.near-card', (cs) => cs.map((c) => c.innerText.replace(/\s+/g, ' ')).slice(0, 4)));
@@ -60,7 +60,7 @@ const fs = require('fs');
   const sp = await b.newPage({ viewport: { width: 1366, height: 860 } });
   watch(sp, 'signals');
   await sp.addInitScript(() => localStorage.setItem('trakz.overlay.signals', 'true'));
-  await sp.goto(base, { waitUntil: 'networkidle' });
+  await sp.goto(base, { waitUntil: 'load', timeout: 60_000 });
   await sp.waitForTimeout(5000);
   const target = await sp.evaluate(async () => {
     const fc = await (await fetch('/data/signals.json')).json();
@@ -82,7 +82,7 @@ const fs = require('fs');
   // Follow-the-line check: select a moving train with a mapped position and watch its trail
   const tp = await b.newPage({ viewport: { width: 1366, height: 860 } });
   watch(tp, 'rail');
-  await tp.goto(base, { waitUntil: 'networkidle' });
+  await tp.goto(base, { waitUntil: 'load', timeout: 60_000 });
   const railCells = await tp.evaluate(async () => (await (await fetch('/rail/index.json')).json()).cells.length).catch(() => 0);
   console.log('rail tiles:', railCells);
   const pick = await tp.evaluate(async () => {
@@ -92,7 +92,7 @@ const fs = require('fs');
     return moving[0] ? { id: moving[0].id, hist: moving[0].history.length } : null;
   });
   if (pick) {
-    await tp.goto(`${base}/#train/${encodeURIComponent(pick.id)}`, { waitUntil: 'networkidle' });
+    await tp.goto(`${base}/#train/${encodeURIComponent(pick.id)}`, { waitUntil: 'load', timeout: 60_000 });
     await tp.waitForTimeout(15000);
     const trail = await tp.evaluate(() => window.__trakzMap.getSource('trail')?._data?.features?.[0]?.geometry?.coordinates?.length || 0);
     console.log(`train ${pick.id}: ${pick.hist} positions in history -> trail drawn with ${trail} points (more points = following the track)`);
@@ -102,7 +102,7 @@ const fs = require('fs');
   for (const pg of [p, sp, tp]) await pg.close().catch(() => {});
   const m = await b.newPage({ ...devices['Pixel 7'] });
   watch(m, 'mobile');
-  await m.goto(`${base}/#station/${process.env.SHOT_CRS || 'CBG'}`, { waitUntil: 'networkidle' });
+  await m.goto(`${base}/#station/${process.env.SHOT_CRS || 'CBG'}`, { waitUntil: 'load', timeout: 60_000 });
   await m.waitForTimeout(9000);
   // Board summary: statuses, live platforms, reasons and disruption notices
   console.log('board:', JSON.stringify(await m.evaluate(() => {
@@ -118,24 +118,24 @@ const fs = require('fs');
     };
   })));
   await m.screenshot({ path: 'shots/4-mobile-board.png', timeout: 90_000 });
-  const mlive = m.locator('.ldb tr.call:has(.livedot)').first();
+  const mlive = m.locator('.ldb tr.call:has(.livedot) td.hc').first();
   if (await mlive.count()) {
     await mlive.click();
     await m.waitForTimeout(7000);
     await m.screenshot({ path: 'shots/9-mobile-train.png', timeout: 90_000 });
     console.log('mobile train:', (await m.textContent('#panel-body')).replace(/\s+/g, ' ').slice(0, 300));
   }
-  await m.goto(`${base}/`, { waitUntil: 'networkidle' });
+  await m.goto(`${base}/`, { waitUntil: 'load', timeout: 60_000 });
   await m.waitForTimeout(6000);
   await m.screenshot({ path: 'shots/5-mobile-home.png', timeout: 90_000 });
   // A train with formation data (GWR publishes coach loading): open it from the Paddington board
-  await m.goto(`${base}/#station/PAD`, { waitUntil: 'networkidle' });
+  await m.goto(`${base}/#station/PAD`, { waitUntil: 'load', timeout: 60_000 });
   await m.waitForTimeout(9000);
   const rowsWithCoaches = await m.locator('.ldb tr.call:has(.livedot)').count();
   console.log('PAD rows with coach counts:', rowsWithCoaches);
   if (rowsWithCoaches) {
     for (let k = 0; k < Math.min(rowsWithCoaches, 6); k++) {
-      await m.locator('.ldb tr.call:has(.livedot)').nth(k).click();
+      await m.locator('.ldb tr.call:has(.livedot) td.hc').nth(k).click();
       await m.waitForTimeout(5000);
       const facts = await m.evaluate(() => ({ facts: document.querySelector('.train-facts')?.innerText, coaches: document.querySelectorAll('.formation .coach').length }));
       console.log('train facts:', JSON.stringify(facts));
