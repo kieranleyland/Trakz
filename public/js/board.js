@@ -261,8 +261,6 @@ function render(scroll = false) {
         <h2>${esc(st?.n || board.crs)} <span class="crs">${esc(board.crs)}</span></h2>
         <p class="sub">${rows.length} ${mode === 'dep' ? 'departures' : 'arrivals'} · ${fmtWall(from)}–${fmtWall(to)}${cDate !== wallDate(now) ? ` · ${dayLabel(cDate)}` : ''}</p>
       </div>
-      ${(() => { const on = storage.get('trakz.saved', []).includes(board.crs); return `<button class="icon-btn save" data-act="save" aria-pressed="${on}" aria-label="${on ? 'Remove from saved stations' : 'Save station'}" title="${on ? 'Saved' : 'Save station'}">
-        <svg viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M6 3h12v18l-6-4-6 4z"/></svg></button>`; })()}
     </header>
     <div class="seg" role="tablist">
       <button role="tab" aria-selected="${mode === 'dep'}" data-mode="dep">Departures</button>
@@ -300,13 +298,7 @@ function render(scroll = false) {
 
 function wire(el) {
   el.querySelector('[data-act="close"]').onclick = () => emit('close-panel');
-  el.querySelector('[data-act="save"]').onclick = (e) => {
-    emit('toggle-saved', board.crs);
-    const on = storage.get('trakz.saved', []).includes(board.crs);
-    e.currentTarget.setAttribute('aria-pressed', String(on));
-    e.currentTarget.setAttribute('aria-label', on ? 'Remove from saved stations' : 'Save station');
-    emit('toast', on ? 'Station saved' : 'Removed from saved stations');
-  };
+
   el.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { board.mode = b.dataset.mode; refreshLive().then(() => render(true)); render(true); }));
   el.querySelectorAll('[data-shift]').forEach((b) => (b.onclick = () => setCenter(center() + Number(b.dataset.shift) * HOUR)));
   el.querySelectorAll('[data-half]').forEach((b) => (b.onclick = () => {

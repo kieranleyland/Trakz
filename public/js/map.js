@@ -466,7 +466,7 @@ export function flyTo(lon, lat, zoom) {
     center: [lon, lat],
     zoom: Math.max(map.getZoom(), zoom),
     duration: 900,
-    padding: mobile ? { bottom: innerHeight * 0.45, top: 70 } : { left: 400, top: 20 },
+    padding: mobile ? { bottom: innerHeight * 0.45, top: 70 } : { left: 0, top: 0 },
   });
 }
 
@@ -475,5 +475,5 @@ export function fitStations(points) {
   const b = new mapboxgl.LngLatBounds();
   for (const p of points) b.extend(p);
   const mobile = innerWidth <= 720;
-  map.fitBounds(b, { maxZoom: 12, duration: 900, padding: mobile ? { top: 80, bottom: innerHeight * 0.5, left: 30, right: 30 } : { left: 420, top: 60, right: 60, bottom: 60 } });
+  map.fitBounds(b, { maxZoom: 12, duration: 900, padding: mobile ? { top: 80, bottom: innerHeight * 0.5, left: 30, right: 30 } : { left: 60, top: 60, right: 60, bottom: 100 } });
 }

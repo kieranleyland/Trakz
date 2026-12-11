@@ -34,6 +34,18 @@ const fs = require('fs');
     await p.screenshot({ path: 'shots/3-train.png' });
     console.log('train:', (await p.textContent('#panel-body')).replace(/\s+/g, ' ').slice(0, 400));
   }
+  // Route finder: direct trains Cambridge -> London Kings Cross
+  await p.goto(`${base}/#route/CBG/KGX`, { waitUntil: 'networkidle' });
+  await p.waitForTimeout(9000);
+  await p.screenshot({ path: 'shots/10-route.png' });
+  console.log('route:', JSON.stringify(await p.evaluate(() => {
+    const rows = [...document.querySelectorAll('.board-list li.journey')];
+    return { rows: rows.length, live: rows.filter((r) => r.querySelector('.st')).length, sample: rows.slice(0, 4).map((r) => r.innerText.replace(/\s+/g, ' ')) };
+  })));
+  await p.goto(base, { waitUntil: 'networkidle' });
+  await p.waitForTimeout(7000);
+  await p.screenshot({ path: 'shots/11-desktop-home.png' });
+  console.log('near:', await p.$$eval('.near-card', (cs) => cs.map((c) => c.innerText.replace(/\s+/g, ' ')).slice(0, 4)));
   // Signals overlay: turn it on, then jump to a busy area that has numbered signals in OpenStreetMap
   const sp = await b.newPage({ viewport: { width: 1366, height: 860 } });
   watch(sp, 'signals');

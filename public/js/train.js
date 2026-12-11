@@ -169,8 +169,6 @@ function trainFacts(t, svc, d) {
   const rows = [];
   if (descr) rows.push(['Headcode', esc(descr)]);
   if (l?.rsid) rows.push(['Train number', `${esc(l.rsid)} <small class="muted">retail service ID</small>`]);
-  if (d?.trainId) rows.push(['TRUST ID', esc(d.trainId)]);
-  if (svc?.uid) rows.push(['Schedule UID', esc(svc.uid)]);
   const op = svc ? operatorName(svc.atoc) : l?.op ? operatorName(l.op) : '';
   if (op) rows.push(['Operator', esc(op)]);
   const secs = unitSections(panel.consist, svc);
@@ -380,8 +378,6 @@ export function render() {
         ${t ? `
         <dt>Last movement</dt><dd>${fmtUk(t.updated, true)} (${ago(t.updated)})</dd>` : ''}
         ${d?.lastReport ? `<dt>Last TRUST report</dt><dd>${esc(d.lastEvent === 'DEPARTURE' ? 'Departed' : d.lastEvent === 'ARRIVAL' ? 'Arrived' : 'At')} ${esc(d.lastReport)}${d.lastTime ? ` ${fmtWall(d.lastTime)}` : ''}</dd>` : ''}
-        ${svc ? `<dt>Train UID</dt><dd>${esc(svc.uid)} (${esc(svc.date)})</dd>` : ''}
-        ${d?.trainId ? `<dt>TRUST ID</dt><dd>${esc(d.trainId)}</dd>` : ''}
         ${!d && svc && t ? '<dt>Timetable link</dt><dd>Matched by headcode and location</dd>' : ''}
       </dl>
       ${precisionText ? `<p class="note">${esc(precisionText)}</p>` : ''}

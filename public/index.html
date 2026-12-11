@@ -19,6 +19,7 @@
 <body>
   <div id="map" aria-label="Map of trains and stations"></div>
 
+  <div class="brand" aria-hidden="true">Trakz</div>
   <div class="topbar">
     <div id="search" class="search">
       <img src="favicon.svg" alt="" width="22" height="22" class="logo">
@@ -34,10 +35,11 @@
   </aside>
 
   <nav id="dock" class="dock" aria-label="Main">
-    <button data-tab="map" aria-label="Map" title="Map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg></button>
-    <button data-tab="stations" aria-label="Stations" title="Stations"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10"/></svg></button>
-    <button data-tab="search" class="primary" aria-label="Search" title="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
-    <button data-tab="saved" aria-label="Saved stations" title="Saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button>
+    <button data-tab="map" aria-label="Map" title="Map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg><span class="lbl">Trains</span></button>
+    <button data-tab="stations" aria-label="Stations" title="Stations"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10"/></svg><span class="lbl">Stations</span></button>
+    <button data-tab="search" class="primary phone" aria-label="Search" title="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+    <button data-tab="route" aria-label="Route finder" title="Route"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/></svg><span class="lbl">Route</span></button>
+    <button data-tab="signals" class="desk" aria-label="Signals" aria-pressed="false" title="Show signals"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2" width="8" height="14" rx="4"/><path d="M12 16v6M9 22h6"/></svg><span class="lbl">Signals</span></button>
     <button data-tab="locate" aria-label="Show my location" title="My location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
   </nav>
 

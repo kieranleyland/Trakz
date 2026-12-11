@@ -382,8 +382,6 @@ h2, h3, b { letter-spacing: 0; }
 .section { font: 800 13px/18px var(--font); color: var(--md-on-surface); margin: 20px 0 8px; }
 .tips li { background: var(--card); border-radius: 18px; }
 .icon-btn { background: var(--card); width: 40px; height: 40px; border-radius: 20px; margin: 0 8px 0 0; box-shadow: var(--elev-1); color: var(--md-on-surface); }
-.icon-btn.save[aria-pressed="true"] { color: var(--accent); }
-.icon-btn.save[aria-pressed="true"] svg path { fill: currentColor; }
 
 /* Pills, segmented and chips */
 .seg { border: 0; background: var(--md-surface-container-highest); border-radius: 22px; padding: 4px; height: 44px; gap: 2px; }
@@ -472,15 +470,63 @@ h2, h3, b { letter-spacing: 0; }
 .banner.toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 .mapboxgl-ctrl-group { border-radius: 20px !important; background: var(--card) !important; }
 
-/* Desktop: glass sidebar on the left, map on the right, dock floats over the map */
+/* Desktop (Design 4): solid sidebar on the left, map in a rounded frame, labelled dock over the map */
+.brand, .dock .lbl, .dock .desk { display: none; }
 @media (min-width: 721px) {
-  .topbar { top: 32px; left: 32px; width: 368px; }
-  .panel { top: 16px; left: 16px; bottom: 16px; width: 400px; max-height: none; border-radius: 28px; padding-top: 72px; }
-  .panel-body { padding: 0 16px 24px; flex: 1; }
-  .dock { left: calc(50% + 208px); }
-  .statuspill { left: auto; right: 64px; top: 16px; bottom: auto; }
-  .banner.toast { left: calc(50% + 208px); }
+  body { background: var(--md-surface-container); }
+  #map { left: 416px; top: 16px; right: 16px; bottom: 16px; border-radius: 28px; overflow: hidden; box-shadow: var(--elev-1); }
+  .brand { display: block; position: fixed; z-index: 21; left: 24px; top: 22px; font: 800 24px/32px var(--font); color: var(--md-on-surface); }
+  .statuspill {
+    left: 120px; right: auto; width: 272px; top: 26px; bottom: auto; justify-content: flex-end; background: none; box-shadow: none; padding: 0;
+    color: var(--ok); font: 700 13px/18px var(--font);
+  }
+  .statuspill.warn { color: var(--warn); }
+  .statuspill.err { color: var(--late); }
+  .topbar { top: 70px; left: 24px; width: 368px; }
+  .panel {
+    top: 0; left: 0; bottom: 0; width: 416px; max-height: none; border-radius: 0; padding-top: 136px;
+    background: var(--md-surface-container); backdrop-filter: none; -webkit-backdrop-filter: none; border: 0; box-shadow: none;
+  }
+  .panel-body { padding: 0 24px 24px; flex: 1; }
+  .sticky-head { background: var(--md-surface-container); backdrop-filter: none; -webkit-backdrop-filter: none; margin: 0 -24px; padding: 0 24px 12px; }
+  .dock { left: calc(416px + (100vw - 432px) / 2); width: auto; height: 60px; border-radius: 30px; gap: 6px; padding: 0 8px; }
+  .dock .phone { display: none; }
+  .dock .desk { display: flex; }
+  .dock button { width: auto; height: 44px; border-radius: 22px; padding: 0 16px; display: flex; align-items: center; gap: 8px; font: 700 14px/20px var(--font); }
+  .dock button svg { width: 18px; height: 18px; }
+  .dock button .lbl { display: inline; }
+  .dock button[data-tab="locate"] { width: 44px; padding: 0; justify-content: center; }
+  .dock button[aria-pressed="true"] { background: rgba(124, 92, 255, .35); color: #fff; }
+  .banner.toast { left: calc(416px + (100vw - 432px) / 2); bottom: 96px; }
+  .mapboxgl-ctrl-top-right { top: 16px; right: 16px; }
 }
+
+/* Trains near the middle of the map (home) */
+.near-title { text-transform: uppercase; letter-spacing: .4px; color: var(--md-on-surface-variant); }
+.near-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.near-card {
+  width: 100%; border: 0; text-align: left; cursor: pointer; color: var(--md-on-surface); font: inherit;
+  display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 22px; background: color-mix(in srgb, var(--card) 70%, transparent);
+}
+.near-card.first { background: var(--card); box-shadow: var(--elev-2); outline: 2px solid var(--accent); }
+.near-card:hover { background: var(--card); }
+.near-card .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.near-card .top b { font: 800 18px/24px var(--font); }
+.near-card .delay-badge { padding: 3px 10px; border-radius: 12px; font: 700 12px/18px var(--font); }
+.near-card .route { font: 600 15px/20px var(--font); }
+.near-card small { font: 500 13px/18px var(--font); color: var(--md-on-surface-variant); }
+.settings { margin-top: 20px; }
+
+/* Route finder */
+.route-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 6px 8px; margin-top: 8px; align-items: center; }
+.route-field {
+  grid-column: 1; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; border-radius: 20px; background: var(--card); box-shadow: var(--elev-1);
+}
+.route-field span { width: 38px; flex: none; font: 700 12px/16px var(--font); color: var(--md-on-surface-variant); }
+.route-field input { flex: 1; min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; color: var(--md-on-surface); font: 700 16px/22px var(--font); }
+.route-form .swap { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
+.journey .what b small.dur { font: 600 13px/20px var(--font); color: var(--md-on-surface-variant); }
+.st-list + .actions, .tips + .actions { flex-wrap: wrap; }
 
 /* Phones: the sheet runs down behind the dock; search opens from the dock */
 @media (max-width: 720px) {
