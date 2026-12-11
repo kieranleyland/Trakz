@@ -324,10 +324,11 @@ export function render() {
     const arr = last.arrW ?? last.depW;
     const shift = Math.max(0, v) * 60_000;
     const frac = arr > dep ? Math.max(0, Math.min(1, (now - dep - shift) / (arr - dep))) : 0;
-    const started = Boolean(t) && (frac > 0 || Boolean(d?.lastReport));
+    const started = t ? frac > 0 || Boolean(d?.lastReport) : frac > 0;
+    const finished = !t && frac >= 1;
     progress = `<div class="progress" aria-label="Journey progress">
       <div class="bar"><i style="width:${cancelledAll ? 0 : Math.round((started ? Math.max(frac, 0.02) : 0) * 100)}%"></i></div>
-      <div class="labels"><span>${started ? 'Left' : 'Leaves'} ${fmtWall(dep + (started ? 0 : shift))}</span><span>${esc(where || (t ? '' : 'Not on the map now'))}</span><span>Due ${fmtWall(arr + shift)}</span></div>
+      <div class="labels"><span>${started ? 'Left' : 'Leaves'} ${fmtWall(dep + (started ? 0 : shift))}</span><span>${esc(where || (t ? '' : finished ? 'Journey finished' : 'Not on the map now'))}</span><span>${finished ? 'Arrived' : 'Due'} ${fmtWall(arr + shift)}</span></div>
     </div>`;
   }
   const secs = unitSections(panel.consist, svc);
