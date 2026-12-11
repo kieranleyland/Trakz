@@ -2,7 +2,7 @@
 import { state, emit, isApprox } from './state.js';
 import { esc, operatorName, classLabel, fmtWall, fmtUk, ago, wallNow, wallDate, punctualityOf, PUNCTUALITY, storage, MINOR_DELAY_MIN, MAJOR_DELAY_MIN } from './util.js';
 import { service, guessService, ttIndex, callStates } from './timetable.js';
-import { fetchTrust, fetchTrain } from './live.js';
+import { fetchTrust, fetchTrain, fetchConsist } from './live.js';
 import { statusFor } from './board.js';
 import { ldbDepartures, matchService, stopEntries, lengthChanges } from './ldb.js';
 
@@ -49,6 +49,7 @@ export async function openTrain(el, { id = null, uid = null, date = null } = {})
   panel.ldbAt = null;
   panel.ldbReason = null;
   panel.ldbSvc = null;
+  panel.consist = null;
   panel.lookedUp = false;
   panel.key = uid && date ? `${uid}@${date}` : null;
   render();
@@ -82,7 +83,11 @@ async function refreshLive() {
   if (!keys.length) return;
   const got = await fetchTrust(keys);
   panel.live = got[panel.key] || got[idKey] || null;
-  await refreshLdb().catch(() => {});
+  const key = panel.key;
+  await Promise.all([
+    refreshLdb().catch(() => {}),
+    key ? fetchConsist([key]).then((c) => { if (panel.key === key) panel.consist = c[key] || null; }) : null,
+  ]);
 }
 
 /** Darwin live times for the stops still to come: look the train up on its next station's board. */
@@ -133,6 +138,28 @@ function punctuality(d, live) {
   return { text: 'On time', cls: 'ok' };
 }
 
+const fleetClass = (fleet) => (fleet && /^\d{2,3}/.test(fleet) ? `Class ${fleet.match(/^\d{2,3}/)[0]}` : fleet || '');
+const titleTiploc = (t) => (t || '').charAt(0) + (t || '').slice(1).toLowerCase();
+
+/** Units working the train, by section of the route: [{from, to, units: [[unit, fleet, vehicles, seats, reversed]]}] */
+function unitSections(cs, svc) {
+  if (!cs?.segs?.length) return [];
+  const hm = (w) => (w === null || w === undefined ? null : fmtWall(w));
+  const nameAt = (tpl, time, field) => {
+    const c = svc?.calls.find((x) => !x.isPass && time && (hm(x[field]) === time || hm(x.depW ?? x.arrW) === time));
+    return c?.name || titleTiploc(tpl);
+  };
+  const out = [];
+  for (const s of cs.segs) {
+    const units = s.u;
+    const sig = units.map((u) => u[0]).join('+');
+    const prev = out.at(-1);
+    if (prev && prev.sig === sig) { prev.to = nameAt(s.t, s.td, 'arrW'); continue; }
+    out.push({ sig, from: nameAt(s.f, s.fd, 'depW'), to: nameAt(s.t, s.td, 'arrW'), units });
+  }
+  return out;
+}
+
 const loadCls = (v) => (v >= 80 ? 'late' : v >= 50 ? 'warn' : 'ok');
 
 /** Train facts: numbers, coaches (with splits/joins) and the coach-by-coach formation. */
@@ -146,7 +173,20 @@ function trainFacts(t, svc, d) {
   if (svc?.uid) rows.push(['Schedule UID', esc(svc.uid)]);
   const op = svc ? operatorName(svc.atoc) : l?.op ? operatorName(l.op) : '';
   if (op) rows.push(['Operator', esc(op)]);
-  if (descr) rows.push(['Type', esc(classLabel(descr[0]))]);
+  const secs = unitSections(panel.consist, svc);
+  if (secs.length) {
+    const unitText = (units) => units.map(([u]) => `<b>${esc(u)}</b>`).join(' + ');
+    const classes = [...new Set(secs.flatMap((x) => x.units.map((u) => fleetClass(u[1]))).filter(Boolean))];
+    if (secs.length === 1) rows.push([secs[0].units.length === 1 ? 'Unit' : 'Units', unitText(secs[0].units)]);
+    else rows.push(['Units', secs.map((x) => `${unitText(x.units)} <small class="muted">${esc(x.from)} → ${esc(x.to)}</small>`).join('<br>')]);
+    if (classes.length) rows.push(['Train', esc(classes.join(' + '))]);
+    const first = secs[0].units;
+    const vehicles = first.reduce((a, u) => a + (u[2] || 0), 0);
+    const seats = first.reduce((a, u) => a + (u[3] || 0), 0);
+    if (!l?.n && vehicles) rows.push(['Coaches', `<b>${vehicles}</b>${secs.length > 1 ? ` from ${esc(secs[0].from)}` : ''}`]);
+    if (seats) rows.push(['Seats', `${seats}${secs.length > 1 ? ` <small class="muted">from ${esc(secs[0].from)}</small>` : ''}`]);
+  }
+  if (descr) rows.push(['Service type', esc(classLabel(descr[0]))]);
   const lens = lengthChanges(l, l?.from);
   if (lens.length) {
     rows.push(['Coaches', lens.map(([at, n], i) => (i === 0 ? `<b>${n}</b>${lens.length > 1 ? ` from ${esc(at)}` : ''}` : `<b>${n}</b> from ${esc(at)}`)).join(' · ')

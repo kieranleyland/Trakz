@@ -42,6 +42,10 @@ jobs:
       DARWIN_VM_HOST: ${{ secrets.DARWIN_VM_HOST }}
       RDM_LDB_KEY: ${{ secrets.RDM_LDB_KEY }}
       RDM_LDB_URL: ${{ secrets.RDM_LDB_URL }}
+      PTAC_KAFKA_BROKERS: ${{ secrets.PTAC_KAFKA_BROKERS }}
+      PTAC_KAFKA_TOPIC: ${{ secrets.PTAC_KAFKA_TOPIC }}
+      PTAC_KAFKA_USERNAME: ${{ secrets.PTAC_KAFKA_USERNAME }}
+      PTAC_KAFKA_PASSWORD: ${{ secrets.PTAC_KAFKA_PASSWORD }}
     steps:
       - name: Check secrets
         id: check
@@ -79,7 +83,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = workflow_dispatch ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = push ] && { ! git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null || git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" | grep -qE '^(cloudflare/|src/(tracker|locations|learner|trust|stomp-lite)\.js$|package-lock\.json$)'; }; then
+          elif [ "${{ github.event_name }}" = push ] && { ! git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null || git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" | grep -qE '^(cloudflare/|src/(tracker|locations|learner|trust|stomp-lite|kafka-lite|consist)\.js$|package-lock\.json$)'; }; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           else
             echo "deploy=false" >> "$GITHUB_OUTPUT"
@@ -136,7 +140,8 @@ jobs:
       - name: Set feed worker secrets
         if: steps.check.outputs.ok == 'true' && steps.worker.outputs.deploy == 'true'
         run: |
-          node -e 'process.stdout.write(JSON.stringify({NR_USERNAME:process.env.NR_USERNAME,NR_PASSWORD:process.env.NR_PASSWORD}))' > secrets.json
+          # Train consist feed (optional): its own Kafka login; same broker as Darwin unless set
+          node -e 'const e=process.env;const o={NR_USERNAME:e.NR_USERNAME,NR_PASSWORD:e.NR_PASSWORD};if(e.PTAC_KAFKA_TOPIC){o.PTAC_KAFKA_TOPIC=e.PTAC_KAFKA_TOPIC;o.PTAC_KAFKA_USERNAME=e.PTAC_KAFKA_USERNAME;o.PTAC_KAFKA_PASSWORD=e.PTAC_KAFKA_PASSWORD;o.PTAC_KAFKA_BROKERS=e.PTAC_KAFKA_BROKERS||e.DARWIN_KAFKA_BROKERS}process.stdout.write(JSON.stringify(o))' > secrets.json
           npx wrangler secret bulk secrets.json -c cloudflare/feed-worker/wrangler.toml
           rm secrets.json
 

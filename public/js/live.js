@@ -95,6 +95,17 @@ export async function fetchTrain(id) {
 }
 
 /** Live TRUST status for timetable entries: keys "uid@date" or "id:<trust id>". */
+/** Train consists (units, class, vehicles) by uid@date or unit:<number>. */
+export async function fetchConsist(keys) {
+  if (!keys.length) return {};
+  try {
+    const res = await fetch(`/api/consist?keys=${encodeURIComponent(keys.join(','))}`);
+    return res.ok ? await res.json() : {};
+  } catch {
+    return {};
+  }
+}
+
 export async function fetchTrust(keys) {
   const out = {};
   for (let i = 0; i < keys.length; i += 250) {

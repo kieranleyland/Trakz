@@ -8,6 +8,8 @@ import { runStomp } from '../../../src/stomp-lite.js';
 import { Tracker, compactTrain } from '../../../src/tracker.js';
 import { BerthLearner } from '../../../src/learner.js';
 import { TrustBook } from '../../../src/trust.js';
+import { KafkaLite } from '../../../src/kafka-lite.js';
+import { ConsistBook, parseConsist } from '../../../src/consist.js';
 import { locationIndexFromCompact, emptyLocationIndex } from '../../../src/locations.js';
 
 const BROADCAST_MS = 2_000;
@@ -20,6 +22,11 @@ const SNAPSHOT_MS = 60_000;
 // (in-memory state is kept); otherwise the runtime resets the whole object.
 const ROTATE_MS = 5 * 60_000;
 const INDEX_REFRESH_MS = 24 * 3600_000;
+// Train consists (units/vehicles per train) from the Rail Data Marketplace Kafka feed: read in
+// short sessions from the alarm (the feed is small: a few thousand messages per hour at most).
+const CONSIST_MS = 60_000;
+const CONSIST_BUDGET_MS = 20_000;
+const CONSIST_MAX_RECORDS = 2_000;
 
 export class TrakzHub extends DurableObject {
   constructor(ctx, env) {
@@ -37,7 +44,12 @@ export class TrakzHub extends DurableObject {
     this.feeds = {
       td: { state: 'idle', detail: '', since: Date.now() },
       trust: { state: 'idle', detail: '', since: Date.now() },
+      consist: { state: env.PTAC_KAFKA_TOPIC ? 'idle' : 'off', detail: '', since: Date.now() },
     };
+    this.consist = new ConsistBook();
+    this.consistOffsets = null;
+    this.lastConsist = 0;
+    this.consistBusy = false;
     this.running = false;
     this.ticker = null;
     this.gen = 0;
@@ -64,6 +76,11 @@ export class TrakzHub extends DurableObject {
       const snap = await ctx.storage.list({ prefix: 'snap:' });
       const n = this.tracker.importState([...snap.values()].flat());
       console.log(`[hub] restored ${n} trains from the last snapshot`);
+      const cs = await ctx.storage.list({ prefix: 'cs:' });
+      for (const r of cs.values()) this.consist.add(r);
+      const off = await ctx.storage.get('cs-offsets');
+      if (off) this.consistOffsets = Object.fromEntries(Object.entries(off).map(([p, o]) => [p, BigInt(o)]));
+      console.log(`[hub] restored ${this.consist.trains.size} train consists`);
     });
   }
 
@@ -76,6 +93,7 @@ export class TrakzHub extends DurableObject {
     return {
       feed: this.feeds.td,
       trust: this.feeds.trust,
+      consist: { ...this.feeds.consist, trains: this.consist.trains.size },
       tracker: this.tracker.summary(),
       locations: { ...this.locations.stats, builtAt: this.locations.builtAt || null },
       now: Date.now(),
@@ -249,6 +267,57 @@ export class TrakzHub extends DurableObject {
     await this.ensureRunning();
     if (this.running && Date.now() - this.lastRotate >= (Number(this.env.TRAKZ_ROTATE_MS) || ROTATE_MS)) this.rotate();
     await this.ctx.storage.setAlarm(Date.now() + WATCHDOG_MS);
+    if (this.env.PTAC_KAFKA_TOPIC && !this.consistBusy && Date.now() - this.lastConsist >= CONSIST_MS) await this.pollConsist();
+  }
+
+  /** Read new train consist messages (Kafka), keep them in memory and storage. */
+  async pollConsist() {
+    this.consistBusy = true;
+    this.lastConsist = Date.now();
+    const env = this.env;
+    const k = new KafkaLite({
+      open: (hostname, port) => connect({ hostname, port }, { secureTransport: 'on' }),
+      brokers: env.PTAC_KAFKA_BROKERS || env.DARWIN_KAFKA_BROKERS,
+      username: env.PTAC_KAFKA_USERNAME,
+      password: env.PTAC_KAFKA_PASSWORD,
+      topic: env.PTAC_KAFKA_TOPIC,
+    });
+    const changed = new Map();
+    let read = 0;
+    try {
+      const parts = await k.init();
+      let offsets = { ...(this.consistOffsets || {}) };
+      const missing = parts.filter((p) => offsets[p] === undefined);
+      if (missing.length) {
+        const earliest = await k.offsetsAt(-2); // the feed keeps a few hours: read all of it
+        for (const p of missing) offsets[p] = earliest[p];
+      }
+      const t0 = Date.now();
+      for (;;) {
+        const r = await k.poll(offsets, { maxWait: 300 });
+        offsets = r.offsets;
+        for (const rec of r.records) {
+          read++;
+          const c = parseConsist(rec.value ? new TextDecoder().decode(rec.value) : '');
+          if (c && this.consist.add(c)) changed.set(c.key, c);
+        }
+        if (r.lag === 0n || read >= CONSIST_MAX_RECORDS || Date.now() - t0 > CONSIST_BUDGET_MS) break;
+      }
+      this.consistOffsets = offsets;
+      const entries = Object.fromEntries([...changed].map(([key, c]) => [`cs:${key}`, c]));
+      const list = Object.entries(entries);
+      for (let i = 0; i < list.length; i += 100) await this.ctx.storage.put(Object.fromEntries(list.slice(i, i + 100)));
+      await this.ctx.storage.put('cs-offsets', Object.fromEntries(Object.entries(offsets).map(([p, o]) => [p, String(o)])));
+      // Keep yesterday's and later (trains running past midnight)
+      const gone = this.consist.prune(new Date(Date.now() - 36 * 3600_000).toISOString().slice(0, 10));
+      for (let i = 0; i < gone.length; i += 128) await this.ctx.storage.delete(gone.slice(i, i + 128).map((x) => `cs:${x}`));
+      this.setStatus('consist', 'ok', `${read} messages read, ${changed.size} trains updated`);
+    } catch (err) {
+      this.setStatus('consist', 'error', err.message);
+    } finally {
+      await k.close().catch(() => {});
+      this.consistBusy = false;
+    }
   }
 
   async fetch(request) {
@@ -272,6 +341,10 @@ export class TrakzHub extends DurableObject {
       return t ? json(t) : new Response('Not found', { status: 404 });
     }
     if (url.pathname === '/api/status') return json(this.status());
+    if (url.pathname === '/api/consist') {
+      const keys = (url.searchParams.get('keys') || '').split(',').filter(Boolean).slice(0, 200);
+      return json(this.consist.lookup(keys));
+    }
     if (url.pathname === '/api/trust') {
       const keys = (url.searchParams.get('keys') || '').split(',').filter(Boolean).slice(0, 600);
       return json(this.trust.lookup(keys));
