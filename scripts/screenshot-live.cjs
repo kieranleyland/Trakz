@@ -39,19 +39,27 @@ const fs = require('fs');
   await p.waitForTimeout(9000);
   await p.screenshot({ path: 'shots/10-route.png', timeout: 90_000 });
   console.log('route:', JSON.stringify(await p.evaluate(() => {
-    const rows = [...document.querySelectorAll('.board-list li.journey')];
-    return { rows: rows.length, live: rows.filter((r) => r.querySelector('.st')).length, sample: rows.slice(0, 4).map((r) => r.innerText.replace(/\s+/g, ' ')) };
+    const rows = [...document.querySelectorAll('.jp-list li.conn')];
+    return { rows: rows.length, live: rows.filter((r) => r.querySelector('.rt')).length, tube: rows.filter((r) => r.querySelector('.tchip.tube')).length, sample: rows.slice(0, 4).map((r) => r.innerText.replace(/\s+/g, ' ')) };
   })));
   // A journey that needs a change: Cambridge -> Brighton
   await p.goto(`${base}/#route/CBG/BTN`, { waitUntil: 'load', timeout: 60_000 });
   await p.waitForTimeout(15000);
-  const ch = p.locator('.journey.with-change').first();
-  if (await ch.count()) { await ch.click(); await p.waitForTimeout(500); }
-  await p.screenshot({ path: 'shots/12-route-change.png' });
-  console.log('route change:', JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.board-list li.journey')].slice(0, 6).map((r) => r.innerText.replace(/\s+/g, ' ')))));
+  console.log('route change:', JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.jp-list li.conn')].slice(0, 6).map((r) => r.innerText.replace(/\s+/g, ' ')))));
+  // Across London by Tube: Cambridge -> Waterloo, open a Tube connection
+  await p.goto(`${base}/#route/CBG/WAT`, { waitUntil: 'load', timeout: 60_000 });
+  await p.waitForTimeout(15000);
+  console.log('route CBG-WAT:', JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.jp-list li.conn')].slice(0, 5).map((r) => r.innerText.replace(/\s+/g, ' ')))));
+  const tc = p.locator('.conn:has(.tchip.tube)').first();
+  if (await tc.count()) {
+    await tc.click();
+    await p.waitForTimeout(800);
+    console.log('tube detail:', (await p.textContent('.tl')).replace(/\s+/g, ' ').slice(0, 500));
+  }
+  await p.screenshot({ path: 'shots/12-route-change.png', timeout: 90_000 });
   await p.goto(`${base}/#route/CBG/LDS`, { waitUntil: 'load', timeout: 60_000 });
   await p.waitForTimeout(15000);
-  console.log('route CBG-LDS:', JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.board-list li.journey')].slice(0, 5).map((r) => r.innerText.replace(/\s+/g, ' ')))));
+  console.log('route CBG-LDS:', JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.jp-list li.conn')].slice(0, 5).map((r) => r.innerText.replace(/\s+/g, ' ')))));
   await p.goto(base, { waitUntil: 'load', timeout: 60_000 });
   await p.waitForTimeout(7000);
   await p.screenshot({ path: 'shots/11-desktop-home.png' });
