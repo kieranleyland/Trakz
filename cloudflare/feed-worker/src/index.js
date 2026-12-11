@@ -93,7 +93,8 @@ export class TrakzHub extends DurableObject {
     return {
       feed: this.feeds.td,
       trust: this.feeds.trust,
-      consist: { ...this.feeds.consist, trains: this.consist.trains.size },
+      consist: { ...this.feeds.consist, trains: this.consist.trains.size, busy: this.consistBusy, last: this.lastConsist || null },
+      alarm: { last: this.lastAlarm || null, rotated: this.lastRotate || null },
       tracker: this.tracker.summary(),
       locations: { ...this.locations.stats, builtAt: this.locations.builtAt || null },
       now: Date.now(),
@@ -263,6 +264,7 @@ export class TrakzHub extends DurableObject {
 
   // Watchdog: wakes the object if it was evicted, and keeps the feeds connected.
   async alarm() {
+    this.lastAlarm = Date.now();
     await this.loadIndex();
     await this.ensureRunning();
     if (this.running && Date.now() - this.lastRotate >= (Number(this.env.TRAKZ_ROTATE_MS) || ROTATE_MS)) this.rotate();
