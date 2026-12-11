@@ -274,7 +274,7 @@ function renderStatus(s) {
   const pill = $('#statuspill');
   let cls = 'warn';
   let text = 'Connecting…';
-  if (!socketOpen()) { cls = 'err'; text = 'Reconnecting…'; }
+  if (!socketOpen()) { cls = 'err'; text = "Offline, retrying…"; }
   else if (s) {
     const silent = s.tracker.lastMessageAt ? (s.now - s.tracker.lastMessageAt) / 1000 : Infinity;
     if (s.feed.state === 'no-credentials') { cls = 'err'; text = 'Feed not configured'; }
@@ -282,7 +282,7 @@ function renderStatus(s) {
       cls = 'ok';
       const n = s.tracker.placed + (s.tracker.reportOnly || 0);
       text = `${n.toLocaleString()} live`;
-    } else text = s.feed.state === 'connected' ? 'Waiting for data…' : 'Reconnecting to Network Rail…';
+    } else text = s.feed.state === 'connected' ? 'Waiting for data…' : "Live map reconnecting…";
   }
   pill.className = `statuspill ${cls}`;
   pill.innerHTML = `<i></i><span>${esc(text)}</span>`;
