@@ -80,8 +80,20 @@ const fs = require('fs');
   for (const pg of [p, sp, tp]) await pg.close().catch(() => {});
   const m = await b.newPage({ ...devices['Pixel 7'] });
   watch(m, 'mobile');
-  await m.goto(`${base}/#station/WIM`, { waitUntil: 'networkidle' });
+  await m.goto(`${base}/#station/${process.env.SHOT_CRS || 'CBG'}`, { waitUntil: 'networkidle' });
   await m.waitForTimeout(9000);
+  // Board summary: statuses, live platforms, reasons and disruption notices
+  console.log('board:', JSON.stringify(await m.evaluate(() => {
+    const rows = [...document.querySelectorAll('.board-list li.call')];
+    return {
+      rows: rows.length,
+      withStatus: rows.filter((r) => r.querySelector('.st')?.textContent).length,
+      reasons: rows.filter((r) => r.querySelector('.reason')).length,
+      platChanges: rows.filter((r) => r.querySelector('.plat.changed')).length,
+      notices: document.querySelectorAll('.disruption p').length,
+      sample: rows.slice(0, 40).map((r) => [r.querySelector('.when b')?.textContent, r.querySelector('.st')?.textContent, r.querySelector('.what b')?.textContent, r.querySelector('.reason')?.textContent].filter(Boolean).join(' | ')).filter((x) => /Exp|Delayed|Cancelled|reason|by/.test(x)).slice(0, 8),
+    };
+  })));
   await m.screenshot({ path: 'shots/4-mobile-board.png', timeout: 90_000 });
   await m.goto(`${base}/`, { waitUntil: 'networkidle' });
   await m.waitForTimeout(6000);
