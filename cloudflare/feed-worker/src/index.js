@@ -284,14 +284,19 @@ export class TrakzHub extends DurableObject {
     });
     const changed = new Map();
     let read = 0;
+    let step = 'connecting';
+    const timer = setTimeout(() => { k.close().catch(() => {}); }, CONSIST_BUDGET_MS + 25_000); // never hang the alarm
     try {
+      this.setStatus('consist', 'reading', step);
       const parts = await k.init();
+      step = `metadata ok (${parts.length} partitions)`;
       let offsets = { ...(this.consistOffsets || {}) };
       const missing = parts.filter((p) => offsets[p] === undefined);
       if (missing.length) {
         const earliest = await k.offsetsAt(-2); // the feed keeps a few hours: read all of it
         for (const p of missing) offsets[p] = earliest[p];
       }
+      step = 'offsets ok';
       const t0 = Date.now();
       for (;;) {
         const r = await k.poll(offsets, { maxWait: 300 });
@@ -313,8 +318,9 @@ export class TrakzHub extends DurableObject {
       for (let i = 0; i < gone.length; i += 128) await this.ctx.storage.delete(gone.slice(i, i + 128).map((x) => `cs:${x}`));
       this.setStatus('consist', 'ok', `${read} messages read, ${changed.size} trains updated`);
     } catch (err) {
-      this.setStatus('consist', 'error', err.message);
+      this.setStatus('consist', 'error', `${err.message} (after: ${step})`);
     } finally {
+      clearTimeout(timer);
       await k.close().catch(() => {});
       this.consistBusy = false;
     }

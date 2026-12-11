@@ -55,7 +55,7 @@ jobs:
           echo "--- tail: non-ok events"
           jq -c 'select(.outcome != "ok") | {t: (.eventTimestamp/1000 | todate), outcome, exceptions: [.exceptions[]? | .message], logs: [.logs[]? | .message | tostring | .[0:200]]}' /tmp/tail.json 2>/dev/null | head -20
           echo "--- tail: hub log lines"
-          jq -r '.logs[]? | "\(.timestamp/1000 | todate) \(.message | tostring | .[0:200])"' /tmp/tail.json 2>/dev/null | grep -E "hub\]|restored|loaded|failed|error" | head -30
+          jq -r '.logs[]? | "\(.timestamp/1000 | todate) \(.message | tostring | .[0:200])"' /tmp/tail.json 2>/dev/null | grep -E "hub\]|consist\]|restored|loaded|failed|error" | head -40
           tail -5 /tmp/tail.err
       - name: Payload sizes and timings
         continue-on-error: true
