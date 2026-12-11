@@ -4,6 +4,7 @@ import { esc, operatorName, classLabel, fmtWall, fmtUk, ago, wallNow, wallDate, 
 import { service, guessService, ttIndex, callStates } from './timetable.js';
 import { fetchTrust, fetchTrain } from './live.js';
 import { statusFor } from './board.js';
+import { ldbDepartures, matchService, stopEntries } from './ldb.js';
 
 const panel = { el: null, id: null, svc: null, key: null, live: null, timer: null, token: 0 };
 
@@ -45,6 +46,8 @@ export async function openTrain(el, { id = null, uid = null, date = null } = {})
   panel.id = id;
   panel.svc = null;
   panel.live = null;
+  panel.ldbAt = null;
+  panel.ldbReason = null;
   panel.lookedUp = false;
   panel.key = uid && date ? `${uid}@${date}` : null;
   render();
@@ -78,6 +81,39 @@ async function refreshLive() {
   if (!keys.length) return;
   const got = await fetchTrust(keys);
   panel.live = got[panel.key] || got[idKey] || null;
+  await refreshLdb().catch(() => {});
+}
+
+/** Darwin live times for the stops still to come: look the train up on its next station's board. */
+async function refreshLdb() {
+  const svc = panel.svc;
+  if (!svc) return;
+  const now = wallNow();
+  const live = panel.live;
+  const departed = (c) => (state.stationByCrs.get(c.crs)?.sx || []).some((sx) => live?.seen?.[sx]?.d || live?.seen?.[sx]?.p);
+  const tries = [];
+  for (let i = 0; i < svc.calls.length - 1 && tries.length < 2; i++) {
+    const c = svc.calls[i];
+    if (c.isPass || !c.crs || c.depW === null || c.depW < now - 120 * 60_000 || departed(c)) continue;
+    tries.push(i);
+  }
+  const token = panel.token;
+  for (const i of tries) {
+    const c = svc.calls[i];
+    const got = await ldbDepartures(c.crs, c.depW - 5 * 60_000, c.depW + 10 * 60_000);
+    if (token !== panel.token || panel.svc !== svc) return;
+    const m = got && matchService(got.services, c.depW, svc.calls.at(-1).name);
+    if (!m) continue;
+    const byCrs = stopEntries(m, c.crs);
+    const at = new Map();
+    for (let j = i; j < svc.calls.length; j++) {
+      const e = !svc.calls[j].isPass && byCrs.get(svc.calls[j].crs);
+      if (e) at.set(j, e);
+    }
+    panel.ldbAt = at;
+    panel.ldbReason = m.r;
+    return;
+  }
 }
 
 function punctuality(d, live) {
@@ -153,7 +189,7 @@ export function render() {
       }
       const st = c.crs ? state.stationByCrs.get(c.crs) : null;
       const mode = i === svc.calls.length - 1 || cstates[i] === 'terminates' ? 'arr' : 'dep';
-      return statusFor({ ...c, flags: svc.flags, startW: first.depW ?? now }, mode, live, st?.sx || [], cstates[i]);
+      return statusFor({ ...c, flags: svc.flags, startW: first.depW ?? now }, mode, live, st?.sx || [], cstates[i], panel.ldbAt?.get(i));
     });
     // Everything before the last reported stop has been passed, even without its own report
     let lastDone = -1;
@@ -163,7 +199,7 @@ export function render() {
       if (c.isPass && !showPasses) return '';
       const mode = i === svc.calls.length - 1 ? 'arr' : 'dep';
       let s = statuses[i];
-      const cancelled = cstates[i] === 'cancelled' || svc.flags.includes('C');
+      const cancelled = cstates[i] === 'cancelled' || svc.flags.includes('C') || Boolean(panel.ldbAt?.get(i)?.x);
       const passed = !cancelled && (s.done || i < lastDone || Boolean(live?.t));
       if (passed && !s.done) s = { text: '', cls: '' };
       if (cstates[i] === 'terminates' && !s.done) s = { text: 'Terminates here', cls: 'bad' };
@@ -184,7 +220,7 @@ export function render() {
           <span class="dot" aria-hidden="true"></span>
           <span class="time"><b>${fmtWall(sched)}</b>${s.text ? `<small class="st ${s.cls}">${esc(s.text.replace(/^(Dep|Arr) /, ''))}</small>` : ''}</span>
           <span class="name">${c.crs ? `<button class="link" data-crs="${esc(c.crs)}">${esc(c.name)}</button>` : esc(c.name)}</span>
-          <span class="plat">${c.plat ? `Plat ${esc(c.plat)}` : ''}</span>
+          <span class="plat">${(panel.ldbAt?.get(i)?.plat || c.plat) ? `Plat ${esc(panel.ldbAt?.get(i)?.plat || c.plat)}` : ''}</span>
         </li>`;
     }).join('');
   }
@@ -228,6 +264,7 @@ export function render() {
         : t?.precision === 'report' ? 'Not found in the timetable.'
         : t ? 'Not matched to a timetabled service yet. Details appear once it reports to Network Rail\'s train movements feed.'
         : 'Timetable not found for this train.'}</p>`}
+    ${panel.ldbReason ? `<p class="note bad">${esc(panel.ldbReason)}.</p>` : ''}
     ${d?.cancelled ? `<p class="note bad">Cancelled${d.cancelAt ? ` at ${esc(d.cancelAt)}` : ''}${d.cancelReason ? ` (reason code ${esc(d.cancelReason)})` : ''}.</p>` : ''}
     <details class="more">
       <summary>Technical details</summary>

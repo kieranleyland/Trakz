@@ -40,6 +40,8 @@ jobs:
       DARWIN_KAFKA_GROUP: ${{ secrets.DARWIN_KAFKA_GROUP }}
       DARWIN_KAFKA_SASL: ${{ secrets.DARWIN_KAFKA_SASL }}
       DARWIN_VM_HOST: ${{ secrets.DARWIN_VM_HOST }}
+      RDM_LDB_KEY: ${{ secrets.RDM_LDB_KEY }}
+      RDM_LDB_URL: ${{ secrets.RDM_LDB_URL }}
     steps:
       - name: Check secrets
         id: check
@@ -203,6 +205,13 @@ jobs:
         run: |
           printf 'https://%s.sslip.io' "$(echo "$DARWIN_VM_HOST" | tr . -)" | npx wrangler pages secret put DARWIN_URL --project-name trakz
           printf '%s' "trakz-darwin:$DARWIN_KAFKA_PASSWORD" | sha256sum | cut -c1-40 | tr -d '\n' | npx wrangler pages secret put DARWIN_KEY --project-name trakz
+
+      # Live departures (Rail Data Marketplace Live Departure Board API): key + endpoint for /api/ldb
+      - name: Live departures key for the site
+        if: steps.check.outputs.ok == 'true' && env.RDM_LDB_KEY != ''
+        run: |
+          printf '%s' "$RDM_LDB_KEY" | npx wrangler pages secret put RDM_LDB_KEY --project-name trakz
+          printf '%s' "$RDM_LDB_URL" | npx wrangler pages secret put RDM_LDB_URL --project-name trakz
 
       - name: Create Pages project (first run only)
         if: steps.check.outputs.ok == 'true'

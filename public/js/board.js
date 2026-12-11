@@ -3,6 +3,7 @@ import { state, emit } from './state.js';
 import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, HEADCODE_MATCH_KM, MINOR_DELAY_MIN, MAJOR_DELAY_MIN } from './util.js';
 import { stationCalls, ttIndex, service, callStates } from './timetable.js';
 import { fetchTrust } from './live.js';
+import { ldbDepartures, matchService, departureEntry } from './ldb.js';
 
 const board = {
   crs: null,
@@ -12,6 +13,8 @@ const board = {
   calls: [],
   live: {},
   cstate: {}, // key -> per-station cancellation state (see callStates)
+  ldb: {}, // key -> live departure status (Darwin, departures only)
+  msgs: [], // disruption messages for the station
   timer: null,
   el: null,
 };
@@ -34,6 +37,8 @@ export async function openBoard(el, crs) {
     board.calls = [];
     board.live = {};
     board.cstate = {};
+    board.ldb = {};
+    board.msgs = [];
   }
   render(true);
   await load();
@@ -91,9 +96,33 @@ function visibleCalls() {
   return board.calls.filter((x) => x[field] !== null && x[field] >= from && x[field] <= to).sort((a, b) => a[field] - b[field]);
 }
 
+let crsByName = null;
+const destCrsOf = (name) => {
+  if (!crsByName) {
+    crsByName = new Map();
+    for (const [crs, st] of state.stationByCrs) crsByName.set(st.n, crs);
+  }
+  return crsByName.get(name) || null;
+};
+
+/** Live departures (Darwin): expected times, platforms, cancellations, reasons. */
+async function refreshLdb(calls) {
+  if (board.mode !== 'dep') return;
+  const crs = board.crs;
+  const c = center();
+  const got = await ldbDepartures(crs, c - board.half * HOUR, c + board.half * HOUR);
+  if (!got || crs !== board.crs) return;
+  board.msgs = got.msgs;
+  for (const call of calls) {
+    const e = departureEntry(matchService(got.services, call.depW, call.dest, destCrsOf));
+    if (e) board.ldb[call.key] = e;
+  }
+}
+
 async function refreshLive() {
   const calls = visibleCalls();
   if (!calls.length) return;
+  const ldb = refreshLdb(calls).catch(() => {});
   // Timetable ID first; for trains on the map, also their TRUST ID (works even if the hub
   // missed the train's activation and so can't link it to the timetable)
   const findTrain = liveTrainIndex();
@@ -117,17 +146,21 @@ async function refreshLive() {
     const i = svc.calls.findIndex((x) => !x.isPass && x.crs === board.crs);
     board.cstate[c.key] = i >= 0 ? states[i] : null;
   }));
+  await ldb;
 }
 
-export function statusFor(call, mode, live, stanoxes, cstate) {
-  const now = wallNow();
+const lateCls = (v) => (v >= MAJOR_DELAY_MIN ? 'late' : v >= MINOR_DELAY_MIN ? 'warn' : 'ok');
+
+/** ldb: live status from Darwin for this stop ({x, delayed, late, done}), preferred over TRUST estimates. */
+export function statusFor(call, mode, live, stanoxes, cstate, ldb) {
   const sched = mode === 'dep' ? call.depW : call.arrW;
   if (call.flags.includes('C')) return { text: 'Cancelled', cls: 'bad' };
+  if (ldb?.x) return { text: 'Cancelled', cls: 'bad' };
   // Cancelled only from part-way, or starting later: decided per stop (cstate)
   if (cstate === 'cancelled') return { text: 'Cancelled', cls: 'bad' };
   if (cstate === 'terminates' && mode === 'dep') return { text: 'Terminates here', cls: 'bad' };
   if (cstate === 'starts' && mode === 'arr') return { text: 'Starts here', cls: 'bad' };
-  if (live?.x && cstate === undefined) return { text: 'Cancelled', cls: 'bad' };
+  if (live?.x && cstate === undefined && !ldb) return { text: 'Cancelled', cls: 'bad' };
   if (live) {
     let actual = null;
     for (const sx of stanoxes) {
@@ -138,8 +171,16 @@ export function statusFor(call, mode, live, stanoxes, cstate) {
     }
     if (actual) {
       const late = Math.round((actual - sched) / 60_000);
-      return { text: `${mode === 'dep' ? 'Dep' : 'Arr'} ${fmtWall(actual)}`, cls: late >= MAJOR_DELAY_MIN ? 'late' : late >= MINOR_DELAY_MIN ? 'warn' : 'ok', done: true };
+      return { text: `${mode === 'dep' ? 'Dep' : 'Arr'} ${fmtWall(actual)}`, cls: lateCls(late), done: true };
     }
+  }
+  if (ldb) {
+    if (ldb.done) return { text: `${mode === 'dep' ? 'Dep' : 'Arr'} ${fmtWall(sched + ldb.late * 60_000)}`, cls: lateCls(ldb.late), done: true };
+    if (ldb.delayed) return { text: 'Delayed', cls: 'late' };
+    if (ldb.late > 0) return { text: `Exp ${fmtWall(sched + ldb.late * 60_000)}`, cls: lateCls(ldb.late) };
+    return { text: 'On time', cls: 'ok' };
+  }
+  if (live) {
     const v = live.v ?? 0;
     if (v > 0) return { text: `Exp ${fmtWall(sched + v * 60_000)}`, cls: v >= MAJOR_DELAY_MIN ? 'late' : v >= MINOR_DELAY_MIN ? 'warn' : 'ok' };
     return { text: 'On time', cls: 'ok' };
@@ -188,7 +229,11 @@ function render(scroll = false) {
       listHtml += '<li class="now-line" aria-hidden="true"><span>Now ' + fmtWall(now) + '</span></li>';
       nowMarked = true;
     }
-    const s = statusFor(call, board.mode, board.live[call.key], stanoxes, board.cstate[call.key]);
+    const ld = board.mode === 'dep' ? board.ldb[call.key] : null;
+    const s = statusFor(call, board.mode, board.live[call.key], stanoxes, board.cstate[call.key], ld);
+    const plat = ld?.plat || call.plat;
+    const platChanged = ld?.plat && call.plat && ld.plat !== call.plat;
+    const reason = ld?.reason && (s.cls === 'bad' || s.cls === 'late' || s.cls === 'warn') ? ld.reason : '';
     const trainId = findTrain(call);
     const place = board.mode === 'dep' ? call.dest : call.origin;
     const sameStation = place === st?.n;
@@ -198,8 +243,9 @@ function render(scroll = false) {
         <div class="what">
           <b>${esc(sameStation ? (board.mode === 'dep' ? `${call.dest} (terminates)` : `${call.origin} (starts)`) : place)}</b>
           <span>${esc(operatorName(call.atoc))}${call.flags.includes('B') ? ' · <em>Bus</em>' : ''}${trainId ? ' · <i class="livedot" title="On the map"></i>live' : ''}</span>
+          ${reason ? `<span class="reason">${esc(reason)}</span>` : ''}
         </div>
-        <div class="plat" title="Platform">${call.plat ? esc(call.plat) : ''}</div>
+        <div class="plat ${platChanged ? 'changed' : ''}" title="${platChanged ? `Platform changed from ${esc(call.plat)}` : 'Platform'}">${plat ? esc(plat) : ''}</div>
       </li>`;
   }
   const { mode, half } = board;
@@ -233,13 +279,14 @@ function render(scroll = false) {
       ${[1, 2, 3, 4].map((h) => `<button class="chip ${h === half ? 'on' : ''}" data-half="${h}" aria-label="${h} hours either side">${h} h</button>`).join('')}
     </div>
     <label class="switch"><input type="checkbox" data-act="others" ${state.showOthers ? '' : 'checked'}> Only show trains calling here on the map</label>
+    ${mode === 'dep' && board.msgs.length ? `<details class="disruption"><summary>${board.msgs.length === 1 ? 'Disruption notice' : `${board.msgs.length} disruption notices`}</summary>${board.msgs.map((m) => `<p>${esc(m)}</p>`).join('')}</details>` : ''}
     <ul class="board-list">${
       board.loading && !board.calls.length ? '<li class="empty">Loading timetable…</li>'
       : board.error ? `<li class="empty">Couldn't load the timetable (${esc(board.error)}).</li>`
       : board.noData ? '<li class="empty">No timetable available for this date yet.</li>'
       : listHtml || `<li class="empty">No ${mode === 'dep' ? 'departures' : 'arrivals'} between ${fmtWall(from)} and ${fmtWall(to)}.</li>`
     }</ul>
-    <p class="fineprint">Timetable: Network Rail SCHEDULE. Live times: TRUST. Times are UK time.</p>`;
+    <p class="fineprint">Timetable: Network Rail SCHEDULE. Live times: National Rail Darwin (departures) and Network Rail TRUST. Times are UK time.</p>`;
   wire(el);
   if (scroll) {
     // Put "now" just under the pinned header, with a couple of earlier trains visible

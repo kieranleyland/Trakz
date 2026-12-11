@@ -200,6 +200,12 @@ button { font: inherit; color: inherit; letter-spacing: inherit; }
   font: 500 16px/24px var(--font); background: var(--md-primary-container); color: var(--md-on-primary-container); font-variant-numeric: tabular-nums;
 }
 .plat:empty { background: none; }
+.plat.changed { background: var(--md-tertiary-container, #ffd8e4); color: var(--md-on-tertiary-container, #31111d); outline: 2px solid var(--warn); }
+.what .reason { display: block; font-size: 12px; line-height: 16px; color: var(--late); margin-top: 2px; }
+.calls .reason { display: block; font-size: 12px; line-height: 16px; color: var(--late); }
+.disruption { margin: 8px 16px; padding: 8px 12px; border-radius: 12px; background: var(--md-error-container); color: var(--md-on-error-container); font-size: 14px; }
+.disruption summary { cursor: pointer; font-weight: 500; }
+.disruption p { margin: 8px 0 0; line-height: 20px; }
 .now-line { display: flex; align-items: center; gap: 8px; color: var(--md-primary); font: 500 12px/16px var(--font); letter-spacing: .5px; padding: 6px 16px; }
 .now-line::before, .now-line::after { content: ""; flex: 1; height: 2px; background: var(--md-primary); border-radius: 1px; }
 .empty { color: var(--md-on-surface-variant); text-align: center; padding: 32px 16px; list-style: none; }
