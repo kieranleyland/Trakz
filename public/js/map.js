@@ -2,7 +2,7 @@
 // Mapbox GL map: background style, stations layer, live trains layer (smoothly animated), trail.
 import { state, emit, isApprox, callsAtSelected, trainVisible } from './state.js';
 import { wallNow, storage, esc, punctualityOf, PUNCTUALITY } from './util.js';
-import { route, pathFn, snapPoint } from './rail.js';
+import { route, pathFn, snapPoint, meters } from './rail.js';
 
 export const STYLES = {
   streets: { label: 'Streets', url: 'mapbox://styles/mapbox/streets-v12' },
@@ -61,7 +61,7 @@ export function initMap(container, cfg) {
   });
   map.on('error', (e) => console.warn('[map]', e.error?.message || e));
   map.on('moveend', () => {
-    if (map.getZoom() >= SNAP_ZOOM) queueRefresh();
+    if (map.getZoom() >= ESTIMATE_ZOOM) queueRefresh();
     // Signals layer on but nothing mapped here: say so (OpenStreetMap coverage is patchy)
     if (overlayOn('signals') && map.getZoom() >= 12 && map.getLayer('signals')) {
       map.once('idle', () => {
@@ -264,21 +264,53 @@ export function refreshStations() {
 const snapped = new Map(); // "lon,lat,radius" -> [lon, lat] | null (pending: undefined)
 const SNAP_ZOOM = 9.5;
 const FOLLOW_ZOOM = 11; // from here, every train in view moves along the track
+const ESTIMATE_ZOOM = 8; // estimates can be a km or more off: put them on the track from further out
 function displayPos(t, selId) {
   const raw = [t.lon, t.lat];
-  const radius = t.precision === 'estimated' || t.precision === 'approx' ? 3000 : 400;
-  const key = `${t.lon},${t.lat},${radius}`;
+  const est = t.precision === 'estimated';
+  const radius = est || t.precision === 'approx' ? 3000 : 400;
+  const key = `${t.lon},${t.lat},${radius},${est ? t.location : ''}`;
   if (snapped.has(key)) return snapped.get(key) || raw;
-  const visible = t.id === selId || (ready && map.getZoom() >= SNAP_ZOOM && map.getBounds().contains(raw));
+  const visible = t.id === selId || (ready && map.getZoom() >= (est ? ESTIMATE_ZOOM : SNAP_ZOOM) && map.getBounds().contains(raw));
   if (!visible) return raw;
   if (snapped.size > 20_000) snapped.clear();
   snapped.set(key, null);
-  snapPoint(raw, radius).then((pt) => {
+  (est ? alongSegment(t).then((pt) => pt || snapPoint(raw, radius)) : snapPoint(raw, radius)).then((pt) => {
     if (!pt) return;
     snapped.set(key, pt);
     queueRefresh(t.id);
   }).catch(() => {});
   return raw;
+}
+
+// Estimated positions are placed on the straight line between the two places in their label
+// ("Hitchin – Stevenage"). Put them the same fraction of the way along the railway between those places.
+let stationByName = null;
+const stationNamed = (n) => {
+  stationByName ??= new Map(state.stations.map((st) => [st.n.toLowerCase(), st]));
+  return stationByName.get(n.trim().toLowerCase()) || null;
+};
+const segmentPaths = new Map(); // "CRS|CRS" -> Promise(pathFn | null)
+const MAX_ESTIMATE_SHIFT_M = 6000;
+async function alongSegment(t) {
+  const names = (t.location || '').split(' – ');
+  if (names.length !== 2) return null;
+  const a = stationNamed(names[0]);
+  const b = stationNamed(names[1]);
+  if (!a || !b || a === b) return null;
+  const A = [a.lo, a.la];
+  const B = [b.lo, b.la];
+  const k = `${a.c}|${b.c}`;
+  if (!segmentPaths.has(k)) segmentPaths.set(k, route(A, B).then((c) => (c ? pathFn(c) : null), () => null));
+  const along = await segmentPaths.get(k);
+  if (!along) return null;
+  const cos = Math.cos((t.lat * Math.PI) / 180);
+  const dx = (B[0] - A[0]) * cos, dy = B[1] - A[1];
+  const px = (t.lon - A[0]) * cos, py = t.lat - A[1];
+  const len2 = dx * dx + dy * dy;
+  if (!len2) return null;
+  const pt = along(Math.max(0, Math.min(1, (px * dx + py * dy) / len2)));
+  return meters([t.lon, t.lat], pt) <= MAX_ESTIMATE_SHIFT_M ? pt : null;
 }
 let refreshQueued = null; // null: nothing queued; Set: these trains; 'all': everything
 function queueRefresh(id = null) {

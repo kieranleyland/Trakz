@@ -17,7 +17,7 @@ const { chromium } = require('playwright');
     const map = getMap();
     const all = [...state.trains.values()].filter((t) => t.lat !== null && t.lat !== undefined);
     const pick = [];
-    for (const prec of ['berth', 'estimated', 'approx', 'report', 'origin', 'signal']) pick.push(...all.filter((t) => t.precision === prec).slice(0, 6));
+    for (const prec of ['berth', 'estimated', 'approx', 'report', 'origin', 'signal']) pick.push(...all.filter((t) => t.precision === prec).slice(0, prec === 'estimated' ? 20 : 4));
     if (want) pick.unshift(...all.filter((t) => t.descr === want));
     const out = [];
     for (const t of pick) {
@@ -32,7 +32,7 @@ const { chromium } = require('playwright');
       const snap3k = await snapPoint(raw, 3000);
       const onTrack = drawn ? await snapPoint(drawn, 3000) : null;
       out.push({
-        descr: t.descr, prec: t.precision, raw2track: snap3k ? Math.round(meters(raw, snap3k)) : null,
+        descr: t.descr, prec: t.precision, loc: t.location, raw2track: snap3k ? Math.round(meters(raw, snap3k)) : null,
         drawn2track: drawn && onTrack ? Math.round(meters(drawn, onTrack)) : null,
         drawn2raw: drawn ? Math.round(meters(drawn, raw)) : null, snapped400: Boolean(snap400), found: Boolean(drawn),
       });
@@ -40,5 +40,7 @@ const { chromium } = require('playwright');
     return out;
   }, want);
   for (const r of res) console.log(JSON.stringify(r));
+  const est = res.filter((r) => r.prec === 'estimated' && r.found);
+  console.log(`estimated: ${est.length} drawn, ${est.filter((r) => r.drawn2track <= 5).length} on the track (within 5 m), ${est.filter((r) => r.drawn2track > 25).length} more than 25 m off`);
   await b.close();
 })();
