@@ -182,7 +182,7 @@ export function render() {
       return `
         <li class="${passed ? 'passed' : ''} ${cancelled ? 'cancelled' : ''} ${cur}">
           <span class="dot" aria-hidden="true"></span>
-          <span class="time"><b>${fmtWall(sched)}</b>${s.text ? `<small class="st ${s.cls}">${esc(s.text.replace(/^(Departed|Arrived) /, ''))}</small>` : ''}</span>
+          <span class="time"><b>${fmtWall(sched)}</b>${s.text ? `<small class="st ${s.cls}">${esc(s.text.replace(/^(Dep|Arr) /, ''))}</small>` : ''}</span>
           <span class="name">${c.crs ? `<button class="link" data-crs="${esc(c.crs)}">${esc(c.name)}</button>` : esc(c.name)}</span>
           <span class="plat">${c.plat ? `Plat ${esc(c.plat)}` : ''}</span>
         </li>`;

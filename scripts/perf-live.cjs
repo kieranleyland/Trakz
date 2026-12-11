@@ -29,9 +29,14 @@ const { chromium, devices } = require('playwright');
       new PerformanceObserver((l) => { for (const e of l.getEntries()) { total += e.duration; n++; worst = Math.max(worst, e.duration); } }).observe({ type: 'longtask', buffered: true });
       setTimeout(() => res({ longTasks: n, longTaskMs: Math.round(total), worstMs: Math.round(worst) }), 10000);
     }));
+    const ours = await p.evaluate(() => {
+      const q = window.__trakzPerf || {};
+      return { refreshes: q.refreshes, refreshMs: Math.round(q.refreshMs || 0), animFrames: q.frames, animMs: Math.round(q.frameMs || 0) };
+    });
     const res = await p.evaluate(() => performance.getEntriesByType('resource').filter((e) => e.duration > 300).map((e) => `${new URL(e.name).pathname.slice(0, 40)} ${Math.round(e.startTime)}+${Math.round(e.duration)}ms`).slice(0, 12));
     console.log(`== ${label}: ${JSON.stringify(marks)}`);
     console.log(`   main thread over the next 10 s: ${JSON.stringify(jank)}`);
+    console.log(`   of which our map code (since load): ${JSON.stringify(ours)}`);
     console.log(`   slow requests: ${res.join(' | ')}`);
     await ctx.close();
   }

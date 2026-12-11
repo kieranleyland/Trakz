@@ -354,7 +354,12 @@ const kick = () => { if (!rafId) rafId = requestAnimationFrame(frame); };
  * Update the trains on the map. With `changed` (ids), only those trains are recomputed and sent to
  * the map; without, everything is rebuilt (filters, selection or view changed).
  */
+const perf = (window.__trakzPerf = { refreshMs: 0, refreshes: 0, frameMs: 0, frames: 0 });
 export function refreshTrains(changed = null, removed = []) {
+  const t0 = performance.now();
+  try { refreshTrainsInner(changed, removed); } finally { perf.refreshMs += performance.now() - t0; perf.refreshes++; }
+}
+function refreshTrainsInner(changed, removed) {
   const now = performance.now();
   const nowWall = wallNow();
   const selId = state.view.type === 'train' ? state.view.id : null;
@@ -386,6 +391,10 @@ export function refreshTrains(changed = null, removed = []) {
 }
 
 function frame(ts) {
+  const t0 = performance.now();
+  try { frameInner(ts); } finally { perf.frameMs += performance.now() - t0; perf.frames++; }
+}
+function frameInner(ts) {
   rafId = 0;
   if (!animating.size) return;
   if (ts - lastFrame >= 120) {

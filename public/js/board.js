@@ -138,7 +138,7 @@ export function statusFor(call, mode, live, stanoxes, cstate) {
     }
     if (actual) {
       const late = Math.round((actual - sched) / 60_000);
-      return { text: `${mode === 'dep' ? 'Departed' : 'Arrived'} ${fmtWall(actual)}`, cls: late >= MAJOR_DELAY_MIN ? 'late' : late >= MINOR_DELAY_MIN ? 'warn' : 'ok', done: true };
+      return { text: `${mode === 'dep' ? 'Dep' : 'Arr'} ${fmtWall(actual)}`, cls: late >= MAJOR_DELAY_MIN ? 'late' : late >= MINOR_DELAY_MIN ? 'warn' : 'ok', done: true };
     }
     const v = live.v ?? 0;
     if (v > 0) return { text: `Exp ${fmtWall(sched + v * 60_000)}`, cls: v >= MAJOR_DELAY_MIN ? 'late' : v >= MINOR_DELAY_MIN ? 'warn' : 'ok' };

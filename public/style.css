@@ -180,7 +180,7 @@ button { font: inherit; color: inherit; letter-spacing: inherit; }
 .timebar.small .chip[aria-pressed="true"]::before { display: none; }
 .board-list { list-style: none; margin: 4px -16px 0; padding: 0; }
 .board-list .call {
-  display: grid; grid-template-columns: 64px 1fr auto; gap: 16px; align-items: center; min-height: 72px; padding: 8px 24px 8px 16px;
+  display: grid; grid-template-columns: minmax(64px, auto) 1fr auto; gap: 16px; align-items: center; min-height: 72px; padding: 8px 24px 8px 16px;
   cursor: pointer; border-bottom: 1px solid var(--md-outline-variant);
 }
 .board-list .call.done { opacity: .6; }
