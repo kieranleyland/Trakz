@@ -19,3 +19,12 @@ for (const m of ['GetArrivalBoard', 'GetArrDepBoardWithDetails', 'GetDepBoardWit
   const r2 = await fetch(`${u.origin}${parts.join('/')}`, { headers: { 'x-apikey': key } });
   console.log(m, r2.status);
 }
+// The live site's endpoint
+for (const c of ['CBG', 'WIM']) {
+  const r = await fetch(`https://trakz.pages.dev/api/ldb/${c}?offset=0&window=60`);
+  const t = await r.text();
+  let j; try { j = JSON.parse(t); } catch { console.log('site', c, r.status, t.slice(0, 200)); continue; }
+  if (j.error) { console.log('site', c, r.status, j); continue; }
+  console.log('site', c, r.status, 'services', j.s.length, 'msgs', j.msgs.length);
+  for (const s of j.s.filter((x) => x.x || x.etd !== 'On time').slice(0, 3)) console.log(' ', s.std, s.etd, s.plat, s.d, s.r, 'cp', s.cp.length, JSON.stringify(s.cp[0]));
+}
