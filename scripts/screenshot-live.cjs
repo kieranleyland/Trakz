@@ -37,7 +37,7 @@ const fs = require('fs');
   // Route finder: direct trains Cambridge -> London Kings Cross
   await p.goto(`${base}/#route/CBG/KGX`, { waitUntil: 'load', timeout: 60_000 });
   await p.waitForTimeout(9000);
-  await p.screenshot({ path: 'shots/10-route.png' });
+  await p.screenshot({ path: 'shots/10-route.png', timeout: 90_000 });
   console.log('route:', JSON.stringify(await p.evaluate(() => {
     const rows = [...document.querySelectorAll('.board-list li.journey')];
     return { rows: rows.length, live: rows.filter((r) => r.querySelector('.st')).length, sample: rows.slice(0, 4).map((r) => r.innerText.replace(/\s+/g, ' ')) };

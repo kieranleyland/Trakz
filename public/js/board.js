@@ -245,8 +245,10 @@ function expCell(s) {
 }
 
 /** Minutes past the expected time with no report yet (blank if unknown or reported). */
-function overdue(call, sA, sD, ld, live, now) {
-  if (!ld && !live) return 0;
+function overdue(call, sA, sD, ld, live, now, onMap) {
+  // Only trains TRUST is tracking and that are still running (on the map): Darwin alone can't
+  // tell "not reported yet" from "gone without a report"
+  if (!live || !onMap) return 0;
   if ([sA, sD].some((x) => x.cls === 'bad')) return 0;
   if (sD.done) return 0;
   const late = (ld?.late ?? live?.v ?? 0) * 60_000;
@@ -285,13 +287,13 @@ function render(scroll = false) {
     const sD = call.depW !== null ? statusFor(call, 'dep', live, stanoxes, cs, ld) : { text: '', cls: '' };
     const plat = ld?.plat || call.plat;
     const platChanged = ld?.plat && call.plat && ld.plat !== call.plat;
-    const od = overdue(call, sA, sD, ld, live, now);
+    const trainId = findTrain(call);
+    const od = overdue(call, sA, sD, ld, live, now, !!trainId);
     const reason = ld?.reason || '';
     const starts = call.arrW === null || call.origin === st?.n;
     const terms = call.depW === null || call.dest === st?.n;
     const cancelled = call.flags.includes('C') || (sA.cls === 'bad' && sD.cls === 'bad') || (sA.cls === 'bad' && call.depW === null) || (sD.cls === 'bad' && call.arrW === null);
     const done = (sD.done || (call.depW === null && sA.done));
-    const trainId = findTrain(call);
     body += `
       <tr class="call ${done ? 'done' : ''} ${cancelled ? 'cancelled' : ''}" data-key="${esc(call.key)}" tabindex="0">
         <td class="t">${call.arrW !== null ? fmtWall(call.arrW) : ''}</td>
