@@ -95,6 +95,13 @@ const fs = require('fs');
     };
   })));
   await m.screenshot({ path: 'shots/4-mobile-board.png', timeout: 90_000 });
+  const mlive = m.locator('.board-list li.call', { hasText: 'live' }).first();
+  if (await mlive.count()) {
+    await mlive.click();
+    await m.waitForTimeout(7000);
+    await m.screenshot({ path: 'shots/9-mobile-train.png', timeout: 90_000 });
+    console.log('mobile train:', (await m.textContent('#panel-body')).replace(/\s+/g, ' ').slice(0, 300));
+  }
   await m.goto(`${base}/`, { waitUntil: 'networkidle' });
   await m.waitForTimeout(6000);
   await m.screenshot({ path: 'shots/5-mobile-home.png', timeout: 90_000 });
