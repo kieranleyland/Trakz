@@ -349,7 +349,7 @@ function renderNear() {
     const v = d.variation;
     const badge = d.cancelled ? 'Cancelled' : v > 0 ? `${v} min late` : v < 0 ? `${-v} min early` : v === 0 ? 'On time' : '';
     const key = `${d.uid}@${d.runDate}`;
-    const route = routeCache.get(key) || (d.origin ? `From ${d.origin}` : classLabel(t.descr[0]));
+    const route = routeCache.get(key) || (d.origin ? `From ${d.origin}` : t.location ? `Near ${t.location}` : classLabel(t.descr[0]));
     return `<li><button class="near-card ${i === 0 ? 'first' : ''}" data-id="${esc(t.id)}">
       <span class="top"><b>${esc(t.descr)}</b>${badge ? `<span class="delay-badge ${p === 'major' || d.cancelled ? 'late' : p === 'minor' ? 'warn' : 'ok'}">${esc(badge)}</span>` : ''}</span>
       <span class="route" data-route="${esc(key)}">${esc(route)}</span>
