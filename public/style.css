@@ -571,7 +571,14 @@ body.page-mode .sticky-head { background: var(--md-surface); backdrop-filter: no
   body.page-mode .statuspill { display: none; }
 }
 @media (min-width: 721px) {
-  body.page-mode .panel { padding-top: 136px; }
+  /* One full-width layout: a top bar (name, live count, search) over a centred column, no sidebar */
+  body.page-mode .panel { padding-top: 88px; }
+  body.page-mode .topbar { left: auto; right: 24px; top: 16px; width: min(420px, calc(100vw - 360px)); }
+  body.page-mode .statuspill { left: 120px; width: auto; justify-content: flex-start; top: 26px; }
+  body.page-mode::before {
+    content: ""; position: fixed; z-index: 11; left: 0; right: 0; top: 0; height: 84px;
+    background: var(--md-surface); border-bottom: 1px solid var(--md-outline-variant);
+  }
   body.page-mode .dock, body.page-mode .banner.toast { left: 50%; }
   body.page-mode .dock [data-tab="signals"] { display: none; }
   body.page-mode .statuspill { left: 120px; }
