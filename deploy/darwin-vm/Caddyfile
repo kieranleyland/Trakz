@@ -1,0 +1,4 @@
+{$SITE} {
+	encode gzip
+	reverse_proxy darwin:8080
+}

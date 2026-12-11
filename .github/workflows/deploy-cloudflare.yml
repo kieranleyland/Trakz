@@ -39,6 +39,7 @@ jobs:
       DARWIN_KAFKA_PASSWORD: ${{ secrets.DARWIN_KAFKA_PASSWORD }}
       DARWIN_KAFKA_GROUP: ${{ secrets.DARWIN_KAFKA_GROUP }}
       DARWIN_KAFKA_SASL: ${{ secrets.DARWIN_KAFKA_SASL }}
+      DARWIN_VM_HOST: ${{ secrets.DARWIN_VM_HOST }}
     steps:
       - name: Check secrets
         id: check
@@ -86,7 +87,8 @@ jobs:
       # Darwin container: redeploying restarts it (forecasts rebuild from the feed), so only when changed
       - name: Does the Darwin service need deploying?
         id: darwinchg
-        if: steps.check.outputs.ok == 'true' && env.DARWIN_KAFKA_BROKERS != ''
+        # Only when Darwin runs as a Cloudflare Container (needs Workers Paid): repo variable DARWIN_ON_CLOUDFLARE=1
+        if: steps.check.outputs.ok == 'true' && env.DARWIN_KAFKA_BROKERS != '' && vars.DARWIN_ON_CLOUDFLARE == '1'
         run: |
           if [ "${{ github.event_name }}" = workflow_dispatch ] || ! git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null \
              || git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" | grep -qE '^cloudflare/darwin/'; then
@@ -175,7 +177,7 @@ jobs:
           rm darwin-secrets.json
 
       - name: Link the site to the Darwin service (if it exists)
-        if: steps.check.outputs.ok == 'true'
+        if: steps.check.outputs.ok == 'true' && vars.DARWIN_ON_CLOUDFLARE == '1'
         run: |
           if npx wrangler deployments status -c cloudflare/darwin/wrangler.toml >/dev/null 2>&1; then
             printf '\n[[services]]\nbinding = "DARWIN_SVC"\nservice = "trakz-darwin"\n' >> wrangler.toml
@@ -192,6 +194,15 @@ jobs:
           TRAKZ_REFRESH: '1'
           TRAKZ_PREVIOUS_SITE: https://trakz.pages.dev
         run: npm run build:pages
+
+      # Darwin on our own server: tell the site where it is (address from the server's IP, derived key)
+      - name: Point the site at the Darwin server
+        if: steps.check.outputs.ok == 'true' && env.DARWIN_VM_HOST != ''
+        env:
+          DARWIN_VM_HOST: ${{ secrets.DARWIN_VM_HOST }}
+        run: |
+          printf 'https://%s.sslip.io' "$(echo "$DARWIN_VM_HOST" | tr . -)" | npx wrangler pages secret put DARWIN_URL --project-name trakz
+          printf '%s' "trakz-darwin:$DARWIN_KAFKA_PASSWORD" | sha256sum | cut -c1-40 | tr -d '\n' | npx wrangler pages secret put DARWIN_KEY --project-name trakz
 
       - name: Create Pages project (first run only)
         if: steps.check.outputs.ok == 'true'

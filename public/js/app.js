@@ -227,6 +227,24 @@ function renderHomeStats() {
   el.textContent = `${n.toLocaleString()} train${n === 1 ? '' : 's'} on the map · ${s.tracker.areas} signalling areas · ${withDetails.toLocaleString()} with live running info`;
 }
 
+// ---------- Snackbar ----------
+let toastTimer = 0;
+on('toast', (text) => {
+  let el = $('#toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toast';
+    el.className = 'banner toast';
+    el.setAttribute('role', 'status');
+    document.body.append(el);
+  }
+  if (el.textContent === text && !el.hidden) return;
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 4000);
+});
+
 // ---------- Start ----------
 function banner(html) {
   const b = $('#banner');

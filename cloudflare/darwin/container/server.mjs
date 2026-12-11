@@ -50,10 +50,15 @@ function start() {
 }
 start();
 
+const API_KEY = (process.env.TRAKZ_API_KEY || '').trim();
+
 http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   const json = (o, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
-  if (url.pathname === '/health' || url.pathname === '/ping' || url.pathname === '/') {
+  if (url.pathname === '/ping') return json({ ok: true });
+  // When reachable from the internet (own server), only Trakz (holding the key) may ask
+  if (API_KEY && req.headers['x-trakz-key'] !== API_KEY) return json({ error: 'forbidden' }, 403);
+  if (url.pathname === '/health' || url.pathname === '/') {
     return json({ ...conn, services: state.services.size, ...state.stats, memoryMb: Math.round(process.memoryUsage().rss / 1e6) });
   }
   if (url.pathname === '/svc') {

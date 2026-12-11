@@ -265,6 +265,8 @@ button { font: inherit; color: inherit; letter-spacing: inherit; }
   position: fixed; z-index: 30; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: min(560px, calc(100vw - 32px));
   background: var(--md-inverse-surface); color: var(--md-inverse-on-surface); border-radius: 4px; padding: 14px 16px; box-shadow: var(--elev-3); font-size: 14px;
 }
+.banner.toast { bottom: 80px; }
+@media (max-width: 720px) { .banner.toast { bottom: 156px; } }
 .banner code { background: color-mix(in srgb, var(--md-inverse-on-surface) 14%, transparent); padding: 1px 6px; border-radius: 4px; }
 .mapboxgl-ctrl-group {
   border-radius: 16px !important; box-shadow: var(--elev-2) !important; background: var(--md-surface-container-high) !important; overflow: hidden;

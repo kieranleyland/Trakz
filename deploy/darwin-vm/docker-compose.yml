@@ -1,0 +1,21 @@
+# Darwin service on a free always-on server (e.g. Oracle Cloud Always Free), behind Caddy (automatic HTTPS).
+# Deployed by .github/workflows/deploy-darwin-vm.yml; settings come from .env written by that workflow.
+services:
+  darwin:
+    build: ./container
+    restart: unless-stopped
+    env_file: .env
+    expose: ["8080"]
+    logging: { driver: local, options: { max-size: "10m", max-file: "3" } }
+  caddy:
+    image: caddy:2.8.4
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE: ${SITE}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [darwin]
+volumes:
+  caddy_data:

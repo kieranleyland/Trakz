@@ -1,0 +1,81 @@
+name: Deploy Darwin service (own server)
+
+# Runs the Darwin service on a free always-on server (e.g. Oracle Cloud Always Free) over SSH.
+# Secrets: DARWIN_VM_HOST (public IP), DARWIN_VM_SSH_KEY (private key), optional DARWIN_VM_USER (default ubuntu),
+#          plus the DARWIN_KAFKA_* secrets.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - cloudflare/darwin/container/**
+      - deploy/darwin-vm/**
+      - .github/workflows/deploy-darwin-vm.yml
+
+concurrency:
+  group: deploy-darwin-vm
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    env:
+      HOST: ${{ secrets.DARWIN_VM_HOST }}
+      SSH_KEY: ${{ secrets.DARWIN_VM_SSH_KEY }}
+      VM_USER: ${{ secrets.DARWIN_VM_USER }}
+      DARWIN_KAFKA_BROKERS: ${{ secrets.DARWIN_KAFKA_BROKERS }}
+      DARWIN_KAFKA_TOPIC: ${{ secrets.DARWIN_KAFKA_TOPIC }}
+      DARWIN_KAFKA_USERNAME: ${{ secrets.DARWIN_KAFKA_USERNAME }}
+      DARWIN_KAFKA_PASSWORD: ${{ secrets.DARWIN_KAFKA_PASSWORD }}
+      DARWIN_KAFKA_GROUP: ${{ secrets.DARWIN_KAFKA_GROUP }}
+      DARWIN_KAFKA_SASL: ${{ secrets.DARWIN_KAFKA_SASL }}
+    steps:
+      - name: Check secrets
+        id: check
+        run: |
+          if [ -z "$HOST" ] || [ -z "$SSH_KEY" ]; then
+            echo "::warning::Add DARWIN_VM_HOST and DARWIN_VM_SSH_KEY secrets to deploy the Darwin service."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ok == 'true'
+      - name: Deploy over SSH
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          user="${VM_USER:-ubuntu}"
+          mkdir -p ~/.ssh && printf '%s\n' "$SSH_KEY" > ~/.ssh/id && chmod 600 ~/.ssh/id
+          ssh_opts="-i $HOME/.ssh/id -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
+          site="$(echo "$HOST" | tr . -).sslip.io"
+          # Shared key between the site and the service, derived so there's no extra secret to manage
+          key=$(printf '%s' "trakz-darwin:$DARWIN_KAFKA_PASSWORD" | sha256sum | cut -c1-40)
+          # Files: compose + Caddy + the service source
+          rm -rf bundle && mkdir -p bundle/container
+          cp deploy/darwin-vm/{docker-compose.yml,Caddyfile,setup.sh} bundle/
+          cp cloudflare/darwin/container/{Dockerfile,package.json,server.mjs,darwin-state.mjs} bundle/container/
+          {
+            for k in DARWIN_KAFKA_BROKERS DARWIN_KAFKA_TOPIC DARWIN_KAFKA_USERNAME DARWIN_KAFKA_PASSWORD DARWIN_KAFKA_GROUP DARWIN_KAFKA_SASL; do
+              v="${!k}"; [ -n "$v" ] && printf '%s=%s\n' "$k" "$v"
+            done
+            printf 'TRAKZ_API_KEY=%s\nSITE=%s\n' "$key" "$site"
+          } > bundle/.env
+          tar czf bundle.tgz -C bundle .
+          scp $ssh_opts bundle.tgz "$user@$HOST:/tmp/trakz-darwin.tgz"
+          ssh $ssh_opts "$user@$HOST" 'set -e; mkdir -p ~/trakz-darwin && tar xzf /tmp/trakz-darwin.tgz -C ~/trakz-darwin && rm /tmp/trakz-darwin.tgz && chmod 600 ~/trakz-darwin/.env && bash ~/trakz-darwin/setup.sh'
+          # New login so the docker group applies after a fresh install
+          ssh $ssh_opts "$user@$HOST" 'cd ~/trakz-darwin && sudo docker compose up -d --build --remove-orphans && sudo docker image prune -f >/dev/null'
+          echo "site=https://$site"
+      - name: Check the service
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          site="https://$(echo "$HOST" | tr . -).sslip.io"
+          key=$(printf '%s' "trakz-darwin:$DARWIN_KAFKA_PASSWORD" | sha256sum | cut -c1-40)
+          for i in $(seq 1 18); do
+            out=$(curl -sS -m 15 -H "x-trakz-key: $key" "$site/health" || true)
+            echo "$out" | grep -q '"connected"' && break
+            sleep 10
+          done
+          echo "health: $out"
+          echo "$out" | grep -q '"connected":true' || echo "::warning::Service is up but not connected to Darwin yet (or HTTPS not ready); check again in a minute."

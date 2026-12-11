@@ -60,7 +60,15 @@ export function initMap(container, cfg) {
     emit('map-ready');
   });
   map.on('error', (e) => console.warn('[map]', e.error?.message || e));
-  map.on('moveend', () => { if (map.getZoom() >= SNAP_ZOOM) queueRefresh(); });
+  map.on('moveend', () => {
+    if (map.getZoom() >= SNAP_ZOOM) queueRefresh();
+    // Signals layer on but nothing mapped here: say so (OpenStreetMap coverage is patchy)
+    if (overlayOn('signals') && map.getZoom() >= 12 && map.getLayer('signals')) {
+      map.once('idle', () => {
+        if (!map.queryRenderedFeatures({ layers: ['signals'] }).length) emit('toast', 'No signals are mapped here in OpenStreetMap yet');
+      });
+    }
+  });
   wireInteractions();
   return map;
 }
