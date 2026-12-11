@@ -36,7 +36,7 @@ function setSheet(name) {
 
 // ---------- Dock ----------
 function setDock(type) {
-  const tab = type === 'station' || type === 'stations' ? 'stations' : type === 'route' ? 'route' : 'map';
+  const tab = type === 'start' ? 'start' : type === 'station' || type === 'stations' ? 'stations' : type === 'route' ? 'route' : 'map';
   document.querySelectorAll('#dock [data-tab]').forEach((b) => {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
@@ -76,6 +76,7 @@ document.querySelectorAll('#dock [data-tab]').forEach((b) => (b.onclick = () => 
     if (box) box.checked = on;
     if (on && (getMap()?.getZoom() ?? 0) < 12) emit('toast', 'Zoom in to see signals');
   }
+  else if (tab === 'start') routeTo({ type: 'start' });
   else if (tab === 'map') {
     if (state.view.type === 'home') setSheet('sheet-peek');
     else routeTo({ type: 'home' });
@@ -94,13 +95,14 @@ function renderStationList(kind) {
     html = `<header class="panel-top home"><div class="titles"><h2>Stations</h2>
       <p class="sub">Departures, arrivals and platforms</p></div></header>
       ${near.length ? `<h3 class="section">Near you</h3><ul class="st-list">${near.map(([st, d]) => item(st, d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1)} km`)).join('')}</ul>`
-        : '<ul class="tips"><li>Tap <b>My location</b> in the bar below to see stations near you.</li></ul>'}
+        : '<div class="actions"><button class="btn" data-act="near">Find stations near me</button></div>'}
       ${recent.length ? `<h3 class="section">Recent</h3><ul class="st-list">${recent.map((st) => item(st)).join('')}</ul>` : ''}
       <div class="actions"><button class="btn" data-act="find">Search all stations</button><button class="btn" data-act="route">Plan a route</button></div>`;
   }
   body.innerHTML = html;
   body.querySelectorAll('[data-crs]').forEach((b) => (b.onclick = () => emit('select-station', { crs: b.dataset.crs, fly: true })));
   body.querySelector('[data-act="find"]')?.addEventListener('click', openSearch);
+  body.querySelector('[data-act="near"]')?.addEventListener('click', locate);
   body.querySelector('[data-act="route"]')?.addEventListener('click', () => routeTo({ type: 'route' }));
 }
 
@@ -116,15 +118,18 @@ function routeTo(view, { push = true, fly = false } = {}) {
   state.view = view;
   const hash = view.type === 'station' ? `#station/${view.crs}` : view.type === 'train' ? `#train/${encodeURIComponent(view.id)}`
     : view.type === 'service' ? `#service/${view.uid}/${view.date}`
-    : view.type === 'stations' ? '#stations' : view.type === 'route' ? (view.from && view.to ? `#route/${view.from}/${view.to}` : '#route') : '#';
+    : view.type === 'stations' ? '#stations' : view.type === 'route' ? (view.from && view.to ? `#route/${view.from}/${view.to}` : '#route')
+    : view.type === 'home' ? '#map' : '#';
   if (push && location.hash !== hash) history.pushState(view, '', hash === '#' ? location.pathname : hash);
 
   setDock(view.type);
   // Departures, the station list and the journey planner are pages of their own, without the map
-  const page = view.type === 'station' || view.type === 'stations' || view.type === 'route';
+  const page = ['start', 'station', 'stations', 'route'].includes(view.type);
   document.body.classList.toggle('page-mode', page);
   if (!page) requestAnimationFrame(() => getMap()?.resize());
-  if (view.type === 'home') {
+  if (view.type === 'start') {
+    renderStart();
+  } else if (view.type === 'home') {
     renderHome();
     setSheet('sheet-peek');
   } else if (view.type === 'stations') {
@@ -160,7 +165,8 @@ function routeFromHash(push = false) {
   else if (kind === 'service' && a && b) routeTo({ type: 'service', uid: a, date: b }, { push });
   else if (kind === 'stations') routeTo({ type: kind }, { push });
   else if (kind === 'route') routeTo({ type: 'route', from: state.stationByCrs.has(a) ? a : null, to: state.stationByCrs.has(b) ? b : null }, { push });
-  else routeTo({ type: 'home' }, { push });
+  else if (kind === 'map') routeTo({ type: 'home' }, { push });
+  else routeTo({ type: 'start' }, { push });
 }
 addEventListener('popstate', () => routeFromHash(false));
 
@@ -229,6 +235,10 @@ on('trains', ({ snapshot, changed, removed }) => {
     }
   } else if (v.type === 'station') {
     boardTrainsChanged();
+  } else if (v.type === 'start' && Date.now() - homeTimer > 5000) {
+    homeTimer = Date.now();
+    const el = $('#start-live');
+    if (el && liveCount()) el.textContent = liveCount();
   } else if (v.type === 'home' && Date.now() - homeTimer > 5000) {
     homeTimer = Date.now();
     renderHomeStats();
@@ -260,6 +270,52 @@ function renderStatus(s) {
   }
   pill.className = `statuspill ${cls}`;
   pill.innerHTML = `<i></i>${esc(text)}`;
+}
+
+// ---------- Main page ----------
+const ICONS = {
+  map: '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>',
+  board: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10M7 17h6"/>',
+  route: '<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/>',
+};
+function liveCount() {
+  const s = state.status;
+  if (!s) return '';
+  const n = s.tracker.placed + (s.tracker.reportOnly || 0);
+  return `${n.toLocaleString()} trains live now`;
+}
+function renderStart() {
+  const recent = storage.get('trakz.recent', []).map((c) => state.stationByCrs.get(c)).filter(Boolean).slice(0, 4);
+  const last = storage.get('trakz.route', {});
+  const lf = state.stationByCrs.get(last.from);
+  const lt = state.stationByCrs.get(last.to);
+  const card = (act, icon, title, text, extra = '') => `<button class="start-card ${act}" data-go="${act}">
+      <span class="start-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg></span>
+      <span class="start-text"><b>${title}</b><small>${text}</small>${extra}</span>
+      <span class="start-go" aria-hidden="true">›</span>
+    </button>`;
+  body.innerHTML = `
+    <header class="start-head">
+      <h1>Trakz</h1>
+      <p class="sub"><i class="livedot"></i><span id="start-live">${esc(liveCount() || 'Live trains across Great Britain')}</span></p>
+    </header>
+    <div class="start-cards">
+      ${card('map', 'map', 'Live map', 'Every train moving across Great Britain, from Network Rail signalling')}
+      ${card('stations', 'board', 'Departures &amp; arrivals', 'Live boards for any station: times, platforms, delays and coaches')}
+      ${card('route', 'route', 'Journey planner', 'Direct trains and journeys with a change, with live times')}
+    </div>
+    ${recent.length || (lf && lt) ? '<h3 class="section">Pick up where you left off</h3>' : ''}
+    <div class="start-quick">
+      ${lf && lt ? `<button class="chip" data-route="${esc(lf.c)}/${esc(lt.c)}">${esc(lf.n)} → ${esc(lt.n)}</button>` : ''}
+      ${recent.map((st) => `<button class="chip" data-crs="${esc(st.c)}">${esc(st.n)}</button>`).join('')}
+    </div>
+    <p class="fineprint">Data: Network Rail Open Data and National Rail Darwin, Open Government Licence v3.0. Map © Mapbox © OpenStreetMap.</p>`;
+  body.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => routeTo({ type: b.dataset.go === 'map' ? 'home' : b.dataset.go })));
+  body.querySelectorAll('[data-crs]').forEach((b) => (b.onclick = () => emit('select-station', { crs: b.dataset.crs, fly: true })));
+  body.querySelectorAll('[data-route]').forEach((b) => (b.onclick = () => {
+    const [from, to] = b.dataset.route.split('/');
+    routeTo({ type: 'route', from, to });
+  }));
 }
 
 // ---------- Home ----------

@@ -576,3 +576,30 @@ body.page-mode .sticky-head { background: var(--md-surface); backdrop-filter: no
   body.page-mode .dock [data-tab="signals"] { display: none; }
   body.page-mode .statuspill { left: 120px; }
 }
+
+/* Main page */
+.start-head { padding: 20px 0 8px; }
+.start-head h1 { margin: 0; font: 800 34px/40px var(--font); }
+.start-head .sub { margin: 4px 0 0; font: 600 14px/20px var(--font); color: var(--md-on-surface-variant); display: flex; align-items: center; gap: 4px; }
+.start-cards { display: grid; gap: 12px; margin-top: 12px; }
+.start-card {
+  display: grid; grid-template-columns: 56px 1fr auto; align-items: center; gap: 16px; width: 100%; text-align: left; cursor: pointer;
+  padding: 18px 18px; border: 0; border-radius: 24px; background: var(--card); color: var(--md-on-surface); box-shadow: var(--elev-1); font: inherit;
+  transition: transform .15s, box-shadow .15s;
+}
+.start-card:hover { box-shadow: var(--elev-2); transform: translateY(-1px); }
+.start-card.map { background: var(--md-on-surface); color: var(--md-surface); }
+.start-card.map .start-text small { color: color-mix(in srgb, var(--md-surface) 75%, transparent); }
+.start-icon { width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; background: var(--md-primary-container); color: var(--md-on-primary-container); }
+.start-card.map .start-icon { background: var(--accent); color: #fff; }
+.start-icon svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.start-text b { display: block; font: 800 19px/24px var(--font); }
+.start-text small { display: block; margin-top: 2px; font: 600 13px/18px var(--font); color: var(--md-on-surface-variant); }
+.start-go { font: 800 26px/1 var(--font); opacity: .5; }
+.start-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (min-width: 721px) {
+  body.page-mode .start-head h1 { display: none; }
+  .start-cards { grid-template-columns: repeat(3, 1fr); }
+  .start-card { grid-template-columns: 1fr; align-content: start; gap: 14px; padding: 22px; min-height: 210px; }
+  .start-go { display: none; }
+}
