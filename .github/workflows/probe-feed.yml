@@ -38,6 +38,7 @@ jobs:
         run: |
           if [ "${{ inputs.what }}" = ldb ]; then
             node scripts/probe-ldb.mjs "${{ inputs.arg }}"
+            node scripts/probe-ldb2.mjs || true
           elif [ "${{ inputs.what }}" = darwin ]; then
             npm i --no-save kafkajs@2.2.4 >/dev/null 2>&1
             node scripts/probe-darwin.mjs "${{ inputs.arg }}"
