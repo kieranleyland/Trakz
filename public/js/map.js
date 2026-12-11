@@ -24,13 +24,11 @@ export const SIGNAL_TYPES = {
   B: { label: 'Board / other', color: '#495057' },
 };
 const overlayOn = (k) => storage.get(`trakz.overlay.${k}`, false);
-const LABEL_ZOOM = 9.5;
 const FONT = ['DIN Pro Bold', 'Arial Unicode MS Bold'];
 
 let map = null;
 let ready = false;
 const pos = new Map(); // train id -> { cur: [lon, lat], from, to, start, dur, last }
-let trainFC = { type: 'FeatureCollection', features: [] };
 let rafId = 0;
 let lastFrame = 0;
 
@@ -91,25 +89,32 @@ export function setStyle(key) {
   map.setStyle(STYLES[key].url);
 }
 
-function pillImage() {
-  // Rounded rectangle used behind train headcodes (SDF so it can be tinted per train)
-  const w = 48, h = 32, r = 10;
+// Zoom levels (FlightRadar24-style: trains visible from afar, detail as you zoom in)
+const STATION_ZOOM = 9; // station dots
+const STATION_LABEL_ZOOM = 11.5; // station names
+const TRAIN_LABEL_ZOOM = 11; // headcodes next to trains
+
+function canvasImage(size, draw) {
   const c = document.createElement('canvas');
-  c.width = w; c.height = h;
+  c.width = size; c.height = size;
   const g = c.getContext('2d');
   g.fillStyle = '#fff';
-  g.beginPath();
-  g.moveTo(r, 0); g.arcTo(w, 0, w, h, r); g.arcTo(w, h, 0, h, r); g.arcTo(0, h, 0, 0, r); g.arcTo(0, 0, w, 0, r);
-  g.fill();
-  return g.getImageData(0, 0, w, h);
+  draw(g, size);
+  return g.getImageData(0, 0, size, size);
 }
+// Arrow pointing up (north); rotated to the train's direction. SDF so it can be tinted.
+const arrowImage = () => canvasImage(48, (g, n) => {
+  g.beginPath();
+  g.moveTo(n / 2, 4); g.lineTo(n - 9, n - 7); g.lineTo(n / 2, n - 16); g.lineTo(9, n - 7); g.closePath();
+  g.fill();
+});
+const dotImage = () => canvasImage(48, (g, n) => { g.beginPath(); g.arc(n / 2, n / 2, 13, 0, Math.PI * 2); g.fill(); });
 
 function addLayers() {
-  if (!map.hasImage('pill')) {
-    map.addImage('pill', pillImage(), { sdf: true, pixelRatio: 2, stretchX: [[10, 38]], stretchY: [[10, 22]], content: [6, 5, 42, 27] });
-  }
+  if (!map.hasImage('train-arrow')) map.addImage('train-arrow', arrowImage(), { sdf: true, pixelRatio: 2 });
+  if (!map.hasImage('train-dot')) map.addImage('train-dot', dotImage(), { sdf: true, pixelRatio: 2 });
   const dark = /dark|satellite/.test(map.getStyle()?.sprite || '') || storage.get('trakz.style', '') === 'dark';
-  const ink = dark ? '#f1f3f5' : '#212529';
+  const ink = dark ? '#f1f3f5' : '#1d1b20';
   const paper = dark ? '#1b1f27' : '#ffffff';
 
   map.addSource('signals', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: 'Signals © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' });
@@ -134,19 +139,22 @@ function addLayers() {
 
   map.addSource('stations', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addSource('trail', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  map.addSource('trains', { type: 'geojson', data: trainFC });
+  // dynamic: lets us send only the trains that changed (updateData) instead of all of them
+  map.addSource('trains', { type: 'geojson', dynamic: true, data: { type: 'FeatureCollection', features: [...feats.values()] } });
 
   map.addLayer({
-    id: 'stations', type: 'circle', source: 'stations', minzoom: 6,
+    id: 'stations', type: 'circle', source: 'stations', minzoom: STATION_ZOOM,
     paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 1.8, 10, 4, 14, 7],
-      'circle-color': ['case', ['get', 'sel'], '#d6336c', paper],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], STATION_ZOOM, 2.5, 13, 5, 16, 7],
+      'circle-color': ['case', ['get', 'sel'], '#0061a4', paper],
       'circle-stroke-color': ['case', ['get', 'sel'], '#ffffff', ink],
-      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 6, 0.8, 12, 1.6],
+      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], STATION_ZOOM, 1, 13, 1.6],
+      'circle-opacity': ['interpolate', ['linear'], ['zoom'], STATION_ZOOM, 0, STATION_ZOOM + 0.6, 1],
+      'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], STATION_ZOOM, 0, STATION_ZOOM + 0.6, 1],
     },
   });
   map.addLayer({
-    id: 'station-labels', type: 'symbol', source: 'stations', minzoom: 10.5,
+    id: 'station-labels', type: 'symbol', source: 'stations', minzoom: STATION_LABEL_ZOOM,
     layout: {
       'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top',
       'text-optional': true,
@@ -157,38 +165,44 @@ function addLayers() {
     id: 'trail', type: 'line', source: 'trail',
     paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-opacity': 0.6, 'line-dasharray': [1.5, 1.5] },
   });
-  // Low zoom: dots
+  // Selected train: a ring under it
   map.addLayer({
-    id: 'train-dots', type: 'circle', source: 'trains', maxzoom: LABEL_ZOOM,
+    id: 'train-sel', type: 'circle', source: 'trains', filter: ['==', ['get', 'sel'], true],
+    paint: { 'circle-radius': 15, 'circle-color': 'rgba(0,97,164,0.18)', 'circle-stroke-color': '#0061a4', 'circle-stroke-width': 2 },
+  });
+  // Trains at every zoom: arrows pointing the way they're going, coloured by punctuality
+  map.addLayer({
+    id: 'trains', type: 'symbol', source: 'trains',
+    layout: {
+      'icon-image': ['case', ['>=', ['get', 'hd'], 0], 'train-arrow', 'train-dot'],
+      'icon-rotate': ['max', ['get', 'hd'], 0],
+      'icon-rotation-alignment': 'map',
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['get', 'sel'], 0.9, 0.5], 9, ['case', ['get', 'sel'], 1.1, 0.72], 13, ['case', ['get', 'sel'], 1.3, 0.95]],
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true,
+      'symbol-sort-key': ['case', ['get', 'sel'], 3, ['get', 'dim'], 0, ['get', 'approx'], 1, 2],
+    },
     paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['get', 'sel'], 6, 2.6], 9, ['case', ['get', 'sel'], 8, 4.5]],
-      'circle-color': ['case', ['get', 'approx'], paper, ['get', 'color']],
-      'circle-stroke-color': ['case', ['get', 'sel'], '#d6336c', ['get', 'color']],
-      'circle-stroke-width': ['case', ['get', 'sel'], 3, ['get', 'approx'], 1.5, 0.5],
-      'circle-opacity': ['case', ['get', 'dim'], 0.2, 1],
-      'circle-stroke-opacity': ['case', ['get', 'dim'], 0.2, 1],
+      'icon-color': ['get', 'color'],
+      'icon-halo-color': paper,
+      'icon-halo-width': 1.2,
+      'icon-opacity': ['case', ['get', 'dim'], 0.2, ['get', 'approx'], 0.6, 1],
     },
   });
-  // High zoom: headcode labels on tinted pills
+  // Zoomed in: headcode (and delay) beside each train
   map.addLayer({
-    id: 'train-labels', type: 'symbol', source: 'trains', minzoom: LABEL_ZOOM,
+    id: 'train-labels', type: 'symbol', source: 'trains', minzoom: TRAIN_LABEL_ZOOM,
     layout: {
-      'icon-image': 'pill', 'icon-text-fit': 'both', 'icon-text-fit-padding': [2, 4, 2, 4],
-      // "1A23 +6" when running 2+ minutes late
       'text-field': ['case',
         ['>=', ['get', 'late'], 2], ['concat', ['get', 'descr'], ' +', ['to-string', ['get', 'late']]],
         ['get', 'descr']],
-      'text-font': FONT, 'text-size': 12,
-      'icon-allow-overlap': true, 'text-allow-overlap': true,
-      'symbol-sort-key': ['case', ['get', 'sel'], 2, ['get', 'dim'], 0, 1],
+      'text-font': FONT, 'text-size': 11.5, 'text-anchor': 'left', 'text-offset': [1.1, 0],
+      'text-optional': true,
+      'symbol-sort-key': ['case', ['get', 'sel'], 0, 1],
     },
     paint: {
-      'icon-color': ['case', ['get', 'approx'], paper, ['get', 'color']],
-      'icon-halo-color': ['case', ['get', 'sel'], '#d6336c', ['get', 'color']],
-      'icon-halo-width': ['case', ['get', 'sel'], 3, ['get', 'approx'], 2, 0],
-      // Dark text on amber for contrast
-      'text-color': ['case', ['get', 'approx'], ['get', 'color'], ['==', ['get', 'p'], 'minor'], '#212529', '#ffffff'],
-      'icon-opacity': ['case', ['get', 'dim'], 0.25, 1],
+      'text-color': ['case', ['==', ['get', 'p'], 'major'], '#b3261e', ['==', ['get', 'p'], 'minor'], '#8a5a00', ink],
+      'text-halo-color': paper, 'text-halo-width': 1.6,
       'text-opacity': ['case', ['get', 'dim'], 0.3, 1],
     },
   });
@@ -196,14 +210,14 @@ function addLayers() {
 
 function wireInteractions() {
   const pointer = (on) => () => { map.getCanvas().style.cursor = on ? 'pointer' : ''; };
-  for (const layer of ['train-dots', 'train-labels', 'stations', 'signals']) {
+  for (const layer of ['trains', 'train-labels', 'stations', 'signals']) {
     map.on('mouseenter', layer, pointer(true));
     map.on('mouseleave', layer, pointer(false));
   }
   map.on('click', (e) => {
     const pad = 6;
     const box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
-    const layers = ['train-labels', 'train-dots', 'stations'].filter((l) => map.getLayer(l));
+    const layers = ['trains', 'train-labels', 'stations'].filter((l) => map.getLayer(l));
     const hits = map.queryRenderedFeatures(box, { layers });
     const train = hits.find((f) => f.layer.id !== 'stations' && !f.properties.dim) || hits.find((f) => f.layer.id !== 'stations');
     if (train) return emit('select-train', { id: train.properties.id, fly: false });
@@ -253,96 +267,148 @@ function displayPos(t, selId) {
   snapPoint(raw, radius).then((pt) => {
     if (!pt) return;
     snapped.set(key, pt);
-    queueRefresh();
+    queueRefresh(t.id);
   }).catch(() => {});
   return raw;
 }
-let refreshQueued = false;
-function queueRefresh() {
-  if (refreshQueued) return;
-  refreshQueued = true;
-  setTimeout(() => { refreshQueued = false; refreshTrains(); }, 250);
+let refreshQueued = null; // null: nothing queued; Set: these trains; 'all': everything
+function queueRefresh(id = null) {
+  if (refreshQueued === 'all') return;
+  if (id === null) refreshQueued = 'all';
+  else (refreshQueued ??= new Set()).add(id);
+  if (queueRefresh.timer) return;
+  queueRefresh.timer = setTimeout(() => {
+    const q = refreshQueued;
+    refreshQueued = null;
+    queueRefresh.timer = 0;
+    refreshTrains(q === 'all' ? null : q);
+  }, 250);
 }
 
-/** Rebuild train features (visibility, dimming, selection) and start animations toward new positions. */
-export function refreshTrains() {
+const feats = new Map(); // train id -> GeoJSON feature on the map
+const fids = new Map(); // train id -> numeric feature id (updateData needs numeric ids)
+let nextFid = 1;
+const fidOf = (id) => fids.get(id) ?? (fids.set(id, nextFid++), fids.get(id));
+const bearing = (a, b) => {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const y = Math.sin(toRad(b[0] - a[0])) * Math.cos(toRad(b[1]));
+  const x = Math.cos(toRad(a[1])) * Math.sin(toRad(b[1])) - Math.sin(toRad(a[1])) * Math.cos(toRad(b[1])) * Math.cos(toRad(b[0] - a[0]));
+  return Math.round(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360);
+};
+
+/** Work out one train's feature (or null if it shouldn't be shown) and update its animation. */
+function featureFor(t, now, nowWall, selId) {
+  if (t.lat === null || t.lat === undefined) return null;
+  if (!trainVisible(t) && t.id !== selId) return null;
+  const calls = callsAtSelected(t, nowWall);
+  if (!calls && !state.showOthers && t.id !== selId) return null;
+  const target = displayPos(t, selId);
+  let p = pos.get(t.id);
+  if (!p) {
+    p = { cur: target, to: target, from: target, start: now, dur: 0, last: now, hd: t.heading ?? -1 };
+    pos.set(t.id, p);
+  } else if (p.to[0] !== target[0] || p.to[1] !== target[1]) {
+    // Zoomed out, a train's move is smaller than a pixel: jump instead of animating (saves battery)
+    const zoomedOut = ready && map.getZoom() < 8 && t.id !== selId;
+    const far = zoomedOut || Math.abs(p.cur[0] - target[0]) + Math.abs(p.cur[1] - target[1]) > 0.35 || document.hidden;
+    if (Math.abs(p.to[0] - target[0]) + Math.abs(p.to[1] - target[1]) > 0.0005) p.hd = bearing(p.to, target);
+    p.from = p.cur;
+    p.to = target;
+    p.start = now;
+    p.dur = far ? 0 : Math.min(30_000, Math.max(1_500, now - p.last));
+    p.path = null;
+    if (far) p.cur = target;
+    p.last = now;
+    if (!far) animating.add(t.id);
+    // Selected train: follow the railway line instead of a straight line
+    if (!far && t.id === selId) {
+      const from = p.from;
+      route(from, target).then((coords) => {
+        if (coords && p.to === target && p.from === from) {
+          p.path = pathFn(coords);
+          kick();
+        }
+      });
+    }
+  } else {
+    p.last = now;
+  }
+  if (p.hd < 0 && Number.isFinite(t.heading)) p.hd = t.heading;
+  const punct = punctualityOf(t.details);
+  return {
+    type: 'Feature',
+    id: fidOf(t.id),
+    geometry: { type: 'Point', coordinates: p.cur },
+    properties: {
+      id: t.id, descr: t.descr, p: punct, color: PUNCTUALITY[punct].color, approx: isApprox(t),
+      sel: t.id === selId, dim: !calls, hd: p.hd ?? -1,
+      late: Math.max(0, t.details?.variation ?? 0),
+    },
+  };
+}
+
+const animating = new Set();
+const kick = () => { if (!rafId) rafId = requestAnimationFrame(frame); };
+
+/**
+ * Update the trains on the map. With `changed` (ids), only those trains are recomputed and sent to
+ * the map; without, everything is rebuilt (filters, selection or view changed).
+ */
+export function refreshTrains(changed = null, removed = []) {
   const now = performance.now();
   const nowWall = wallNow();
   const selId = state.view.type === 'train' ? state.view.id : null;
-  const features = [];
-  for (const t of state.trains.values()) {
-    if (t.lat === null || t.lat === undefined) continue;
-    if (!trainVisible(t) && t.id !== selId) continue;
-    const calls = callsAtSelected(t, nowWall);
-    if (!calls && !state.showOthers && t.id !== selId) continue;
-    const target = displayPos(t, selId);
-    let p = pos.get(t.id);
-    if (!p) {
-      p = { cur: target, to: target, from: target, start: now, dur: 0, last: now };
-      pos.set(t.id, p);
-    } else if (p.to[0] !== target[0] || p.to[1] !== target[1]) {
-      // Zoomed out, a train's move is smaller than a pixel: jump instead of animating (saves battery)
-      const zoomedOut = ready && map.getZoom() < 8 && t.id !== selId;
-      const far = zoomedOut || Math.abs(p.cur[0] - target[0]) + Math.abs(p.cur[1] - target[1]) > 0.35 || document.hidden;
-      p.from = p.cur;
-      p.to = target;
-      p.start = now;
-      p.dur = far ? 0 : Math.min(30_000, Math.max(1_500, now - p.last));
-      p.path = null;
-      if (far) p.cur = target;
-      p.last = now;
-      // Selected train: follow the railway line instead of a straight line
-      if (!far && t.id === selId) {
-        const from = p.from;
-        route(from, target).then((coords) => {
-          if (coords && p.to === target && p.from === from) {
-            p.path = pathFn(coords);
-            if (!rafId) rafId = requestAnimationFrame(frame);
-          }
-        });
-      }
-    } else {
-      p.last = now;
+  if (!changed) {
+    feats.clear();
+    animating.clear();
+    for (const t of state.trains.values()) {
+      const f = featureFor(t, now, nowWall, selId);
+      if (f) feats.set(t.id, f);
     }
-    features.push({
-      type: 'Feature',
-      geometry: { type: 'Point', coordinates: p.cur },
-      properties: {
-        id: t.id, descr: t.descr, p: punctualityOf(t.details), color: PUNCTUALITY[punctualityOf(t.details)].color, approx: isApprox(t),
-        sel: t.id === selId, dim: !calls,
-        late: Math.max(0, t.details?.variation ?? 0),
-      },
-    });
+    for (const id of pos.keys()) if (!state.trains.has(id)) pos.delete(id);
+    if (ready) map.getSource('trains')?.setData({ type: 'FeatureCollection', features: [...feats.values()] });
+  } else {
+    const updates = [];
+    for (const id of changed) {
+      const t = state.trains.get(id);
+      const f = t ? featureFor(t, now, nowWall, selId) : null;
+      if (f) { feats.set(id, f); updates.push(f); }
+      else if (feats.has(id)) { feats.delete(id); updates.push({ type: 'Feature', id: fidOf(id), geometry: null, properties: {} }); }
+    }
+    for (const id of removed) {
+      pos.delete(id);
+      animating.delete(id);
+      if (feats.delete(id)) updates.push({ type: 'Feature', id: fidOf(id), geometry: null, properties: {} });
+    }
+    if (ready && updates.length) map.getSource('trains')?.updateData({ type: 'FeatureCollection', features: updates });
   }
-  for (const id of pos.keys()) if (!state.trains.has(id)) pos.delete(id);
-  trainFC = { type: 'FeatureCollection', features };
-  if (ready) map.getSource('trains')?.setData(trainFC);
-  if (!rafId) rafId = requestAnimationFrame(frame);
+  kick();
 }
 
 function frame(ts) {
   rafId = 0;
-  let moving = false;
+  if (!animating.size) return;
   if (ts - lastFrame >= 120) {
     lastFrame = ts;
     const now = performance.now();
-    for (const f of trainFC.features) {
-      const p = pos.get(f.properties.id);
-      if (!p || p.dur === 0 || (p.cur[0] === p.to[0] && p.cur[1] === p.to[1])) continue;
+    const updates = [];
+    for (const id of animating) {
+      const p = pos.get(id);
+      const f = feats.get(id);
+      if (!p || !f || p.dur === 0) { animating.delete(id); continue; }
       const k = Math.min(1, (now - p.start) / p.dur);
       p.cur = k >= 1 ? p.to : p.path ? p.path(k) : [p.from[0] + (p.to[0] - p.from[0]) * k, p.from[1] + (p.to[1] - p.from[1]) * k];
-      f.geometry.coordinates = p.cur;
-      moving = true;
+      if (k >= 1) animating.delete(id);
+      f.geometry = { type: 'Point', coordinates: p.cur };
+      updates.push(f);
     }
-    if (moving && ready) map.getSource('trains')?.setData(trainFC);
-    if (moving && state.follow && state.view.type === 'train') {
+    if (ready && updates.length) map.getSource('trains')?.updateData({ type: 'FeatureCollection', features: updates });
+    if (state.follow && state.view.type === 'train') {
       const p = pos.get(state.view.id);
-      if (p) map.setCenter(p.cur);
+      if (p && animating.has(state.view.id)) map.setCenter(p.cur);
     }
-  } else {
-    moving = trainFC.features.some((f) => { const p = pos.get(f.properties.id); return p && p.dur && (p.cur[0] !== p.to[0] || p.cur[1] !== p.to[1]); });
   }
-  if (moving) rafId = requestAnimationFrame(frame);
+  if (animating.size) rafId = requestAnimationFrame(frame);
 }
 
 export function trainScreenPos(id) {

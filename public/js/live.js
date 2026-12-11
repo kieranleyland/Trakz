@@ -9,9 +9,9 @@ let queued = [];
 
 /** Expand the compact wire format (see compactTrain in src/tracker.js). */
 export function expand(a) {
-  const [id, descr, lat, lon, precision, location, area, updated, platform, signal, v, x, uid, runDate, trainId, due] = a;
+  const [id, descr, lat, lon, precision, location, area, updated, platform, signal, v, x, uid, runDate, trainId, due, heading = null] = a;
   return {
-    id, descr, lat, lon, precision, location, area, updated, platform, signal,
+    id, descr, lat, lon, precision, location, area, updated, platform, signal, heading,
     details: trainId ? { variation: v, cancelled: Boolean(x), uid, runDate, trainId, originDep: due, lastReport: due ? null : undefined } : null,
   };
 }
@@ -29,8 +29,10 @@ function apply(msg) {
   emit('status', msg.status);
 }
 
+let loading = false;
 async function loadSnapshot() {
   ready = false;
+  loading = true;
   try {
     const res = await fetch('/api/map', { cache: 'no-store' });
     const data = await res.json();
@@ -47,15 +49,20 @@ async function loadSnapshot() {
   } catch {
     setTimeout(loadSnapshot, 3000);
   }
+  loading = false;
   queued = [];
 }
 
+let first = true;
 export function connectLive() {
+  // The snapshot is fetched straight away, in parallel with opening the live connection;
+  // updates that arrive first are queued and applied on top of it
+  if (first) { first = false; loadSnapshot(); }
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws.onopen = () => {
     retry = 1000;
     emit('socket', true);
-    loadSnapshot();
+    if (!ready && !loading) loadSnapshot();
   };
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
@@ -68,7 +75,7 @@ export function connectLive() {
     }
   };
   ws.onclose = () => {
-    ready = false;
+    ready = false; // reload the snapshot when the connection comes back (updates were missed)
     emit('socket', false);
     setTimeout(connectLive, retry);
     retry = Math.min(retry * 2, 30_000);

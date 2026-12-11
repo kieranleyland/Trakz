@@ -38,7 +38,7 @@ const r5 = (x) => (x === null || x === undefined ? null : Math.round(x * 1e5) / 
 /**
  * Compact wire format for the map (full details are fetched per train on demand):
  * [id, descr, lat, lon, precision, location, area, updated, platform, signal,
- *  variation, cancelled, uid, runDate, trainId, dueOrigin]
+ *  variation, cancelled, uid, runDate, trainId, dueOrigin, heading]
  */
 export function compactTrain(s) {
   const d = s.details;
@@ -47,6 +47,7 @@ export function compactTrain(s) {
     s.platform ?? null, s.signal ?? null,
     d ? d.variation ?? null : null, d?.cancelled ? 1 : 0, d?.uid ?? null, d?.runDate ?? null, d?.trainId ?? null,
     d && !d.lastReport && !d.cancelled && d.originDep ? d.originDep : null,
+    Number.isFinite(s.heading) ? Math.round(s.heading) : null,
   ];
 }
 

@@ -1,6 +1,6 @@
 // Train panel: a live train (from the map) and/or a timetabled service (from a station board).
 import { state, emit, isApprox } from './state.js';
-import { esc, operatorName, classLabel, fmtWall, fmtUk, ago, wallNow, wallDate, punctualityOf, PUNCTUALITY, storage } from './util.js';
+import { esc, operatorName, classLabel, fmtWall, fmtUk, ago, wallNow, wallDate, punctualityOf, PUNCTUALITY, storage, MINOR_DELAY_MIN, MAJOR_DELAY_MIN } from './util.js';
 import { service, guessService, ttIndex, callStates } from './timetable.js';
 import { fetchTrust, fetchTrain } from './live.js';
 import { statusFor } from './board.js';
@@ -90,7 +90,7 @@ function punctuality(d, live) {
   if (d?.offRoute) return { text: 'Off route', cls: 'late' };
   const v = live?.v ?? d?.variation;
   if (v === null || v === undefined) return null;
-  if (v > 0) return { text: `${v} min late`, cls: v >= 5 ? 'late' : 'warn' };
+  if (v > 0) return { text: `${v} min late`, cls: v >= MAJOR_DELAY_MIN ? 'late' : v >= MINOR_DELAY_MIN ? 'warn' : 'ok' };
   if (v < 0) return { text: `${-v} min early`, cls: 'ok' };
   return { text: 'On time', cls: 'ok' };
 }
@@ -146,10 +146,10 @@ export function render() {
         const at = seen ? seen.p ?? seen.d ?? seen.a : null;
         if (!at) {
           const v = live?.v ?? 0;
-          return live && v > 0 ? { text: `Exp ${fmtWall(c.passW + v * 60_000)}`, cls: v >= 5 ? 'late' : 'warn' } : { text: '', cls: '' };
+          return live && v > 0 ? { text: `Exp ${fmtWall(c.passW + v * 60_000)}`, cls: v >= MAJOR_DELAY_MIN ? 'late' : v >= MINOR_DELAY_MIN ? 'warn' : 'ok' } : { text: '', cls: '' };
         }
         const late = Math.round((at - c.passW) / 60_000);
-        return { text: `Passed ${fmtWall(at)}`, cls: late >= 5 ? 'late' : late >= 2 ? 'warn' : 'ok', done: true };
+        return { text: `Passed ${fmtWall(at)}`, cls: late >= MAJOR_DELAY_MIN ? 'late' : late >= MINOR_DELAY_MIN ? 'warn' : 'ok', done: true };
       }
       const st = c.crs ? state.stationByCrs.get(c.crs) : null;
       const mode = i === svc.calls.length - 1 || cstates[i] === 'terminates' ? 'arr' : 'dep';

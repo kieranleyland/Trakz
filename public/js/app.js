@@ -127,8 +127,10 @@ on('filter-changed', () => refreshTrains());
 
 // ---------- Live updates ----------
 let homeTimer = 0;
-on('trains', ({ changed, removed }) => {
-  refreshTrains();
+on('trains', ({ snapshot, changed, removed }) => {
+  // Only the trains that changed are sent to the map (a full rebuild only for a new snapshot)
+  if (snapshot) refreshTrains();
+  else refreshTrains(changed, removed);
   const v = state.view;
   if (v.type === 'train') {
     if (removed.includes(v.id) && !state.trains.has(v.id)) {
@@ -188,7 +190,7 @@ function renderHome() {
     <h3 class="section">Map style</h3>
     <div class="seg styles">${Object.entries(STYLES).map(([k, v]) => `<button data-style="${k}" aria-pressed="${k === styleKey}">${v.label}</button>`).join('')}</div>
     <h3 class="section">Map layers</h3>
-    ${Object.entries(OVERLAYS).map(([k, o]) => `<label class="switch"><input type="checkbox" data-overlay="${k}" ${isOverlayOn(k) ? 'checked' : ''}> ${esc(o.label)}${o.hint ? ` <small class="muted">(${esc(o.hint)})</small>` : ''}</label>`).join('')}
+    ${Object.entries(OVERLAYS).map(([k, o]) => `<label class="switch"><input type="checkbox" data-overlay="${k}" ${isOverlayOn(k) ? 'checked' : ''}><span>${esc(o.label)}${o.hint ? `<small class="muted">${esc(o.hint)}</small>` : ''}</span></label>`).join('')}
     <div class="legend">${Object.values(SIGNAL_TYPES).map((v) => `<span><i style="background:${v.color}"></i>${esc(v.label)}</span>`).join('')}</div>
     <h3 class="section">Train colours</h3>
     <div class="legend trains">${Object.values(PUNCTUALITY).map((v) => `<span><i style="background:${v.color}"></i>${esc(v.label)}</span>`).join('')}</div>

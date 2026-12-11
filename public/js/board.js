@@ -1,6 +1,6 @@
 // Station board: departures / arrivals at a station in an adjustable time window, with live status.
 import { state, emit } from './state.js';
-import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, HEADCODE_MATCH_KM } from './util.js';
+import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, HEADCODE_MATCH_KM, MINOR_DELAY_MIN, MAJOR_DELAY_MIN } from './util.js';
 import { stationCalls, ttIndex, service, callStates } from './timetable.js';
 import { fetchTrust } from './live.js';
 
@@ -138,10 +138,10 @@ export function statusFor(call, mode, live, stanoxes, cstate) {
     }
     if (actual) {
       const late = Math.round((actual - sched) / 60_000);
-      return { text: `${mode === 'dep' ? 'Departed' : 'Arrived'} ${fmtWall(actual)}`, cls: late >= 5 ? 'late' : late >= 2 ? 'warn' : 'ok', done: true };
+      return { text: `${mode === 'dep' ? 'Departed' : 'Arrived'} ${fmtWall(actual)}`, cls: late >= MAJOR_DELAY_MIN ? 'late' : late >= MINOR_DELAY_MIN ? 'warn' : 'ok', done: true };
     }
     const v = live.v ?? 0;
-    if (v > 0) return { text: `Exp ${fmtWall(sched + v * 60_000)}`, cls: v >= 5 ? 'late' : 'warn' };
+    if (v > 0) return { text: `Exp ${fmtWall(sched + v * 60_000)}`, cls: v >= MAJOR_DELAY_MIN ? 'late' : v >= MINOR_DELAY_MIN ? 'warn' : 'ok' };
     return { text: 'On time', cls: 'ok' };
   }
   return { text: '', cls: '' };
