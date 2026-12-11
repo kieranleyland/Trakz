@@ -42,6 +42,16 @@ const fs = require('fs');
     const rows = [...document.querySelectorAll('.board-list li.journey')];
     return { rows: rows.length, live: rows.filter((r) => r.querySelector('.st')).length, sample: rows.slice(0, 4).map((r) => r.innerText.replace(/\s+/g, ' ')) };
   })));
+  // A journey that needs a change: Cambridge -> Brighton
+  await p.goto(`${base}/#route/CBG/BTN`, { waitUntil: 'networkidle' });
+  await p.waitForTimeout(15000);
+  const ch = p.locator('.journey.with-change').first();
+  if (await ch.count()) { await ch.click(); await p.waitForTimeout(500); }
+  await p.screenshot({ path: 'shots/12-route-change.png' });
+  console.log('route change:', JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.board-list li.journey')].slice(0, 6).map((r) => r.innerText.replace(/\s+/g, ' ')))));
+  await p.goto(`${base}/#route/CBG/LDS`, { waitUntil: 'networkidle' });
+  await p.waitForTimeout(15000);
+  console.log('route CBG-LDS:', JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('.board-list li.journey')].slice(0, 5).map((r) => r.innerText.replace(/\s+/g, ' ')))));
   await p.goto(base, { waitUntil: 'networkidle' });
   await p.waitForTimeout(7000);
   await p.screenshot({ path: 'shots/11-desktop-home.png' });

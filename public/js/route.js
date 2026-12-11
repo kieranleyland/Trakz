@@ -1,12 +1,13 @@
-// Route finder: direct trains between two stations, with live times from Darwin where available.
+// Route finder: direct trains and journeys with one change, with live times from Darwin where available.
 import { state, emit } from './state.js';
-import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage } from './util.js';
-import { stationCalls } from './timetable.js';
+import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km } from './util.js';
+import { stationCalls, service } from './timetable.js';
+import { directJourneys, changeJourneys, bestJourneys, MIN_CHANGE_MS } from './plan.js';
 import { ldbDepartures, departureEntry, hm, diffMin } from './ldb.js';
 import { fitStations } from './map.js';
 
 const HOURS = 3;
-const route = { el: null, from: null, to: null, center: null, rows: [], live: {}, loading: false, error: null, timer: 0, seq: 0 };
+const route = { el: null, from: null, to: null, center: null, rows: [], live: {}, open: null, loading: false, finding: false, error: null, timer: 0, seq: 0 };
 
 const findStation = (text) => {
   const q = (text || '').trim().toLowerCase();
@@ -50,52 +51,104 @@ async function search(fit = false) {
   render();
   const seq = ++route.seq;
   const c = route.center ?? wallNow();
-  const start = c - 30 * 60_000;
+  const start = c - 10 * 60_000;
   const end = c + HOURS * 3_600_000;
-  const dates = [...new Set([wallDate(start), wallDate(end)])];
+  const dates = [...new Set([wallDate(start), wallDate(end + 4 * 3_600_000)])];
   try {
     const [here, there] = await Promise.all([stationCalls(from, dates), stationCalls(to, dates)]);
     if (seq !== route.seq) return;
-    const arrivals = new Map(there.map((x) => [x.key, x]));
-    route.rows = here
-      .filter((d) => d.depW !== null && d.depW >= start && d.depW <= end && !d.flags.includes('C'))
-      .map((d) => ({ dep: d, arr: arrivals.get(d.key) }))
-      .filter(({ dep, arr }) => arr && arr.arrW !== null && arr.arrW > dep.depW)
-      .sort((x, y) => x.dep.depW - y.dep.depW);
+    route.rows = bestJourneys(directJourneys(from, to, here, there, start, end));
     route.loading = false;
+    route.finding = true;
+    render();
+    // Journeys with a change: find stations served both by trains from here and by trains to there
+    const via = await interchanges(from, to, here, there, start, end, dates).catch(() => new Map());
+    if (seq !== route.seq) return;
+    route.rows = bestJourneys([...route.rows, ...changeJourneys(from, to, here, there, via, start, end)]);
+    route.finding = false;
     render();
     await refreshLive();
     if (seq === route.seq) render();
   } catch (err) {
     if (seq !== route.seq) return;
     route.loading = false;
+    route.finding = false;
     route.error = err.message || 'error';
     render();
   }
 }
 
-/** Live departure status at the From station, and expected arrival at the To station. */
-async function refreshLive() {
-  const rows = route.rows;
-  if (!rows.length) return;
-  const got = await ldbDepartures(route.from, rows[0].dep.depW, rows.at(-1).dep.depW).catch(() => null);
-  if (!got) return;
-  for (const { dep } of rows) {
-    const want = Math.round((dep.depW % 86_400_000) / 60_000);
-    const s = got.services.find((x) => hm(x.std) === want && ((x.dc || []).includes(route.to) || (x.cp || []).some((p) => p[0] === route.to)));
-    if (!s) continue;
-    const e = departureEntry(s);
-    const cp = (s.cp || []).find((p) => p[0] === route.to);
-    let arrLate = null;
-    if (cp) {
-      const [, , st, et, at, x] = cp;
-      const t = at && at !== 'On time' ? hm(at) : et && et !== 'On time' ? hm(et) : (at === 'On time' || et === 'On time') ? hm(st) : null;
-      if (x) arrLate = 'x';
-      else if (t !== null && hm(st) !== null) arrLate = diffMin(hm(st), t);
+/**
+ * Likely change stations: stations that trains leaving `from` call at afterwards and trains reaching `to`
+ * call at beforehand (from a sample of each), not far off the way. Returns Map CRS -> that station's calls.
+ */
+async function interchanges(from, to, here, there, start, end, dates) {
+  const a = state.stationByCrs.get(from);
+  const b = state.stationByCrs.get(to);
+  const sample = (calls, ok, group) => {
+    const seen = new Map();
+    for (const c of calls) {
+      if (!ok(c)) continue;
+      const g = group(c);
+      if (!seen.has(g)) seen.set(g, c);
     }
-    route.live[dep.key] = { e, arrLate };
-  }
+    return [...seen.values()].slice(0, 24);
+  };
+  const outs = sample(here, (c) => c.depW !== null && c.depW >= start && c.depW <= end, (c) => `${c.dest}|${c.atoc}|${c.hc?.[0]}`);
+  const ins = sample(there, (c) => c.arrW !== null && c.arrW >= start && c.arrW <= end + 3 * 3_600_000, (c) => `${c.origin}|${c.atoc}|${c.hc?.[0]}`);
+  const stops = async (list, crs, after) => {
+    const set = new Set();
+    const svcs = await Promise.all(list.map((c) => service(c.uid, c.date).catch(() => null)));
+    for (const svc of svcs) {
+      const calls = (svc?.calls || []).filter((x) => x.crs && !x.isPass);
+      const i = calls.findIndex((x) => x.crs === crs);
+      if (i < 0) continue;
+      for (const x of after ? calls.slice(i + 1) : calls.slice(0, i)) set.add(x.crs);
+    }
+    return set;
+  };
+  const [reach, feed] = await Promise.all([stops(outs, from, true), stops(ins, to, false)]);
+  const direct = km(a, b);
+  const cands = [...reach].filter((x) => x !== from && x !== to && feed.has(x) && state.stationByCrs.has(x))
+    .map((x) => { const st = state.stationByCrs.get(x); return [x, km(a, st) + km(st, b)]; })
+    .filter(([, d]) => d <= direct * 1.6 + 15)
+    .sort((p, q) => p[1] - q[1]).slice(0, 8);
+  const lists = await Promise.all(cands.map(([x]) => stationCalls(x, dates).catch(() => [])));
+  return new Map(cands.map(([x], i) => [x, lists[i]]));
 }
+
+/** Live departure status for each leg, and the expected arrival at the end of the leg. */
+async function refreshLive() {
+  const legs = route.rows.flatMap((j) => j.legs);
+  if (!legs.length) return;
+  const byStation = new Map();
+  for (const l of legs) {
+    if (!byStation.has(l.from)) byStation.set(l.from, []);
+    byStation.get(l.from).push(l);
+  }
+  const stations = [...byStation.keys()].sort((x, y) => (x === route.from ? -1 : y === route.from ? 1 : byStation.get(y).length - byStation.get(x).length)).slice(0, 5);
+  await Promise.all(stations.map(async (crs) => {
+    const ls = byStation.get(crs);
+    const deps = ls.map((l) => l.dep.depW);
+    const got = await ldbDepartures(crs, Math.min(...deps), Math.max(...deps)).catch(() => null);
+    if (!got) return;
+    for (const l of ls) {
+      const want = Math.round((l.dep.depW % 86_400_000) / 60_000);
+      const s = got.services.find((x) => hm(x.std) === want && ((x.dc || []).includes(l.to) || (x.cp || []).some((p) => p[0] === l.to)));
+      if (!s) continue;
+      const cp = (s.cp || []).find((p) => p[0] === l.to);
+      let arrLate = null;
+      if (cp) {
+        const [, , st, et, at, x] = cp;
+        const t = at && at !== 'On time' ? hm(at) : et && et !== 'On time' ? hm(et) : (at === 'On time' || et === 'On time') ? hm(st) : null;
+        if (x) arrLate = 'x';
+        else if (t !== null && hm(st) !== null) arrLate = diffMin(hm(st), t);
+      }
+      route.live[liveKey(l)] = { e: departureEntry(s), arrLate };
+    }
+  }));
+}
+const liveKey = (l) => `${l.from}|${l.dep.key}`;
 
 function depStatus(l) {
   const e = l?.e;
@@ -114,23 +167,50 @@ function render() {
   const b = state.stationByCrs.get(route.to);
   const c = route.center ?? wallNow();
   const now = wallNow();
-  const rows = route.rows.map(({ dep, arr }) => {
-    const l = route.live[dep.key];
-    const s = depStatus(l);
-    const mins = Math.round((arr.arrW - dep.depW) / 60_000);
-    const dur = mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`;
-    const arrExp = l?.arrLate === 'x' ? ' · cancelled there' : l?.arrLate > 0 ? ` · exp ${fmtWall(arr.arrW + l.arrLate * 60_000)}` : '';
-    const plat = l?.e?.plat || dep.plat;
-    const cancelled = s.cls === 'bad';
+  const name = (crs) => state.stationByCrs.get(crs)?.n || crs;
+  const durText = (ms) => { const m = Math.round(ms / 60_000); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+  const rows = route.rows.map((j, i) => {
+    const first = j.legs[0];
+    const last = j.legs.at(-1);
+    const l0 = route.live[liveKey(first)];
+    const lN = route.live[liveKey(last)];
+    const s = depStatus(l0);
+    const cancelled = j.legs.some((l) => route.live[liveKey(l)]?.e?.x);
+    const arrExp = lN?.arrLate === 'x' ? ' · cancelled there' : lN?.arrLate > 0 ? ` · exp ${fmtWall(j.arrW + lN.arrLate * 60_000)}` : '';
+    const plat = l0?.e?.plat || first.dep.plat;
+    const reason = [l0, lN].find((l) => l?.e?.reason && depStatus(l).cls !== 'ok')?.e.reason;
+    let detail;
+    let risk = '';
+    if (j.changes === 0) detail = `${operatorName(first.dep.atoc)} · direct · to ${first.dep.dest}`;
+    else {
+      const x = first.to;
+      const wait = last.dep.depW - first.arr.arrW;
+      const ops = [...new Set(j.legs.map((l) => operatorName(l.dep.atoc)))];
+      detail = `Change at ${name(x)} (${durText(wait)}) · ${ops.join(', then ')}`;
+      const late1 = route.live[liveKey(first)]?.arrLate;
+      if (late1 === 'x' || (typeof late1 === 'number' && first.arr.arrW + late1 * 60_000 > last.dep.depW - 2 * 60_000)) risk = 'Connection at risk: the first train is expected late.';
+    }
+    const open = route.open === j.key;
+    const legsHtml = j.changes ? `<div class="legs" ${open ? '' : 'hidden'}>${j.legs.map((l, k) => {
+      const lv = route.live[liveKey(l)];
+      const st = depStatus(lv);
+      const p = lv?.e?.plat || l.dep.plat;
+      return `<button class="leg" data-j="${i}" data-leg="${k}">
+        <span class="leg-time">${fmtWall(l.dep.depW)}${st.text ? ` <small class="st ${st.cls}">${esc(st.text)}</small>` : ''}</span>
+        <span class="leg-what"><b>${esc(name(l.from))} → ${esc(name(l.to))}</b><small>Arrives ${fmtWall(l.arr.arrW)} · ${esc(operatorName(l.dep.atoc))} · to ${esc(l.dep.dest)}${p ? ` · platform ${esc(p)}` : ''}</small></span>
+        <span class="leg-go" aria-hidden="true">›</span>
+      </button>`;
+    }).join('')}</div>` : '';
     return `
-      <li class="call journey ${cancelled ? 'cancelled' : ''} ${dep.depW < now - 60_000 && !l?.e ? 'done' : ''}" data-key="${esc(dep.key)}" tabindex="0" role="button">
-        <div class="when"><b>${fmtWall(dep.depW)}</b>${s.text ? `<span class="st ${s.cls}">${esc(s.text)}</span>` : ''}</div>
+      <li class="call journey ${j.changes ? 'with-change' : ''} ${cancelled ? 'cancelled' : ''} ${j.depW < now - 60_000 && !l0?.e ? 'done' : ''}" data-j="${i}" tabindex="0" role="button" aria-expanded="${j.changes ? open : ''}">
+        <div class="when"><b>${fmtWall(j.depW)}</b>${s.text ? `<span class="st ${s.cls}">${esc(s.text)}</span>` : ''}</div>
         <div class="what">
-          <b>Arrives ${fmtWall(arr.arrW)}<small class="dur"> · ${dur}</small></b>
-          <span>${esc(operatorName(dep.atoc))} · direct · to ${esc(dep.dest)}${esc(arrExp)}</span>
-          ${l?.e?.reason && s.cls !== 'ok' ? `<span class="reason">${esc(l.e.reason)}</span>` : ''}
+          <b>Arrives ${fmtWall(j.arrW)}<small class="dur"> · ${durText(j.arrW - j.depW)}</small></b>
+          <span>${esc(detail)}${esc(arrExp)}</span>
+          ${risk ? `<span class="reason">${esc(risk)}</span>` : reason ? `<span class="reason">${esc(reason)}</span>` : ''}
         </div>
         <div class="plat" title="Platform">${plat ? esc(plat) : ''}</div>
+        ${legsHtml}
       </li>`;
   }).join('');
   const dateOpts = [0, 1, 2].map((o) => wallDate(wallNow() + o * 86_400_000));
@@ -140,7 +220,7 @@ function render() {
     <header class="panel-top home">
       <div class="titles">
         <h2>Route</h2>
-        <p class="sub">${a && b ? `Direct trains, ${fmtWall(c)}–${fmtWall(c + HOURS * 3_600_000)}${cDate !== wallDate(now) ? ` · ${dayLabel(cDate)}` : ''}` : 'Find direct trains between two stations'}</p>
+        <p class="sub">${a && b ? `Leaving ${fmtWall(c)}–${fmtWall(c + HOURS * 3_600_000)}${cDate !== wallDate(now) ? ` · ${dayLabel(cDate)}` : ''}${route.finding ? ' · looking for changes…' : ''}` : 'Find trains between two stations'}</p>
       </div>
     </header>
     <div class="route-form">
@@ -165,9 +245,10 @@ function render() {
       : route.from === route.to ? '<li class="empty">From and To are the same station.</li>'
       : route.loading ? '<li class="empty">Finding trains…</li>'
       : route.error ? `<li class="empty">Couldn't load the timetable (${esc(route.error)}).</li>`
-      : rows || `<li class="empty">No direct trains from ${esc(a.n)} to ${esc(b.n)} in the next ${HOURS} hours. Try a later time, or a route with a change.</li>`
+      : rows || (route.finding ? '<li class="empty">No direct trains. Looking for journeys with a change…</li>'
+        : `<li class="empty">No trains from ${esc(a.n)} to ${esc(b.n)} in the next ${HOURS} hours, direct or with one change. Try a later time.</li>`)
     }</ul>
-    <p class="fineprint">Direct trains only. Timetable: Network Rail SCHEDULE. Live times: National Rail Darwin. Times are UK time.</p>`;
+    <p class="fineprint">Direct trains and journeys with one change of at least ${MIN_CHANGE_MS / 60_000} minutes at the same station. Check connections before you travel. Timetable: Network Rail SCHEDULE. Live times: National Rail Darwin. Times are UK time.</p>`;
   wire(el);
 }
 
@@ -204,14 +285,20 @@ function wire(el) {
   };
   day.onchange = setAt;
   time.onchange = setAt;
-  el.querySelectorAll('.journey[data-key]').forEach((li) => {
-    const open = () => {
-      const row = route.rows.find((r) => r.dep.key === li.dataset.key);
-      if (!row) return;
-      const { dep } = row;
-      emit('open-service', { uid: dep.uid, date: dep.date, hc: dep.hc, startW: dep.startW, endW: dep.endW, fromRoute: true });
+  const openLeg = (l) => emit('open-service', { uid: l.dep.uid, date: l.dep.date, hc: l.dep.hc, startW: l.dep.startW, endW: l.dep.endW, fromRoute: true });
+  el.querySelectorAll('.journey[data-j]').forEach((li) => {
+    const j = route.rows[Number(li.dataset.j)];
+    if (!j) return;
+    const act = () => {
+      if (j.changes === 0) { openLeg(j.legs[0]); return; }
+      route.open = route.open === j.key ? null : j.key;
+      render();
     };
-    li.onclick = open;
-    li.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+    li.onclick = (e) => { if (!e.target.closest('.leg')) act(); };
+    li.onkeydown = (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === li) { e.preventDefault(); act(); } };
   });
+  el.querySelectorAll('.leg').forEach((btn) => (btn.onclick = () => {
+    const j = route.rows[Number(btn.dataset.j)];
+    if (j) openLeg(j.legs[Number(btn.dataset.leg)]);
+  }));
 }
