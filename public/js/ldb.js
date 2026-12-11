@@ -74,7 +74,17 @@ function entry(st, et, at, x, extra) {
 }
 
 /** Status for the service's departure from the board's own station. */
-export const departureEntry = (s) => s && entry(s.std, s.etd, s.atd, s.x, { plat: s.plat, reason: s.r });
+export const departureEntry = (s) => s && entry(s.std, s.etd, s.atd, s.x, { plat: s.plat, reason: s.r, len: s.n || null });
+
+/** Coach count along the route from the board station: [[station name, coaches]] at each change. */
+export function lengthChanges(s, here) {
+  const out = s?.n ? [[here, s.n]] : [];
+  for (const [, name, , , , x, len] of s?.cp || []) {
+    if (x || !len) continue;
+    if (!out.length || out.at(-1)[1] !== len) out.push([name, len]);
+  }
+  return out;
+}
 
 /** Per-station status for the service: the board station plus its later stops, keyed by CRS. */
 export function stopEntries(s, crs) {

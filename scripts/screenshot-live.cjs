@@ -98,6 +98,26 @@ const fs = require('fs');
   await m.goto(`${base}/`, { waitUntil: 'networkidle' });
   await m.waitForTimeout(6000);
   await m.screenshot({ path: 'shots/5-mobile-home.png', timeout: 90_000 });
+  // A train with formation data (GWR publishes coach loading): open it from the Paddington board
+  await m.goto(`${base}/#station/PAD`, { waitUntil: 'networkidle' });
+  await m.waitForTimeout(9000);
+  const rowsWithCoaches = await m.locator('.board-list li.call', { hasText: 'coaches' }).count();
+  console.log('PAD rows with coach counts:', rowsWithCoaches);
+  if (rowsWithCoaches) {
+    for (let k = 0; k < Math.min(rowsWithCoaches, 6); k++) {
+      await m.locator('.board-list li.call', { hasText: 'coaches' }).nth(k).click();
+      await m.waitForTimeout(5000);
+      const facts = await m.evaluate(() => ({ facts: document.querySelector('.train-facts')?.innerText, coaches: document.querySelectorAll('.formation .coach').length }));
+      console.log('train facts:', JSON.stringify(facts));
+      if (facts.coaches) {
+        await m.locator('.formation').scrollIntoViewIfNeeded().catch(() => {});
+        await m.screenshot({ path: 'shots/8-train-formation.png', timeout: 90_000 });
+        break;
+      }
+      await m.goBack().catch(() => {});
+      await m.waitForTimeout(3000);
+    }
+  }
   console.log('errors:\n' + [...new Set(errs)].slice(0, 25).join('\n'));
   // Also print screenshots into the log as JPEG/base64 (artifacts are not always downloadable)
   const q = await b.newPage();

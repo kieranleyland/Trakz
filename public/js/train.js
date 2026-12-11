@@ -4,7 +4,7 @@ import { esc, operatorName, classLabel, fmtWall, fmtUk, ago, wallNow, wallDate, 
 import { service, guessService, ttIndex, callStates } from './timetable.js';
 import { fetchTrust, fetchTrain } from './live.js';
 import { statusFor } from './board.js';
-import { ldbDepartures, matchService, stopEntries } from './ldb.js';
+import { ldbDepartures, matchService, stopEntries, lengthChanges } from './ldb.js';
 
 const panel = { el: null, id: null, svc: null, key: null, live: null, timer: null, token: 0 };
 
@@ -48,6 +48,7 @@ export async function openTrain(el, { id = null, uid = null, date = null } = {})
   panel.live = null;
   panel.ldbAt = null;
   panel.ldbReason = null;
+  panel.ldbSvc = null;
   panel.lookedUp = false;
   panel.key = uid && date ? `${uid}@${date}` : null;
   render();
@@ -112,6 +113,7 @@ async function refreshLdb() {
     }
     panel.ldbAt = at;
     panel.ldbReason = m.r;
+    panel.ldbSvc = { ...m, from: c.name };
     return;
   }
 }
@@ -129,6 +131,42 @@ function punctuality(d, live) {
   if (v > 0) return { text: `${v} min late`, cls: v >= MAJOR_DELAY_MIN ? 'late' : v >= MINOR_DELAY_MIN ? 'warn' : 'ok' };
   if (v < 0) return { text: `${-v} min early`, cls: 'ok' };
   return { text: 'On time', cls: 'ok' };
+}
+
+const loadCls = (v) => (v >= 80 ? 'late' : v >= 50 ? 'warn' : 'ok');
+
+/** Train facts: numbers, coaches (with splits/joins) and the coach-by-coach formation. */
+function trainFacts(t, svc, d) {
+  const l = panel.ldbSvc;
+  const descr = t?.descr || svc?.hc;
+  const rows = [];
+  if (descr) rows.push(['Headcode', esc(descr)]);
+  if (l?.rsid) rows.push(['Train number', `${esc(l.rsid)} <small class="muted">retail service ID</small>`]);
+  if (d?.trainId) rows.push(['TRUST ID', esc(d.trainId)]);
+  if (svc?.uid) rows.push(['Schedule UID', esc(svc.uid)]);
+  const op = svc ? operatorName(svc.atoc) : l?.op ? operatorName(l.op) : '';
+  if (op) rows.push(['Operator', esc(op)]);
+  if (descr) rows.push(['Type', esc(classLabel(descr[0]))]);
+  const lens = lengthChanges(l, l?.from);
+  if (lens.length) {
+    rows.push(['Coaches', lens.map(([at, n], i) => (i === 0 ? `<b>${n}</b>${lens.length > 1 ? ` from ${esc(at)}` : ''}` : `<b>${n}</b> from ${esc(at)}`)).join(' · ')
+      + (l.df ? ' <small class="muted">(front part detaches)</small>' : '')]);
+  }
+  const fm = l?.fm || [];
+  const hasLoad = fm.some((c) => c[2] !== null);
+  const formation = fm.length ? `
+    <div class="formation" role="list" aria-label="Formation">${fm.map(([n, cls, load, toilet]) => `
+      <div class="coach ${cls === 'F' ? 'first' : ''}" role="listitem" title="Coach ${esc(n || '')}${cls === 'F' ? ', First class' : cls === 'M' ? ', First and Standard' : ', Standard class'}${load !== null ? `, ${load}% full` : ''}${toilet && toilet !== 'None' ? `, ${esc(toilet)} toilet` : ''}">
+        <span class="no">${esc(n || '')}</span>
+        <span class="cls">${cls === 'F' ? '1st' : cls === 'M' ? '1st/Std' : 'Std'}</span>
+        ${load !== null ? `<span class="load ${loadCls(load)}"><i style="width:${Math.max(4, Math.min(100, load))}%"></i></span>` : ''}
+        ${toilet && toilet !== 'None' ? `<span class="wc" aria-hidden="true">${toilet === 'Accessible' ? '♿' : 'WC'}</span>` : ''}
+      </div>`).join('')}
+    </div>
+    <p class="fineprint">Formation leaving ${esc(l.from)}${l.rf ? ' (reversed: coach order runs the other way)' : ''}.${hasLoad ? ' Bars show how full each coach is.' : ''}</p>` : '';
+  if (!rows.length && !formation) return '';
+  return `<h3 class="section">Train</h3>
+    <dl class="train-facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${formation}`;
 }
 
 function placeText(t) {
@@ -256,6 +294,7 @@ export function render() {
       <button class="btn" data-act="zoom">Show on map</button>
       <button class="btn ${state.follow ? 'on' : ''}" data-act="follow" aria-pressed="${state.follow}">${state.follow ? 'Following' : 'Follow'}</button>
     </div>` : ''}
+    ${trainFacts(t, svc, d)}
     ${svc ? `<h3 class="section">Calling at</h3>${(() => {
       const n = svc.calls.filter((c) => c.isPass).length;
       return n ? `<button class="chip passes" data-act="passes">${storage.get('trakz.passes', false) ? 'Hide' : 'Show'} ${n} passing point${n === 1 ? '' : 's'}</button>` : '';

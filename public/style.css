@@ -308,3 +308,25 @@ button { font: inherit; color: inherit; letter-spacing: inherit; }
   .mapboxgl-ctrl-bottom-right { bottom: 140px; }
   .panel.sheet-full ~ .statuspill { display: none; }
 }
+
+/* Train facts and formation */
+.train-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 16px 8px; font-size: 14px; }
+.train-facts dt { color: var(--md-on-surface-variant); }
+.train-facts dd { margin: 0; }
+.formation { display: flex; gap: 4px; overflow-x: auto; padding: 4px 16px 8px; scrollbar-width: thin; }
+.coach {
+  flex: 0 0 auto; min-width: 52px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px;
+  border-radius: 10px; background: var(--md-surface-container-high, #e6e8ee); color: var(--md-on-surface); font-size: 12px;
+}
+.coach:first-child { border-top-left-radius: 20px; border-bottom-left-radius: 20px; }
+.coach:last-child { border-top-right-radius: 20px; border-bottom-right-radius: 20px; }
+.coach.first { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+.coach .no { font-weight: 500; font-size: 14px; }
+.coach .cls { opacity: .8; }
+.coach .load { width: 40px; height: 6px; border-radius: 3px; background: color-mix(in srgb, currentColor 15%, transparent); overflow: hidden; }
+.coach .load i { display: block; height: 100%; border-radius: 3px; }
+.coach .load.ok i { background: var(--ok); }
+.coach .load.warn i { background: var(--warn); }
+.coach .load.late i { background: var(--late); }
+.coach .wc { font-size: 10px; opacity: .8; }
+.formation + .fineprint { margin: 0 16px 8px; }

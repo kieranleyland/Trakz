@@ -242,7 +242,7 @@ function render(scroll = false) {
         <div class="when"><b>${fmtWall(call[field])}</b>${s.text ? `<span class="st ${s.cls}">${esc(s.text)}</span>` : ''}</div>
         <div class="what">
           <b>${esc(sameStation ? (board.mode === 'dep' ? `${call.dest} (terminates)` : `${call.origin} (starts)`) : place)}</b>
-          <span>${esc(operatorName(call.atoc))}${call.flags.includes('B') ? ' · <em>Bus</em>' : ''}${trainId ? ' · <i class="livedot" title="On the map"></i>live' : ''}</span>
+          <span>${esc(operatorName(call.atoc))}${call.flags.includes('B') ? ' · <em>Bus</em>' : ''}${ld?.len ? ` · ${ld.len} coaches` : ''}${trainId ? ' · <i class="livedot" title="On the map"></i>live' : ''}</span>
           ${reason ? `<span class="reason">${esc(reason)}</span>` : ''}
         </div>
         <div class="plat ${platChanged ? 'changed' : ''}" title="${platChanged ? `Platform changed from ${esc(call.plat)}` : 'Platform'}">${plat ? esc(plat) : ''}</div>
