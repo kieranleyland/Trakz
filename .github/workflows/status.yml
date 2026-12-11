@@ -19,6 +19,8 @@ jobs:
           code=$(curl -sS -m 30 -o /tmp/status.txt -w '%{http_code}' https://trakz.pages.dev/api/status)
           echo "HTTP $code"
           jq . /tmp/status.txt 2>/dev/null || { echo "Not JSON:"; sed -e 's/<[^>]*>//g' /tmp/status.txt | grep -v '^\s*$' | head -40; }
+          # Train consists: a sample unit lookup (first unit of a sample of trains)
+          echo "consist sample:"; curl -sS -m 20 "https://trakz.pages.dev/api/consist?keys=unit:707004,unit:700105,unit:387101,unit:377401,unit:197001" | jq -c 'to_entries[] | {k: .key, hc: .value.hc, uid: .value.uid, d: .value.d, segs: [.value.segs[] | {f, t, fd, td, u: [.u[] | .[0:4]]}]}' | head -10
       - uses: actions/checkout@v4
         if: inputs.watch_minutes != '0'
       - uses: actions/setup-node@v4
