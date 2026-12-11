@@ -33,6 +33,82 @@ function setSheet(name) {
   });
 })();
 
+// ---------- Dock ----------
+function setDock(type) {
+  const tab = type === 'station' || type === 'stations' ? 'stations' : type === 'saved' ? 'saved' : 'map';
+  document.querySelectorAll('#dock [data-tab]').forEach((b) => {
+    if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+}
+const phone = matchMedia('(max-width: 720px)');
+function openSearch() {
+  const input = $('#search input');
+  if (phone.matches) document.body.classList.add('searching');
+  input.focus();
+}
+$('#search input').addEventListener('blur', () => setTimeout(() => {
+  if (document.activeElement !== $('#search input')) document.body.classList.remove('searching');
+}, 200));
+function locate() {
+  const btn = $('#dock [data-tab="locate"]');
+  if (!navigator.geolocation) { emit('toast', "This device can't share its location."); return; }
+  btn.classList.add('busy');
+  navigator.geolocation.getCurrentPosition((pos) => {
+    btn.classList.remove('busy');
+    state.here = { la: pos.coords.latitude, lo: pos.coords.longitude };
+    flyTo(state.here.lo, state.here.la, 12);
+    routeTo({ type: 'stations' });
+  }, () => {
+    btn.classList.remove('busy');
+    emit('toast', "Couldn't get your location. Check that location access is allowed for this site.");
+  }, { enableHighAccuracy: false, timeout: 10_000, maximumAge: 120_000 });
+}
+document.querySelectorAll('#dock [data-tab]').forEach((b) => (b.onclick = () => {
+  const tab = b.dataset.tab;
+  if (tab === 'search') openSearch();
+  else if (tab === 'locate') locate();
+  else if (tab === 'map') {
+    if (state.view.type === 'home') setSheet('sheet-peek');
+    else routeTo({ type: 'home' });
+  } else routeTo({ type: tab });
+}));
+
+export const savedStations = () => storage.get('trakz.saved', []);
+on('toggle-saved', (crs) => {
+  const list = savedStations();
+  storage.set('trakz.saved', list.includes(crs) ? list.filter((c) => c !== crs) : [...list, crs]);
+  if (state.view.type === 'saved') renderStationList('saved');
+});
+
+function renderStationList(kind) {
+  const item = (st, note) => `<li><button data-crs="${esc(st.c)}"><b>${esc(st.n)}</b>${note ? `<small>${esc(note)}</small>` : ''}<span class="crs">${esc(st.c)}</span></button></li>`;
+  const byCrs = (c) => state.stationByCrs.get(c);
+  let html;
+  if (kind === 'saved') {
+    const saved = savedStations().map(byCrs).filter(Boolean);
+    html = `<header class="panel-top home"><div class="titles"><h2>Saved stations</h2>
+      <p class="sub">${saved.length ? 'Tap a station for its departures' : 'Nothing saved yet'}</p></div></header>
+      ${saved.length ? `<ul class="st-list">${saved.map((st) => item(st)).join('')}</ul>`
+        : '<ul class="tips"><li>Open a station and tap the <b>bookmark</b> next to its name to keep it here.</li></ul>'}`;
+  } else {
+    const here = state.here;
+    const near = here ? state.stations.filter((st) => st.la != null)
+      .map((st) => [st, km(here, st)]).sort((a, b) => a[1] - b[1]).slice(0, 8) : [];
+    const recent = storage.get('trakz.recent', []).map(byCrs).filter(Boolean);
+    const saved = savedStations().map(byCrs).filter(Boolean);
+    html = `<header class="panel-top home"><div class="titles"><h2>Stations</h2>
+      <p class="sub">Departures, arrivals and platforms</p></div></header>
+      ${near.length ? `<h3 class="section">Near you</h3><ul class="st-list">${near.map(([st, d]) => item(st, d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1)} km`)).join('')}</ul>`
+        : '<ul class="tips"><li>Tap <b>My location</b> in the bar below to see stations near you.</li></ul>'}
+      ${saved.length ? `<h3 class="section">Saved</h3><ul class="st-list">${saved.map((st) => item(st)).join('')}</ul>` : ''}
+      ${recent.length ? `<h3 class="section">Recent</h3><ul class="st-list">${recent.map((st) => item(st)).join('')}</ul>` : ''}
+      <div class="actions"><button class="btn" data-act="find">Search all stations</button></div>`;
+  }
+  body.innerHTML = html;
+  body.querySelectorAll('[data-crs]').forEach((b) => (b.onclick = () => emit('select-station', { crs: b.dataset.crs, fly: true })));
+  body.querySelector('[data-act="find"]')?.addEventListener('click', openSearch);
+}
+
 // ---------- Views ----------
 function routeTo(view, { push = true, fly = false } = {}) {
   const prev = state.view;
@@ -43,12 +119,17 @@ function routeTo(view, { push = true, fly = false } = {}) {
   if (view.type !== 'station' && !view.fromStation) state.callingFilter = null;
   state.view = view;
   const hash = view.type === 'station' ? `#station/${view.crs}` : view.type === 'train' ? `#train/${encodeURIComponent(view.id)}`
-    : view.type === 'service' ? `#service/${view.uid}/${view.date}` : '#';
+    : view.type === 'service' ? `#service/${view.uid}/${view.date}`
+    : view.type === 'stations' ? '#stations' : view.type === 'saved' ? '#saved' : '#';
   if (push && location.hash !== hash) history.pushState(view, '', hash === '#' ? location.pathname : hash);
 
+  setDock(view.type);
   if (view.type === 'home') {
     renderHome();
     setSheet('sheet-peek');
+  } else if (view.type === 'stations' || view.type === 'saved') {
+    renderStationList(view.type);
+    setSheet('sheet-half');
   } else if (view.type === 'station') {
     openBoard(body, view.crs);
     setSheet('sheet-half');
@@ -74,6 +155,7 @@ function routeFromHash(push = false) {
   if (kind === 'station' && state.stationByCrs.has(a)) routeTo({ type: 'station', crs: a }, { push, fly: true });
   else if (kind === 'train' && a) routeTo({ type: 'train', id: decodeURIComponent(a) }, { push, fly: true });
   else if (kind === 'service' && a && b) routeTo({ type: 'service', uid: a, date: b }, { push });
+  else if (kind === 'stations' || kind === 'saved') routeTo({ type: kind }, { push });
   else routeTo({ type: 'home' }, { push });
 }
 addEventListener('popstate', () => routeFromHash(false));

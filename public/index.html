@@ -8,11 +8,11 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <meta name="theme-color" content="#0061a4">
+  <meta name="theme-color" content="#7C5CFF">
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,400..700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="vendor/mapbox-gl/mapbox-gl.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -32,6 +32,14 @@
     <button id="handle" class="handle" aria-label="Resize panel" aria-expanded="false"><span></span></button>
     <div id="panel-body" class="panel-body"></div>
   </aside>
+
+  <nav id="dock" class="dock" aria-label="Main">
+    <button data-tab="map" aria-label="Map" title="Map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg></button>
+    <button data-tab="stations" aria-label="Stations" title="Stations"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10"/></svg></button>
+    <button data-tab="search" class="primary" aria-label="Search" title="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+    <button data-tab="saved" aria-label="Saved stations" title="Saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button>
+    <button data-tab="locate" aria-label="Show my location" title="My location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+  </nav>
 
   <div id="statuspill" class="statuspill warn" role="status"><i></i>Connecting…</div>
   <div id="banner" class="banner" hidden></div>

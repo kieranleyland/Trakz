@@ -316,20 +316,47 @@ export function render() {
     ? `<a href="https://www.realtimetrains.co.uk/service/gb-nr:${esc(svc.uid)}/${esc(svc.date)}/detailed" target="_blank" rel="noopener">Open on Realtime Trains ↗</a>`
     : '';
 
+  const v = live?.v ?? d?.variation ?? 0;
+  const cancelledAll = Boolean(d?.cancelled || live?.x);
+  let progress = '';
+  if (svc && first && last) {
+    const dep = first.depW ?? first.arrW;
+    const arr = last.arrW ?? last.depW;
+    const shift = Math.max(0, v) * 60_000;
+    const frac = arr > dep ? Math.max(0, Math.min(1, (now - dep - shift) / (arr - dep))) : 0;
+    const started = Boolean(t) && (frac > 0 || Boolean(d?.lastReport));
+    progress = `<div class="progress" aria-label="Journey progress">
+      <div class="bar"><i style="width:${cancelledAll ? 0 : Math.round((started ? Math.max(frac, 0.02) : 0) * 100)}%"></i></div>
+      <div class="labels"><span>${started ? 'Left' : 'Leaves'} ${fmtWall(dep + (started ? 0 : shift))}</span><span>${esc(where || (t ? '' : 'Not on the map now'))}</span><span>Due ${fmtWall(arr + shift)}</span></div>
+    </div>`;
+  }
+  const secs = unitSections(panel.consist, svc);
+  const tiles = [];
+  if (secs.length) {
+    const u = secs[0].units;
+    tiles.push(['Unit' + (u.length > 1 ? 's' : ''), u.map((x) => x[0]).join(' + ')]);
+    const cl = [...new Set(u.map((x) => fleetClass(x[1])).filter(Boolean))].join(' + ');
+    if (cl) tiles.push(['Train', cl]);
+    const seats = u.reduce((a, x) => a + (x[3] || 0), 0);
+    const cars = u.reduce((a, x) => a + (x[2] || 0), 0);
+    if (cars) tiles.push(['Coaches', String(panel.ldbSvc?.n || cars)]);
+    else if (seats) tiles.push(['Seats', String(seats)]);
+  } else if (panel.ldbSvc?.n) tiles.push(['Coaches', String(panel.ldbSvc.n)]);
+
   el.innerHTML = `
-    <header class="panel-top">
+    <header class="train-head">
       <button class="icon-btn back" data-act="back" aria-label="Back">
         <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
       </button>
       <div class="titles">
-        <h2><span class="hc ${t && isApprox(t) ? 'approx' : ''} ${punctualityOf(pd)}" style="--cls:${PUNCTUALITY[punctualityOf(pd)].color}">${esc(descr)}</span> ${esc(title)}</h2>
-        <p class="sub">${esc([op, svc ? classLabel(cls) : '', svc?.flags.includes('B') ? 'Bus' : ''].filter(Boolean).join(' · '))}</p>
+        <div class="kicker"><span class="hc ${t && isApprox(t) ? 'approx' : ''} ${punctualityOf(pd)}" style="--cls:${PUNCTUALITY[punctualityOf(pd)].color}">${esc(descr)}</span>${esc([op, svc?.flags.includes('B') ? 'Bus' : ''].filter(Boolean).join(' · ') || classLabel(cls))}</div>
+        <h2>${svc ? `${esc(first.name)} → ${esc(last.name)}` : esc(title)}</h2>
       </div>
+      ${p ? `<span class="delay-badge ${p.cls}">${esc(p.text)}</span>` : ''}
     </header>
-    <div class="facts">
-      ${p ? `<span class="pill ${p.cls}">${esc(p.text)}</span>` : ''}
-      ${where ? `<span class="pill neutral">${esc(where)}</span>` : t ? '<span class="pill neutral">Position unknown</span>' : '<span class="pill neutral">Not on the map now</span>'}
-    </div>
+    ${progress}
+    ${progress ? '' : `<div class="facts">${where ? `<span class="pill neutral">${esc(where)}</span>` : t ? '<span class="pill neutral">Position unknown</span>' : '<span class="pill neutral">Not on the map now</span>'}</div>`}
+    ${tiles.length ? `<div class="tiles">${tiles.map(([k, val]) => `<div class="tile"><small>${k}</small><b title="${esc(val)}">${esc(val)}</b></div>`).join('')}</div>` : ''}
     ${t ? `<div class="actions">
       <button class="btn" data-act="zoom">Show on map</button>
       <button class="btn ${state.follow ? 'on' : ''}" data-act="follow" aria-pressed="${state.follow}">${state.follow ? 'Following' : 'Follow'}</button>

@@ -1,6 +1,6 @@
 // Service worker: makes Trakz installable and lets the app shell open instantly / offline.
 // Live data (/api, /ws) and map tiles always go to the network.
-const CACHE = 'trakz-shell-v6';
+const CACHE = 'trakz-shell-v7';
 const SHELL = ['/', '/index.html', '/style.css', '/js/app.js', '/js/util.js', '/js/state.js', '/js/map.js', '/js/live.js',
   '/js/search.js', '/js/board.js', '/js/train.js', '/js/timetable.js', '/js/rail.js', '/js/ldb.js', '/config.js', '/manifest.webmanifest', '/favicon.svg',
   '/icons/icon-192.png', '/vendor/mapbox-gl/mapbox-gl.css', '/vendor/mapbox-gl/mapbox-gl.js'];
