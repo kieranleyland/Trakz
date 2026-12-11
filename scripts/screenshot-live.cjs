@@ -24,10 +24,10 @@ const fs = require('fs');
   await p.waitForTimeout(9000);
   await p.screenshot({ path: 'shots/2-board.png' });
   console.log('board:', (await p.textContent('.panel-top')).replace(/\s+/g, ' ').trim());
-  const rows = await p.$$eval('.board-list li.call', (ls) => ls.map((l) => l.innerText.replace(/\s+/g, ' ')));
+  const rows = await p.$$eval('.ldb tr.call', (ls) => ls.map((l) => (l.querySelector('.livedot') ? 'live ' : '') + l.innerText.replace(/\s+/g, ' ')));
   console.log('rows:', rows.length, '| with status:', rows.filter((r) => /Departed|Exp|On time|Cancelled/.test(r)).length, '| live:', rows.filter((r) => /live/.test(r)).length);
   console.log(rows.slice(0, 6).join('\n'));
-  const live = p.locator('.board-list li.call', { hasText: 'live' }).first();
+  const live = p.locator('.ldb tr.call:has(.livedot)').first();
   if (await live.count()) {
     await live.click();
     await p.waitForTimeout(6000);
@@ -106,18 +106,19 @@ const fs = require('fs');
   await m.waitForTimeout(9000);
   // Board summary: statuses, live platforms, reasons and disruption notices
   console.log('board:', JSON.stringify(await m.evaluate(() => {
-    const rows = [...document.querySelectorAll('.board-list li.call')];
+    const rows = [...document.querySelectorAll('.ldb tr.call')];
     return {
+      overdue: rows.filter((r) => r.querySelector('.od')?.textContent.trim()).length,
       rows: rows.length,
-      withStatus: rows.filter((r) => r.querySelector('.st')?.textContent).length,
+      withStatus: rows.filter((r) => r.querySelector('.e .st')).length,
       reasons: rows.filter((r) => r.querySelector('.reason')).length,
       platChanges: rows.filter((r) => r.querySelector('.plat.changed')).length,
       notices: document.querySelectorAll('.disruption p').length,
-      sample: rows.slice(0, 40).map((r) => [r.querySelector('.when b')?.textContent, r.querySelector('.st')?.textContent, r.querySelector('.what b')?.textContent, r.querySelector('.reason')?.textContent].filter(Boolean).join(' | ')).filter((x) => /Exp|Delayed|Cancelled|reason|by/.test(x)).slice(0, 8),
+      sample: rows.slice(0, 40).map((r) => [...r.querySelectorAll('td')].map((td) => td.textContent.trim()).join(' | ')).filter((x) => /:\d\d|Delayed|Cancelled/.test(x)).slice(0, 8),
     };
   })));
   await m.screenshot({ path: 'shots/4-mobile-board.png', timeout: 90_000 });
-  const mlive = m.locator('.board-list li.call', { hasText: 'live' }).first();
+  const mlive = m.locator('.ldb tr.call:has(.livedot)').first();
   if (await mlive.count()) {
     await mlive.click();
     await m.waitForTimeout(7000);
@@ -130,11 +131,11 @@ const fs = require('fs');
   // A train with formation data (GWR publishes coach loading): open it from the Paddington board
   await m.goto(`${base}/#station/PAD`, { waitUntil: 'networkidle' });
   await m.waitForTimeout(9000);
-  const rowsWithCoaches = await m.locator('.board-list li.call', { hasText: 'coaches' }).count();
+  const rowsWithCoaches = await m.locator('.ldb tr.call:has(.livedot)').count();
   console.log('PAD rows with coach counts:', rowsWithCoaches);
   if (rowsWithCoaches) {
     for (let k = 0; k < Math.min(rowsWithCoaches, 6); k++) {
-      await m.locator('.board-list li.call', { hasText: 'coaches' }).nth(k).click();
+      await m.locator('.ldb tr.call:has(.livedot)').nth(k).click();
       await m.waitForTimeout(5000);
       const facts = await m.evaluate(() => ({ facts: document.querySelector('.train-facts')?.innerText, coaches: document.querySelectorAll('.formation .coach').length }));
       console.log('train facts:', JSON.stringify(facts));

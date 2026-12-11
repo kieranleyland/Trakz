@@ -126,6 +126,7 @@ function routeTo(view, { push = true, fly = false } = {}) {
   // Departures, the station list and the journey planner are pages of their own, without the map
   const page = ['start', 'station', 'stations', 'route'].includes(view.type);
   document.body.classList.toggle('page-mode', page);
+  document.body.classList.toggle('wide-page', view.type === 'station');
   if (!page) requestAnimationFrame(() => getMap()?.resize());
   if (view.type === 'start') {
     renderStart();
