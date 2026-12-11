@@ -5,7 +5,6 @@ import { service, guessService, ttIndex, callStates } from './timetable.js';
 import { fetchTrust, fetchTrain, fetchConsist } from './live.js';
 import { statusFor } from './board.js';
 import { ldbDepartures, matchService, stopEntries, lengthChanges } from './ldb.js';
-import { trainDiagram } from './trainsvg.js';
 
 const panel = { el: null, id: null, svc: null, key: null, live: null, timer: null, token: 0 };
 
@@ -161,6 +160,7 @@ function unitSections(cs, svc) {
   return out;
 }
 
+const loadCls = (v) => (v >= 80 ? 'late' : v >= 50 ? 'warn' : 'ok');
 
 /** Train facts: numbers, coaches (with splits/joins) and the coach-by-coach formation. */
 function trainFacts(t, svc, d) {
@@ -192,16 +192,16 @@ function trainFacts(t, svc, d) {
   }
   const fm = l?.fm || [];
   const hasLoad = fm.some((c) => c[2] !== null);
-  // Side-view drawing: coaches from the live formation, else from the units, else the coach count
-  const units = secs.length ? secs[0].units.map((u) => ({ label: u[0], cars: u[2] || 0 })) : [];
-  const unitCars = units.reduce((a, u) => a + u.cars, 0);
-  const coaches = fm.length ? fm.map(([no, cls, load, toilet]) => ({ no, first: cls === 'F' || cls === 'M', load: load ?? undefined, wc: toilet && toilet !== 'None' ? toilet : null }))
-    : unitCars ? Array.from({ length: unitCars }, () => ({}))
-    : l?.n ? Array.from({ length: l.n }, () => ({})) : [];
-  const svg = trainDiagram({ units, coaches, op: svc?.atoc || l?.op });
-  const formation = svg ? `
-    <div class="train-diagram">${svg}</div>
-    <p class="fineprint">${fm.length ? `Formation leaving ${esc(l.from)}${l.rf ? ' (reversed: coach order runs the other way)' : ''}. ` : ''}${hasLoad ? 'Bars show how full each coach is. ' : ''}${coaches.some((c) => c.first) ? 'Yellow band: first class. ' : ''}${units.length > 1 && unitCars === coaches.length ? 'Each unit has a driving cab at both ends.' : ''}</p>` : '';
+  const formation = fm.length ? `
+    <div class="formation" role="list" aria-label="Formation">${fm.map(([n, cls, load, toilet]) => `
+      <div class="coach ${cls === 'F' ? 'first' : ''}" role="listitem" title="Coach ${esc(n || '')}${cls === 'F' ? ', First class' : cls === 'M' ? ', First and Standard' : ', Standard class'}${load !== null ? `, ${load}% full` : ''}${toilet && toilet !== 'None' ? `, ${esc(toilet)} toilet` : ''}">
+        <span class="no">${esc(n || '')}</span>
+        <span class="cls">${cls === 'F' ? '1st' : cls === 'M' ? '1st/Std' : 'Std'}</span>
+        ${load !== null ? `<span class="load ${loadCls(load)}"><i style="width:${Math.max(4, Math.min(100, load))}%"></i></span>` : ''}
+        ${toilet && toilet !== 'None' ? `<span class="wc" aria-hidden="true">${toilet === 'Accessible' ? '♿' : 'WC'}</span>` : ''}
+      </div>`).join('')}
+    </div>
+    <p class="fineprint">Formation leaving ${esc(l.from)}${l.rf ? ' (reversed: coach order runs the other way)' : ''}.${hasLoad ? ' Bars show how full each coach is.' : ''}</p>` : '';
   if (!rows.length && !formation) return '';
   return `<h3 class="section">Train</h3>
     <dl class="train-facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${formation}`;

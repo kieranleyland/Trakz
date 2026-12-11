@@ -576,11 +576,3 @@ body.page-mode .sticky-head { background: var(--md-surface); backdrop-filter: no
   body.page-mode .dock [data-tab="signals"] { display: none; }
   body.page-mode .statuspill { left: 120px; }
 }
-
-/* Side-view train drawing */
-.train-diagram { overflow-x: auto; margin: 4px 0 6px; padding: 8px 10px; border-radius: 18px; background: var(--card); box-shadow: var(--elev-1); scrollbar-width: thin; }
-.train-svg { display: block; }
-.train-svg text { font: 700 10px/1 var(--font); text-anchor: middle; }
-.train-svg .unit { fill: var(--md-on-surface); font-size: 11px; font-weight: 800; }
-.train-svg .no { fill: var(--md-on-surface-variant); }
-.train-svg .tag { font-size: 9px; font-weight: 800; }
