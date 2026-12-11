@@ -120,6 +120,10 @@ function routeTo(view, { push = true, fly = false } = {}) {
   if (push && location.hash !== hash) history.pushState(view, '', hash === '#' ? location.pathname : hash);
 
   setDock(view.type);
+  // Departures, the station list and the journey planner are pages of their own, without the map
+  const page = view.type === 'station' || view.type === 'stations' || view.type === 'route';
+  document.body.classList.toggle('page-mode', page);
+  if (!page) requestAnimationFrame(() => getMap()?.resize());
   if (view.type === 'home') {
     renderHome();
     setSheet('sheet-peek');
@@ -189,7 +193,8 @@ on('open-service', async ({ uid, date, hc, startW, endW, from, fromRoute }) => {
 on('close-panel', () => routeTo({ type: 'home' }));
 on('back', () => {
   const v = state.view;
-  if (v.fromRoute) routeTo({ type: 'route' });
+  if (v.type === 'station') routeTo({ type: 'stations' });
+  else if (v.fromRoute) routeTo({ type: 'route' });
   else if (v.fromStation) routeTo({ type: 'station', crs: v.fromStation });
   else routeTo({ type: 'home' });
 });

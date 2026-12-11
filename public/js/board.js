@@ -254,7 +254,7 @@ function render(scroll = false) {
   el.innerHTML = `
     <div class="sticky-head">
     <header class="panel-top">
-      <button class="icon-btn back" data-act="close" aria-label="Close station">
+      <button class="icon-btn back" data-act="close" aria-label="Back to stations">
         <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
       </button>
       <div class="titles">
@@ -297,7 +297,7 @@ function render(scroll = false) {
 }
 
 function wire(el) {
-  el.querySelector('[data-act="close"]').onclick = () => emit('close-panel');
+  el.querySelector('[data-act="close"]').onclick = () => emit('back');
 
   el.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { board.mode = b.dataset.mode; refreshLive().then(() => render(true)); render(true); }));
   el.querySelectorAll('[data-shift]').forEach((b) => (b.onclick = () => setCenter(center() + Number(b.dataset.shift) * HOUR)));

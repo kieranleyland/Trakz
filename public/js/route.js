@@ -219,7 +219,7 @@ function render() {
     <div class="sticky-head">
     <header class="panel-top home">
       <div class="titles">
-        <h2>Route</h2>
+        <h2>Journey planner</h2>
         <p class="sub">${a && b ? `Leaving ${fmtWall(c)}–${fmtWall(c + HOURS * 3_600_000)}${cDate !== wallDate(now) ? ` · ${dayLabel(cDate)}` : ''}${route.finding ? ' · looking for changes…' : ''}` : 'Find trains between two stations'}</p>
       </div>
     </header>

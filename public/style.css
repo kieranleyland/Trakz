@@ -555,3 +555,24 @@ h2, h3, b { letter-spacing: 0; }
 .journey .leg-what small { font: 600 12px/16px var(--font); color: var(--md-on-surface-variant); }
 .journey .leg-go { font: 800 20px/1 var(--font); color: var(--md-on-surface-variant); }
 .journey.with-change .what span:not(.reason) { color: var(--md-on-surface); }
+
+/* Page mode: departures, the station list and the journey planner fill the screen instead of the map */
+body.page-mode #map, body.page-mode .mapboxgl-control-container { visibility: hidden; }
+body.page-mode { background: var(--md-surface); }
+body.page-mode .panel {
+  top: 0; left: 0; right: 0; bottom: 0; width: auto; height: auto !important; max-height: none; border-radius: 0;
+  background: var(--md-surface); backdrop-filter: none; -webkit-backdrop-filter: none; border: 0; box-shadow: none;
+}
+body.page-mode .handle { display: none; }
+body.page-mode .panel-body { width: 100%; max-width: 760px; margin: 0 auto; }
+body.page-mode .sticky-head { background: var(--md-surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+@media (max-width: 720px) {
+  body.page-mode .panel { padding-top: max(8px, env(safe-area-inset-top)); }
+  body.page-mode .statuspill { display: none; }
+}
+@media (min-width: 721px) {
+  body.page-mode .panel { padding-top: 136px; }
+  body.page-mode .dock, body.page-mode .banner.toast { left: 50%; }
+  body.page-mode .dock [data-tab="signals"] { display: none; }
+  body.page-mode .statuspill { left: 120px; }
+}
