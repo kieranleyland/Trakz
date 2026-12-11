@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "stomp, schedule, build (test the site build) signals, rail (OpenStreetMap data) tls (certificate check) darwin (Rail Data Marketplace Kafka) or ldb (Live Departure Board API; arg = station code)"
+        description: "stomp, schedule, build (test the site build) signals, rail (OpenStreetMap data) tls (certificate check) darwin (Rail Data Marketplace Kafka), ldb (Live Departure Board API; arg = station code) or kafka (test the built-in Kafka reader; arg = PTAC|DARWIN [hours back])"
         default: stomp
       topic:
         description: STOMP topic (stomp) or SCHEDULE type (schedule)
@@ -34,9 +34,15 @@ jobs:
           DARWIN_KAFKA_PASSWORD: ${{ secrets.DARWIN_KAFKA_PASSWORD }}
           DARWIN_KAFKA_GROUP: ${{ secrets.DARWIN_KAFKA_GROUP }}
           RDM_LDB_KEY: ${{ secrets.RDM_LDB_KEY }}
+          PTAC_KAFKA_BROKERS: ${{ secrets.PTAC_KAFKA_BROKERS }}
+          PTAC_KAFKA_TOPIC: ${{ secrets.PTAC_KAFKA_TOPIC }}
+          PTAC_KAFKA_USERNAME: ${{ secrets.PTAC_KAFKA_USERNAME }}
+          PTAC_KAFKA_PASSWORD: ${{ secrets.PTAC_KAFKA_PASSWORD }}
           RDM_LDB_URL: ${{ secrets.RDM_LDB_URL }}
         run: |
-          if [ "${{ inputs.what }}" = ldb ]; then
+          if [ "${{ inputs.what }}" = kafka ]; then
+            node scripts/probe-kafka-lite.mjs ${{ inputs.arg }}
+          elif [ "${{ inputs.what }}" = ldb ]; then
             node scripts/probe-ldb.mjs "${{ inputs.arg }}"
             node scripts/probe-ldb3.mjs || true
           elif [ "${{ inputs.what }}" = darwin ]; then
