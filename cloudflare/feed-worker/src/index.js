@@ -203,6 +203,8 @@ export class TrakzHub extends DurableObject {
     const gen = this.gen;
     clearInterval(this.ticker);
     this.ticker = setInterval(() => this.broadcast(), BROADCAST_MS);
+    clearInterval(this.consistTimer);
+    this.consistTimer = setInterval(() => this.maybeConsist(), 15_000);
     // Separate connections: a topic the account isn't subscribed to can't take the other down.
     this.ctx.waitUntil(this.connectLoop('td', this.env.NR_TD_TOPIC || '/topic/TD_ALL_SIG_AREA', (m) => this.tracker.ingest(m), gen, signal));
     const trustTopic = this.env.NR_TRUST_TOPIC || '/topic/TRAIN_MVT_ALL_TOC';
@@ -269,7 +271,12 @@ export class TrakzHub extends DurableObject {
     await this.ensureRunning();
     if (this.running && Date.now() - this.lastRotate >= (Number(this.env.TRAKZ_ROTATE_MS) || ROTATE_MS)) this.rotate();
     await this.ctx.storage.setAlarm(Date.now() + WATCHDOG_MS);
-    if (this.env.PTAC_KAFKA_TOPIC && !this.consistBusy && Date.now() - this.lastConsist >= CONSIST_MS) await this.pollConsist();
+    this.maybeConsist();
+  }
+
+  /** Consist reads are kicked off from the feed loop's timer as well as the alarm (whichever runs). */
+  maybeConsist() {
+    if (this.env.PTAC_KAFKA_TOPIC && !this.consistBusy && Date.now() - this.lastConsist >= CONSIST_MS) this.ctx.waitUntil(this.pollConsist());
   }
 
   /** Read new train consist messages (Kafka), keep them in memory and storage. */
