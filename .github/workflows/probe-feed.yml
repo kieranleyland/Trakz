@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "stomp, schedule, build (test the site build) signals, rail (OpenStreetMap data) tls (certificate check) or darwin (Rail Data Marketplace Kafka)"
+        description: "stomp, schedule, build (test the site build) signals, rail (OpenStreetMap data) tls (certificate check) darwin (Rail Data Marketplace Kafka) or ldb (Live Departure Board API; arg = station code)"
         default: stomp
       topic:
         description: STOMP topic (stomp) or SCHEDULE type (schedule)
@@ -33,8 +33,12 @@ jobs:
           DARWIN_KAFKA_USERNAME: ${{ secrets.DARWIN_KAFKA_USERNAME }}
           DARWIN_KAFKA_PASSWORD: ${{ secrets.DARWIN_KAFKA_PASSWORD }}
           DARWIN_KAFKA_GROUP: ${{ secrets.DARWIN_KAFKA_GROUP }}
+          RDM_LDB_KEY: ${{ secrets.RDM_LDB_KEY }}
+          RDM_LDB_URL: ${{ secrets.RDM_LDB_URL }}
         run: |
-          if [ "${{ inputs.what }}" = darwin ]; then
+          if [ "${{ inputs.what }}" = ldb ]; then
+            node scripts/probe-ldb.mjs "${{ inputs.arg }}"
+          elif [ "${{ inputs.what }}" = darwin ]; then
             npm i --no-save kafkajs@2.2.4 >/dev/null 2>&1
             node scripts/probe-darwin.mjs "${{ inputs.arg }}"
           elif [ "${{ inputs.what }}" = tls ]; then
