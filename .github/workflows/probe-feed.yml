@@ -41,7 +41,7 @@ jobs:
           RDM_LDB_URL: ${{ secrets.RDM_LDB_URL }}
         run: |
           if [ "${{ inputs.what }}" = kafka ]; then
-            node scripts/probe-kafka-lite.mjs ${{ inputs.arg }}
+            if [ "${{ inputs.arg }}" = ptac ]; then node scripts/probe-ptac.mjs; else node scripts/probe-kafka-lite.mjs ${{ inputs.arg }}; fi
           elif [ "${{ inputs.what }}" = ldb ]; then
             node scripts/probe-ldb.mjs "${{ inputs.arg }}"
             node scripts/probe-ldb3.mjs || true
