@@ -27,7 +27,7 @@ const fs = require('fs');
   const rows = await p.$$eval('.ldb tr.call', (ls) => ls.map((l) => (l.querySelector('.livedot') ? 'live ' : '') + l.innerText.replace(/\s+/g, ' ')));
   console.log('rows:', rows.length, '| with status:', rows.filter((r) => /Departed|Exp|On time|Cancelled/.test(r)).length, '| live:', rows.filter((r) => /live/.test(r)).length);
   console.log(rows.slice(0, 6).join('\n'));
-  const live = p.locator('.ldb tr.call:has(.livedot) td.hc').first();
+  const live = p.locator('.ldb tr.call:has(.livedot) td.hcode').first();
   if (await live.count()) {
     await live.click();
     await p.waitForTimeout(6000);
@@ -118,7 +118,7 @@ const fs = require('fs');
     };
   })));
   await m.screenshot({ path: 'shots/4-mobile-board.png', timeout: 90_000 });
-  const mlive = m.locator('.ldb tr.call:has(.livedot) td.hc').first();
+  const mlive = m.locator('.ldb tr.call:has(.livedot) td.hcode').first();
   if (await mlive.count()) {
     await mlive.click();
     await m.waitForTimeout(7000);
@@ -135,7 +135,7 @@ const fs = require('fs');
   console.log('PAD rows with coach counts:', rowsWithCoaches);
   if (rowsWithCoaches) {
     for (let k = 0; k < Math.min(rowsWithCoaches, 6); k++) {
-      await m.locator('.ldb tr.call:has(.livedot) td.hc').nth(k).click();
+      await m.locator('.ldb tr.call:has(.livedot) td.hcode').nth(k).click();
       await m.waitForTimeout(5000);
       const facts = await m.evaluate(() => ({ facts: document.querySelector('.train-facts')?.innerText, coaches: document.querySelectorAll('.formation .coach').length }));
       console.log('train facts:', JSON.stringify(facts));

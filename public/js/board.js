@@ -300,7 +300,7 @@ function render(scroll = false) {
         <td class="e">${expCell(sA)}</td>
         <td class="pl">${starts ? '<span class="muted">Starts here</span>' : placeLink(call.origin)}</td>
         <td class="toc" title="${esc(operatorName(call.atoc))}">${esc(call.atoc || '')}</td>
-        <td class="hc"><b>${esc(call.hc || '')}</b>${trainId ? '<i class="livedot" title="On the map"></i>' : ''}${call.flags.includes('B') ? ' <em class="bus">Bus</em>' : ''}</td>
+        <td class="hcode"><b>${esc(call.hc || '')}</b>${trainId ? '<i class="livedot" title="On the map"></i>' : ''}${call.flags.includes('B') ? ' <em class="bus">Bus</em>' : ''}</td>
         <td class="plat-c"><span class="plat ${platChanged ? 'changed' : ''}" title="${platChanged ? `Platform changed from ${esc(call.plat)}` : 'Platform'}">${plat ? esc(plat) : ''}</span></td>
         <td class="pl">${terms ? '<span class="muted">Terminates</span>' : placeLink(call.dest)}</td>
         <td class="t">${call.depW !== null ? fmtWall(call.depW) : ''}</td>

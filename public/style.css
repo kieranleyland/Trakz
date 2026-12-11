@@ -613,7 +613,7 @@ body.page-mode .sticky-head { background: var(--md-surface); backdrop-filter: no
 
 /* Station board: CCLDB-style table, modern look */
 body.page-mode.wide-page .panel-body { max-width: 1480px; }
-.ldb-top { padding-bottom: 4px; }
+.ldb-top { padding-bottom: 4px; position: static !important; }
 .ldb-top .sub .livedot { margin-right: 6px; }
 .ldb-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 8px 0 12px; }
 .ldb-form .loc { grid-column: span 2; }
@@ -651,9 +651,9 @@ body.page-mode.wide-page .panel-body { max-width: 1480px; }
 .ldb .stn .crs, .ldb-top .crs { font-size: 11px; font-weight: 700; color: var(--md-on-surface-variant); }
 .ldb .muted { color: var(--md-on-surface-variant); font-style: italic; }
 .ldb .toc { font-weight: 700; color: var(--md-on-surface-variant); width: 40px; }
-.ldb .hc { white-space: nowrap; width: 70px; }
-.ldb .hc b { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; letter-spacing: .5px; }
-.ldb .hc .livedot { margin-left: 6px; }
+.ldb .hcode { white-space: nowrap; width: 70px; }
+.ldb .hcode b { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; letter-spacing: .5px; }
+.ldb .hcode .livedot { margin-left: 6px; }
 .ldb .bus { font-size: 11px; color: var(--warn, #b26a00); }
 .ldb .plat-c { width: 44px; text-align: center; }
 .ldb .plat { display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 4px; border-radius: 14px; background: var(--md-surface-container-highest); font-weight: 800; box-sizing: border-box; }
