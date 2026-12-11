@@ -57,8 +57,8 @@ function remember() {
   const { from, to, via } = route;
   if (!from || !to) return;
   storage.set('trakz.route', { from, to, via });
-  const recent = storage.get('trakz.recent', []).filter((r) => !(r.from === from && r.to === to && (r.via || null) === (via || null)));
-  storage.set('trakz.recent', [{ from, to, via }, ...recent].slice(0, 6));
+  const recent = storage.get('trakz.recentRoutes', []).filter((r) => !(r.from === from && r.to === to && (r.via || null) === (via || null)));
+  storage.set('trakz.recentRoutes', [{ from, to, via }, ...recent].slice(0, 6));
 }
 
 async function search(fit = false) {
@@ -378,7 +378,7 @@ function formHtml() {
 }
 
 function startHtml() {
-  const recent = storage.get('trakz.recent', []).filter((r) => state.stationByCrs.has(r.from) && state.stationByCrs.has(r.to));
+  const recent = storage.get('trakz.recentRoutes', []).filter((r) => state.stationByCrs.has(r.from) && state.stationByCrs.has(r.to));
   const trips = savedTrips();
   const now = wallNow();
   return `
@@ -566,7 +566,7 @@ function wire(el) {
   el.querySelector('[data-opt="minChange"]').onchange = (e) => { route.opts.minChange = Number(e.target.value); storage.set('trakz.routeOpts', route.opts); fresh(); };
   el.querySelectorAll('[data-more]').forEach((b) => (b.onclick = () => { route[b.dataset.more] += 2; search(); }));
   el.querySelectorAll('[data-recent]').forEach((b) => (b.onclick = () => {
-    const r = storage.get('trakz.recent', [])[Number(b.dataset.recent)];
+    const r = storage.get('trakz.recentRoutes', [])[Number(b.dataset.recent)];
     if (!r) return;
     Object.assign(route, { from: r.from, to: r.to, via: r.via || null, showVia: !!r.via });
     fresh();

@@ -355,7 +355,9 @@ function render(scroll = false) {
   wire(el);
   if (scroll) {
     const line = el.querySelector('.now-row');
-    el.scrollTop = line ? Math.max(0, line.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 200) : 0;
+    // Only scroll when "now" is out of sight, and then keep a few earlier trains above it
+    const y = line ? line.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop : 0;
+    el.scrollTop = line && y > el.clientHeight - 120 ? Math.max(0, y - 200) : 0;
   }
 }
 

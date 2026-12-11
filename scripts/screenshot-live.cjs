@@ -32,7 +32,7 @@ const fs = require('fs');
     await live.click();
     await p.waitForTimeout(6000);
     await p.screenshot({ path: 'shots/3-train.png' });
-    console.log('train:', (await p.textContent('#panel-body')).replace(/\s+/g, ' ').slice(0, 400));
+    console.log('train:', (await p.textContent('#page-body')).replace(/\s+/g, ' ').slice(0, 400));
   }
   // Route finder: direct trains Cambridge -> London Kings Cross
   await p.goto(`${base}/#route/CBG/KGX`, { waitUntil: 'load', timeout: 60_000 });
@@ -131,7 +131,7 @@ const fs = require('fs');
     await mlive.click();
     await m.waitForTimeout(7000);
     await m.screenshot({ path: 'shots/9-mobile-train.png', timeout: 90_000 });
-    console.log('mobile train:', (await m.textContent('#panel-body')).replace(/\s+/g, ' ').slice(0, 300));
+    console.log('mobile train:', (await m.textContent('#page-body')).replace(/\s+/g, ' ').slice(0, 300));
   }
   await m.goto(`${base}/`, { waitUntil: 'load', timeout: 60_000 });
   await m.waitForTimeout(6000);
