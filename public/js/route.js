@@ -5,6 +5,7 @@ import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, st
 import { stationCalls, service } from './timetable.js';
 import { directJourneys, changeJourneys, tubeJourneys, bestJourneys } from './plan.js';
 import { RAIL_TUBE, loadTube, tubeRunning } from './tube.js';
+import { tflStatus, tflJourney, tflArrivals, tflLineId } from './tfl.js';
 import { ldbDepartures, departureEntry, hm, diffMin } from './ldb.js';
 import { fitStations } from './map.js';
 
@@ -12,7 +13,7 @@ const HOURS = 3;
 const route = {
   el: null, from: null, to: null, via: null, showVia: false, mode: 'dep', at: null, earlier: 0, later: 0,
   opts: { direct: false, minChange: 5, ...storage.get('trakz.routeOpts', {}) }, showOpts: false,
-  rows: [], live: {}, detail: null, stopsOpen: new Set(), svc: new Map(),
+  rows: [], live: {}, tflStatus: new Map(), tfl: new Map(), detail: null, stopsOpen: new Set(), svc: new Map(),
   loading: false, finding: false, error: null, timer: 0, seq: 0, searchedAt: 0, sig: '',
 };
 const H = 3_600_000;
@@ -217,8 +218,35 @@ async function refreshLive() {
       route.live[liveKey(l)] = { e: departureEntry(s), arrLate };
     }
   }));
+  if (route.rows.some(hasTube)) route.tflStatus = await tflStatus().catch(() => route.tflStatus);
+  const open = route.detail && route.rows.find((x) => tripKey(x) === route.detail);
+  if (open) await loadTfl(open);
 }
 const liveKey = (l) => `${l.from}|${l.dep.key}`;
+
+const tflKey = (l) => `${l.from}>${l.to}@${l.depW}`;
+const hasTube = (j) => j.legs.some((l) => l.kind === 'tube' && l.t.steps.some((x) => x.kind === 'tube'));
+
+/** Live TfL information for a journey's Tube legs: TfL's route and the next trains where you board. */
+async function loadTfl(j) {
+  if (!hasTube(j)) return;
+  if (!route.tflStatus.size) route.tflStatus = await tflStatus().catch(() => route.tflStatus);
+  const now = wallNow();
+  await Promise.all(j.legs.filter((l) => l.kind === 'tube').map(async (l) => {
+    const k = tflKey(l);
+    const cur = route.tfl.get(k) || {};
+    if (!cur.j && !cur.failed) {
+      const a = state.stationByCrs.get(l.from);
+      const b = state.stationByCrs.get(l.to);
+      cur.j = a && b ? await tflJourney(a, b, l.depW).catch(() => null) : null;
+      cur.failed = !cur.j;
+    }
+    const first = cur.j?.legs.find((x) => x.lineId && x.from?.id);
+    if (first && first.dep - now < 45 * 60_000 && first.dep > now - 5 * 60_000) cur.next = await tflArrivals(first.from.id, first.lineId, first.dir).catch(() => null);
+    route.tfl.set(k, cur);
+  }));
+  if (route.detail === tripKey(j)) render();
+}
 
 const name = (crs) => state.stationByCrs.get(crs)?.n || crs;
 const durText = (ms) => { const m = Math.round(ms / 60_000); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`; };
@@ -305,7 +333,9 @@ function connCard(j, i, now) {
     }
     return `<span class="seg-leg ${l.dep.flags?.includes('B') ? 'bus' : ''}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%">${esc(l.dep.atoc || '')}</span>`;
   }).join('');
-  const warn = cancelled ? 'Cancelled: part of this journey is not running.' : riskText(j);
+  const lineIssue = j.legs.filter((l) => l.kind === 'tube').flatMap(tubeSteps).map((x) => route.tflStatus.get(tflLineId(x.name)))
+    .find((x) => x && x.sev !== 10);
+  const warn = cancelled ? 'Cancelled: part of this journey is not running.' : riskText(j) || (lineIssue ? `${lineIssue.name}${/line$/i.test(lineIssue.name) || lineIssue.id === 'dlr' ? '' : ' line'}: ${lineIssue.desc}` : '');
   const reason = lives.find((l) => l.reason && (l.x || l.delayed || (l.dep ?? 0) >= 5))?.reason || '';
   const past = j.depW < now - 60_000 && !l0.done && !l0.known;
   return `
@@ -429,6 +459,38 @@ const plain = (j) => ({
   legs: j.legs.map((l) => (l.kind === 'tube' ? { ...l } : { from: l.from, to: l.to, dep: { ...l.dep }, arr: { ...l.arr } })),
 });
 
+const cleanStop = (n) => String(n || '').replace(/ (Underground|DLR|Rail|Elizabeth line) Station$/i, '').replace(/ Station$/i, '');
+const lineLabel = (x) => (x.line ? (/line$|^DLR$|^dlr$/i.test(x.line) || x.lineId === 'dlr' ? x.line : `${x.line} line`) : x.mode);
+
+/** The TfL part of a Tube leg: TfL's own route, line status, the next trains, and whether the next train is still reachable. */
+function tfl(l, tf, nextRail) {
+  const out = { head: '', extra: '', steps: '' };
+  if (!tf?.j) return out;
+  const tj = tf.j;
+  out.head = `Live from TfL: ${fmtWall(tj.dep)} → ${fmtWall(tj.arr)}, ${tj.dur} min including walking`;
+  out.steps = tj.legs.map((x) => (x.mode === 'walking'
+    ? `<li><span class="line-pill walk">Walk</span><span>${esc(x.summary || 'Walk')}<small>${x.dur} min</small></span></li>`
+    : `<li><span class="line-pill" style="--c:${esc(x.colour || '#555')}">${esc(lineLabel(x))}</span><span>${esc(cleanStop(x.from?.name))} → ${esc(cleanStop(x.to?.name))}<small>${fmtWall(x.dep)}–${fmtWall(x.arr)} · ${x.stops} stop${x.stops === 1 ? '' : 's'} · ${x.dur} min${x.dirs?.[0] ? ` · towards ${esc(cleanStop(x.dirs[0]))}` : ''}</small>${x.notes.map((n) => `<small class="tfl-note">${esc(n)}</small>`).join('')}</span></li>`)).join('');
+  const ids = [...new Set(tj.legs.map((x) => x.lineId).filter(Boolean))];
+  const st = ids.map((id) => route.tflStatus.get(id)).filter(Boolean);
+  const bad = st.filter((x) => x.sev !== 10);
+  let extra = bad.length
+    ? bad.map((x) => `<p class="conn-warn">${esc(lineLabel({ line: x.name, lineId: x.id }))}: ${esc(x.desc)}${x.reason ? `<small class="tfl-note">${esc(x.reason)}</small>` : ''}</p>`).join('')
+    : st.length ? `<p class="tfl-ok">Good service on the ${esc(st.map((x) => lineLabel({ line: x.name, lineId: x.id })).join(' and '))}</p>` : '';
+  const first = tj.legs.find((x) => x.lineId && x.from?.id);
+  if (tf.next?.length && first) {
+    const mins = tf.next.map((a) => Math.max(0, Math.round(a.t / 60)));
+    extra += `<p class="tfl-next"><b>Next ${esc(lineLabel(first))} trains</b> at ${esc(cleanStop(first.from.name))}${tf.next[0].plat ? ` (${esc(tf.next[0].plat)})` : ''}: ${mins.map((m) => (m === 0 ? 'due' : `${m} min`)).join(', ')}</p>`;
+  }
+  if (nextRail) {
+    const spare = Math.round((nextRail.dep.depW - tj.arr) / 60_000);
+    if (spare < 2) extra += `<p class="conn-warn">TfL gets you to ${esc(name(l.to))} at ${fmtWall(tj.arr)}: ${spare < 0 ? 'too late for' : 'very tight for'} the ${fmtWall(nextRail.dep.depW)}.</p>`;
+    else if (spare < 6) extra += `<p class="tfl-note">${spare} min to spare at ${esc(name(l.to))} by TfL's times.</p>`;
+  }
+  out.extra = extra;
+  return out;
+}
+
 function detailHtml(j) {
   const saved = savedTrips().some((t) => t.key === tripKey(j));
   const lives = j.legs.map(legLive);
@@ -439,14 +501,17 @@ function detailHtml(j) {
       const steps = l.t.steps.map((x) => (x.kind === 'tube'
         ? `<li><span class="line-pill" style="--c:${esc(x.colour)}">${esc(x.name)}</span><span>${esc(x.from)} → ${esc(x.to)}<small>${x.stops} stop${x.stops === 1 ? '' : 's'} · ${x.mins} min</small></span></li>`
         : `<li><span class="line-pill walk">Walk</span><span>${esc(RAIL_TUBE[x.from] ? name(x.from) : x.from)} → ${esc(RAIL_TUBE[x.to] ? name(x.to) : x.to)}<small>about ${x.mins} min</small></span></li>`)).join('');
+      const tf = route.tfl.get(tflKey(l));
+      const live = tfl(l, tf, j.legs.slice(k + 1).find((x) => x.kind !== 'tube'));
       if (k === 0) parts.push(`<li class="tl-stop dep"><div class="tl-time"><span class="jt"><b>${fmtWall(l.depW)}</b></span></div><div class="tl-dot" aria-hidden="true"></div><div class="tl-what"><b>${esc(name(l.from))}</b></div></li>`);
       parts.push(`
       <li class="tl-ride tl-tube">
         <div class="tl-time"></div>
         <div class="tl-rail ${tubeSteps(l).length ? 'tube' : 'walk'}" style="${tubeSteps(l)[0] ? `--c:${esc(tubeSteps(l)[0].colour)}` : ''}" aria-hidden="true"></div>
         <div class="tl-what">
-          <p class="tl-tubehead"><b>${tubeSteps(l).length ? 'Tube' : 'Walk'}: ${esc(name(l.from))} → ${esc(name(l.to))}</b><small>About ${l.t.mins} min, including walking to the platforms and waiting. Typical times, not live.</small></p>
-          <ol class="tl-steps">${steps}</ol>
+          <p class="tl-tubehead"><b>${tubeSteps(l).length ? 'Tube' : 'Walk'}: ${esc(name(l.from))} → ${esc(name(l.to))}</b><small>${live.head || `About ${l.t.mins} min, including walking to the platforms and waiting. Typical times${tf ? ' (TfL had no route)' : ', checking TfL…'}`}</small></p>
+          ${live.extra}
+          <ol class="tl-steps">${live.steps || steps}</ol>
         </div>
       </li>`);
       if (k === j.legs.length - 1) parts.push(`<li class="tl-stop arr"><div class="tl-time"><span class="jt"><b>${fmtWall(l.arrW)}</b></span></div><div class="tl-dot" aria-hidden="true"></div><div class="tl-what"><b>${esc(name(l.to))}</b></div></li>`);
@@ -577,7 +642,7 @@ function wire(el) {
     route.detail = t.key;
     route.stopsOpen = new Set();
     render();
-    refreshTrip(t);
+    refreshTrip(t).then(() => loadTfl({ ...t, changes: t.legs.length - 1 }));
   }));
   el.querySelectorAll('.conn[data-j]').forEach((li) => {
     const open = () => {
@@ -587,6 +652,7 @@ function wire(el) {
       route.stopsOpen = new Set();
       render();
       el.scrollTop = 0;
+      loadTfl(j);
     };
     li.onclick = open;
     li.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };

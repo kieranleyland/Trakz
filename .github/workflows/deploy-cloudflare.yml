@@ -42,6 +42,7 @@ jobs:
       DARWIN_VM_HOST: ${{ secrets.DARWIN_VM_HOST }}
       RDM_LDB_KEY: ${{ secrets.RDM_LDB_KEY }}
       RDM_LDB_URL: ${{ secrets.RDM_LDB_URL }}
+      TFL_APP_KEY: ${{ secrets.TFL_APP_KEY }}
       PTAC_KAFKA_BROKERS: ${{ secrets.PTAC_KAFKA_BROKERS }}
       PTAC_KAFKA_TOPIC: ${{ secrets.PTAC_KAFKA_TOPIC }}
       PTAC_KAFKA_USERNAME: ${{ secrets.PTAC_KAFKA_USERNAME }}
@@ -217,6 +218,11 @@ jobs:
         run: |
           printf '%s' "$RDM_LDB_KEY" | npx wrangler pages secret put RDM_LDB_KEY --project-name trakz
           printf '%s' "$RDM_LDB_URL" | npx wrangler pages secret put RDM_LDB_URL --project-name trakz
+
+      # Optional TfL API key (live Tube connections work without one, at a lower rate limit)
+      - name: TfL key for the site
+        if: steps.check.outputs.ok == 'true' && env.TFL_APP_KEY != ''
+        run: printf '%s' "$TFL_APP_KEY" | npx wrangler pages secret put TFL_APP_KEY --project-name trakz
 
       - name: Create Pages project (first run only)
         if: steps.check.outputs.ok == 'true'
