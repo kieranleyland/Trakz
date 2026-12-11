@@ -22,6 +22,8 @@ const { chromium } = require('playwright');
     const out = [];
     for (const t of pick) {
       map.jumpTo({ center: [t.lon, t.lat], zoom: 14 });
+      await new Promise((r) => setTimeout(r, 900));
+      map.panBy([30, 0], { duration: 0 }); // a second move while trains are settling onto the track
       await new Promise((r) => setTimeout(r, 3500));
       const f = map.querySourceFeatures('trains').find((x) => x.properties.id === t.id);
       const drawn = f?.geometry?.coordinates;

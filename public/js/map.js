@@ -263,6 +263,7 @@ export function refreshStations() {
 // stations and can be a km or two off a curving line; station / signal points are usually close.
 const snapped = new Map(); // "lon,lat,radius" -> [lon, lat] | null (pending: undefined)
 const SNAP_ZOOM = 9.5;
+const FOLLOW_ZOOM = 11; // from here, every train in view moves along the track
 function displayPos(t, selId) {
   const raw = [t.lon, t.lat];
   const radius = t.precision === 'estimated' || t.precision === 'approx' ? 3000 : 400;
@@ -328,8 +329,8 @@ function featureFor(t, now, nowWall, selId) {
     if (far) p.cur = target;
     p.last = now;
     if (!far) animating.add(t.id);
-    // Selected train: follow the railway line instead of a straight line
-    if (!far && t.id === selId) {
+    // Selected train, or any train in view when zoomed in: follow the railway line, not a straight line
+    if (!far && (t.id === selId || (ready && map.getZoom() >= FOLLOW_ZOOM && map.getBounds().contains(target)))) {
       const from = p.from;
       route(from, target).then((coords) => {
         if (coords && p.to === target && p.from === from) {
@@ -372,13 +373,15 @@ function refreshTrainsInner(changed, removed) {
   const nowWall = wallNow();
   const selId = state.view.type === 'train' ? state.view.id : null;
   if (!changed) {
+    // Rebuild every feature, but keep trains that are mid-move moving: stopping them here would leave
+    // them frozen part-way (e.g. between a rough position and the track) until their next update.
     feats.clear();
-    animating.clear();
     for (const t of state.trains.values()) {
       const f = featureFor(t, now, nowWall, selId);
       if (f) feats.set(t.id, f);
     }
     for (const id of pos.keys()) if (!state.trains.has(id)) pos.delete(id);
+    for (const id of animating) if (!feats.has(id)) animating.delete(id);
     if (ready) map.getSource('trains')?.setData({ type: 'FeatureCollection', features: [...feats.values()] });
   } else {
     const updates = [];
