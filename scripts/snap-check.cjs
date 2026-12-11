@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
   const base = process.argv[2] || 'https://trakz.pages.dev';
   const want = (process.argv[3] || '').toUpperCase();
   const args = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
-  const b = await chromium.launch({ args });
+  const b = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }));
   const p = await b.newPage({ viewport: { width: 1280, height: 800 } });
   p.on('pageerror', (e) => console.log('pageerror', e.message));
   await p.goto(base, { waitUntil: 'networkidle' });
