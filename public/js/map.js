@@ -265,22 +265,44 @@ const snapped = new Map(); // "lon,lat,radius" -> [lon, lat] | null (pending: un
 const SNAP_ZOOM = 9.5;
 const FOLLOW_ZOOM = 11; // from here, every train in view moves along the track
 const ESTIMATE_ZOOM = 8; // estimates can be a km or more off: put them on the track from further out
-function displayPos(t, selId) {
+const PENDING = 'pending';
+/** Display position for a train: on the track where known. Returns null while a snap is still being worked
+ * out for a train that is already shown, so it waits there instead of hopping off the track and back. */
+function displayPos(t, selId, shown) {
   const raw = [t.lon, t.lat];
   const est = t.precision === 'estimated';
   const radius = est || t.precision === 'approx' ? 3000 : 400;
   const key = `${t.lon},${t.lat},${radius},${est ? t.location : ''}`;
-  if (snapped.has(key)) return snapped.get(key) || raw;
+  if (snapped.has(key)) {
+    const v = snapped.get(key);
+    return v === PENDING ? (shown ? null : raw) : v || raw;
+  }
   const visible = t.id === selId || (ready && map.getZoom() >= (est ? ESTIMATE_ZOOM : SNAP_ZOOM) && map.getBounds().contains(raw));
   if (!visible) return raw;
   if (snapped.size > 20_000) snapped.clear();
-  snapped.set(key, null);
+  snapped.set(key, PENDING);
   (est ? alongSegment(t).then((pt) => pt || snapPoint(raw, radius)) : snapPoint(raw, radius)).then((pt) => {
-    if (!pt) return;
-    snapped.set(key, pt);
+    snapped.set(key, pt || null);
     queueRefresh(t.id);
-  }).catch(() => {});
-  return raw;
+  }).catch(() => { snapped.set(key, null); queueRefresh(t.id); });
+  return shown ? null : raw;
+}
+
+// How exact each kind of position is: a rougher one shouldn't pull a train back from a better one
+const RANK = { signal: 3, berth: 3, estimated: 2, approx: 1 };
+const rankOf = (t) => RANK[t.precision] ?? 0;
+const HOLD_MS = 120_000; // a train that really has turned round is believed after this long
+const HOLD_KM = 3;
+/** Should this new position be ignored for now? Small moves backwards, or to a rougher position nearby. */
+function holdBack(p, t, target, now) {
+  const d = meters(p.to, target) / 1000;
+  if (d > HOLD_KM || d < 0.05) { p.held = 0; return false; }
+  const back = p.hd >= 0 && Math.abs(((bearing(p.to, target) - p.hd + 540) % 360) - 180) > 120;
+  const rougher = rankOf(t) < (p.rank ?? 0) && now - (p.rankAt ?? 0) < HOLD_MS;
+  if (!back && !rougher) { p.held = 0; return false; }
+  p.held ||= now;
+  if (now - p.held > HOLD_MS) { p.held = 0; return false; }
+  return true;
 }
 
 // Estimated positions are placed on the straight line between the two places in their label
@@ -343,12 +365,15 @@ function featureFor(t, now, nowWall, selId) {
   if (!trainVisible(t) && t.id !== selId) return null;
   const calls = callsAtSelected(t, nowWall);
   if (!calls && !state.showOthers && t.id !== selId) return null;
-  const target = displayPos(t, selId);
   let p = pos.get(t.id);
+  let target = displayPos(t, selId, Boolean(p));
   if (!p) {
-    p = { cur: target, to: target, from: target, start: now, dur: 0, last: now, hd: t.heading ?? -1 };
+    p = { cur: target, to: target, from: target, start: now, dur: 0, last: now, hd: t.heading ?? -1, rank: rankOf(t), rankAt: now };
     pos.set(t.id, p);
-  } else if (p.to[0] !== target[0] || p.to[1] !== target[1]) {
+  }
+  if (!target || (target !== p.to && t.id !== selId && holdBack(p, t, target, now))) target = p.to;
+  else if (rankOf(t) >= (p.rank ?? 0) || now - (p.rankAt ?? 0) >= HOLD_MS) { p.rank = rankOf(t); p.rankAt = now; }
+  if (p.to[0] !== target[0] || p.to[1] !== target[1]) {
     // Zoomed out, a train's move is smaller than a pixel: jump instead of animating (saves battery)
     const zoomedOut = ready && map.getZoom() < 8 && t.id !== selId;
     const far = zoomedOut || Math.abs(p.cur[0] - target[0]) + Math.abs(p.cur[1] - target[1]) > 0.35 || document.hidden;
