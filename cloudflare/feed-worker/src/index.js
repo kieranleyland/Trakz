@@ -7,7 +7,7 @@ import { connect } from 'cloudflare:sockets';
 import { runStomp } from '../../../src/stomp-lite.js';
 import { Tracker, compactTrain } from '../../../src/tracker.js';
 import { BerthLearner } from '../../../src/learner.js';
-import { TrustBook } from '../../../src/trust.js';
+import { TrustBook, ukWallNow } from '../../../src/trust.js';
 import { KafkaLite } from '../../../src/kafka-lite.js';
 import { ConsistBook, parseConsist } from '../../../src/consist.js';
 import { locationIndexFromCompact, emptyLocationIndex } from '../../../src/locations.js';
@@ -136,8 +136,36 @@ export class TrakzHub extends DurableObject {
     }
   }
 
+  /** Tie running trains whose TRUST activation was missed to the timetable (every 2 minutes). */
+  async linkTrust() {
+    try {
+      const origin = await this.ctx.storage.get('origin');
+      if (!origin) return;
+      const wall = ukWallNow();
+      for (const d of [wall - 86_400_000, wall].map((t) => new Date(t).toISOString().slice(0, 10))) {
+        this.hcIdx ??= new Map();
+        let hit = this.hcIdx.get(d);
+        if (!hit || Date.now() - hit.at > 3600_000) {
+          const res = await fetch(`${origin}/tt/${d}/hc.json`, { cf: { cacheTtl: 600 } });
+          hit = { at: Date.now(), idx: res.ok ? await res.json() : {} };
+          this.hcIdx.set(d, hit);
+          for (const k of this.hcIdx.keys()) if (k < new Date(wall - 2 * 86_400_000).toISOString().slice(0, 10)) this.hcIdx.delete(k);
+        }
+        const n = this.trust.linkMissing(d, hit.idx);
+        if (n) console.log(`[trust] linked ${n} trains to the timetable by headcode (${d})`);
+      }
+    } catch (err) {
+      console.warn('[trust] linking by headcode failed:', err.message);
+    }
+  }
+
   persistLearned(force = false) {
     this.persistSnapshot();
+    if (Date.now() - (this.lastTrustLink || 0) >= 120_000) {
+      this.lastTrustLink = Date.now();
+      const linking = this.linkTrust();
+      this.ctx.waitUntil?.(linking);
+    }
     if (Date.now() - this.lastTrustPersist >= TRUST_PERSIST_MS) {
       this.lastTrustPersist = Date.now();
       this.persistTrust();

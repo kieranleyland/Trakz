@@ -300,3 +300,17 @@ test('activated trains due to depart soon appear at their origin even without si
   now = dep - 60 * 60_000;
   assert.equal(tr.snapshot().length, 0);
 });
+
+test('TRUST: a train whose activation was missed is linked to the timetable by headcode and time', () => {
+  const trust = new TrustBook(index());
+  trust.ingest([movement('87219', 'LATE', 3)]); // 07:25 on the 7th, no activation seen
+  assert.deepEqual(trust.lookup(['W12345@2025-11-07']), {});
+  // Two trains share the headcode; only one runs at that time
+  const n = trust.linkMissing('2025-11-07', { '2K15': [['W99999', 900, 960], ['W12345', 420, 480]] });
+  assert.equal(n, 1);
+  assert.ok(trust.lookup(['W12345@2025-11-07'])['W12345@2025-11-07']);
+  // Ambiguous: not linked
+  const t2 = new TrustBook(index());
+  t2.ingest([movement('87219', 'LATE', 3)]);
+  assert.equal(t2.linkMissing('2025-11-07', { '2K15': [['A', 420, 480], ['B', 400, 500]] }), 0);
+});

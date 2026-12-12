@@ -204,6 +204,35 @@ export class TrustBook {
     this.prune();
   }
 
+  /**
+   * Trains whose activation was missed (reconnects, restarts) can't be tied to the timetable, so
+   * boards never see their times. Link them by headcode, day of month and when they reported,
+   * using the day's timetable index { headcode: [[uid, originDep, destArr], ...] } (minutes).
+   * Only when exactly one timetable train fits. Returns how many were linked.
+   */
+  linkMissing(date, index) {
+    const day = date.slice(8, 10);
+    const base = Date.parse(`${date}T00:00:00Z`);
+    let n = 0;
+    for (const r of this.trains.values()) {
+      if (r.uid || r.trainId.slice(-2) !== day || !r.seen) continue;
+      const times = Object.values(r.seen).flatMap((e) => Object.values(e)).filter(Number.isFinite);
+      if (!times.length) continue;
+      const first = (Math.min(...times) - base) / 60_000;
+      const last = (Math.max(...times) - base) / 60_000;
+      const fits = (index[r.headcode] || []).filter(([uid, s, e]) => Number.isFinite(s)
+        && !this.byUid.has(`${uid}@${date}`)
+        && first >= s - 20 && last <= (Number.isFinite(e) ? e : s) + 240);
+      if (fits.length !== 1) continue;
+      r.uid = fits[0][0];
+      r.runDate = date;
+      r.linked = true;
+      this.byUid.set(`${r.uid}@${date}`, r.trainId);
+      n++;
+    }
+    return n;
+  }
+
   prune() {
     const now = this.now();
     for (const [id, r] of this.trains) {
