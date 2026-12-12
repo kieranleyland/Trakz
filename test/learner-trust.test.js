@@ -314,3 +314,11 @@ test('TRUST: a train whose activation was missed is linked to the timetable by h
   t2.ingest([movement('87219', 'LATE', 3)]);
   assert.equal(t2.linkMissing('2025-11-07', { '2K15': [['A', 420, 480], ['B', 400, 500]] }), 0);
 });
+
+test('TRUST: a missed activation links to the service that started nearest the first report', () => {
+  const t = new TrustBook(index());
+  t.ingest([movement('87219', 'LATE', 3)]); // first seen 07:25
+  // A long earlier run with the same headcode still "running", and one that started at 07:00
+  assert.equal(t.linkMissing('2025-11-07', { '2K15': [['X', 300, 600], ['W12345', 420, 480]] }), 1);
+  assert.ok(t.lookup(['W12345@2025-11-07'])['W12345@2025-11-07']);
+});

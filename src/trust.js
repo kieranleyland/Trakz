@@ -220,9 +220,20 @@ export class TrustBook {
       if (!times.length) continue;
       const first = (Math.min(...times) - base) / 60_000;
       const last = (Math.max(...times) - base) / 60_000;
-      const fits = (index[r.headcode] || []).filter(([uid, s, e]) => Number.isFinite(s)
-        && !this.byUid.has(`${uid}@${date}`)
-        && first >= s - 20 && last <= (Number.isFinite(e) ? e : s) + 240);
+      // The first report must fall while that service runs (from 20 min before it starts to its
+      // arrival, which allows for joining the feed part-way), and the last within 3 h of its arrival
+      const fits = (index[r.headcode] || []).filter(([uid, s, e]) => {
+        if (!Number.isFinite(s) || this.byUid.has(`${uid}@${date}`)) return false;
+        const end = Number.isFinite(e) && e >= s ? e : s + 600;
+        return first >= s - 20 && first <= end + 5 && last <= end + 180;
+      });
+      // Several fit (a headcode used again soon after): the one that started nearest the first report
+      if (fits.length > 1) {
+        fits.sort((a, b) => Math.abs(first - a[1]) - Math.abs(first - b[1]));
+        const gap = (x) => Math.abs(first - x[1]);
+        if (gap(fits[1]) - gap(fits[0]) < 30 || first > fits[0][1] + 30) continue;
+        fits.length = 1;
+      }
       if (fits.length !== 1) continue;
       r.uid = fits[0][0];
       r.runDate = date;
@@ -230,6 +241,8 @@ export class TrustBook {
       this.byUid.set(`${r.uid}@${date}`, r.trainId);
       n++;
     }
+    this.stats.linked = (this.stats.linked || 0) + n;
+    this.stats.unlinked = [...this.trains.values()].filter((r) => !r.uid && r.seen).length;
     return n;
   }
 
