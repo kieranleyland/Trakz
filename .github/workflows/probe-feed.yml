@@ -48,6 +48,8 @@ jobs:
             node scripts/probe-ldb3.mjs || true
           elif [ "${{ inputs.what }}" = tfl ]; then
             node scripts/probe-tfl.mjs
+          elif [ "${{ inputs.what }}" = transitous ]; then
+            node scripts/probe-transitous.mjs
           elif [ "${{ inputs.what }}" = darwin ]; then
             npm i --no-save kafkajs@2.2.4 >/dev/null 2>&1
             node scripts/probe-darwin.mjs "${{ inputs.arg }}"
