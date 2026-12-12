@@ -83,9 +83,12 @@ if (process.env.TRAKZ_SKIP_TIMETABLE === '1') {
 } else {
   try {
     const dates = [ukDate(-1), ukDate(0), ukDate(1)];
+    // Four weeks ahead for the journey planner (Trakz Journeys)
+    const ahead = Array.from({ length: 27 }, (_, i) => ukDate(i + 2));
     ({ tiplocs } = await buildTimetable({
       outDir: dist,
       dates,
+      ahead,
       stations: ref.stations,
       corpus: ref.corpus,
       file: process.env.TRAKZ_SCHEDULE_FILE || undefined,

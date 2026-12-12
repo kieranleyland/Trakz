@@ -72,8 +72,10 @@ async function fetchSchedule(file) {
  * @param {Array} opts.stations  uk-railway-stations list
  * @param {Array} [opts.corpus]  CORPUS rows (for extra CRS -> STANOX)
  * @param {string} [opts.file]   path to schedule .json.gz (downloaded if omitted)
+ * @param {string[]} [opts.ahead] later dates, built into one set of files (tt/ahead) where each row
+ *   carries a day mask (bit i = runs on ahead[i]), for planning journeys weeks ahead
  */
-export async function buildTimetable({ outDir, dates, stations, corpus = [], file }) {
+export async function buildTimetable({ outDir, dates, stations, corpus = [], file, ahead = [] }) {
   file ??= await downloadSchedule();
   const stationByCrs = new Map(stations.map((s) => [s.crsCode, s]));
   const tiplocs = new Map(); // tiploc -> { crs, name, stanox }
@@ -114,7 +116,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     if (ALIASES[tiploc] && stationByCrs.has(ALIASES[tiploc])) return ALIASES[tiploc];
     return corpusCrsByTiploc.get(tiploc) || (stanox && corpusCrsByStanox.get(stanox)) || (desc && crsByName.get(normName(desc))) || null;
   };
-  const dateSet = dates.map((d) => ({ d, wd: weekdayIndex(d) }));
+  const dateSet = [...dates, ...ahead].map((d) => ({ d, wd: weekdayIndex(d) }));
   const byUid = new Map(); // uid -> [schedule]
 
   const rl = readline.createInterface({ input: fss.createReadStream(file).pipe(zlib.createGunzip()), crlfDelay: Infinity });
@@ -257,7 +259,63 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
       console.log(`[timetable] calls with no station match on ${date}: ${[...unmapped.values()].reduce((x, y) => x + y, 0)} (top: ${top.join(' ')})`);
     }
   }
-  await fs.writeFile(path.join(outDir, 'tt', 'index.json'), JSON.stringify({ built: new Date().toISOString(), dates }));
+  // Weeks ahead: one file per station and per uid bucket. A train with the same timetable on several
+  // days is one row with a day mask; days where the timetable differs get their own row.
+  if (ahead.length) {
+    const boards = new Map();
+    const buckets = new Map();
+    let rows = 0;
+    for (const [uid, recs] of byUid) {
+      const variants = new Map(); // base record + cancelled -> mask
+      ahead.forEach((date, i) => {
+        const today = recs.filter((r) => r.applies.includes(date));
+        if (!today.length) return;
+        const cancelled = today.some((r) => r.stp === 'C');
+        const base = today.filter((r) => r.stp !== 'C').sort((a, b) => PRIORITY[a.stp] - PRIORITY[b.stp])[0];
+        if (!base) return;
+        if (!variants.has(base)) variants.set(base, new Map());
+        const byX = variants.get(base);
+        byX.set(cancelled, (byX.get(cancelled) || 0) + 2 ** i);
+      });
+      for (const [base, byX] of variants) {
+        for (const [cancelled, mask] of byX) {
+          rows++;
+          const flags = `${cancelled ? 'C' : ''}${BUS.has(base.status) ? 'B' : ''}${base.stp === 'P' ? '' : base.stp}`;
+          const stops = base.calls.filter((c) => c[4] === null || c[4] === undefined);
+          const first = stops[0];
+          const last = stops.at(-1);
+          const origin = nameOf(first[0]);
+          const dest = nameOf(last[0]);
+          const originDep = first[2] ?? first[1];
+          const destArr = last[1] ?? last[2];
+          const calls = [];
+          const seenCrs = new Set();
+          for (const [tiploc, arr, dep, plat, pass] of base.calls) {
+            const crs = crsOf(tiploc);
+            calls.push([nameOf(tiploc), crs, arr, dep, plat, pass ?? null, tiplocs.get(tiploc)?.stanox ?? null]);
+            if (pass !== null && pass !== undefined) continue;
+            if (!crs || seenCrs.has(crs)) continue;
+            seenCrs.add(crs);
+            if (!boards.has(crs)) boards.set(crs, []);
+            boards.get(crs).push([uid, base.hc, base.atoc, origin, dest, arr, dep, plat, flags, originDep, destArr, mask]);
+          }
+          const key = uid.slice(0, 2);
+          if (!buckets.has(key)) buckets.set(key, {});
+          (buckets.get(key)[uid] ??= []).push({ hc: base.hc, atoc: base.atoc, flags, calls, m: mask });
+        }
+      }
+    }
+    const dir = path.join(outDir, 'tt', 'ahead');
+    await fs.mkdir(path.join(dir, 'st'), { recursive: true });
+    await fs.mkdir(path.join(dir, 'uid'), { recursive: true });
+    for (const [crs, list] of boards) {
+      list.sort((a, b) => (a[6] ?? a[5]) - (b[6] ?? b[5]));
+      await fs.writeFile(path.join(dir, 'st', `${crs}.json`), JSON.stringify({ crs, dates: ahead, rows: list }));
+    }
+    for (const [key, obj] of buckets) await fs.writeFile(path.join(dir, 'uid', `${key}.json`), JSON.stringify(obj));
+    console.log(`[timetable] ahead ${ahead[0]}..${ahead.at(-1)}: ${rows} train timetables, ${boards.size} stations`);
+  }
+  await fs.writeFile(path.join(outDir, 'tt', 'index.json'), JSON.stringify({ built: new Date().toISOString(), dates, ahead }));
   console.log('[timetable] built', JSON.stringify(stats));
 
   return { stats, tiplocs };

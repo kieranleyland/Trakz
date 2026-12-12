@@ -84,3 +84,24 @@ test('train colours by punctuality', async () => {
   assert.equal(punctualityOf({ variation: 10 }), 'major');
   assert.equal(punctualityOf({ variation: 0, cancelled: true }), 'major');
 });
+
+test('weeks ahead: one row per timetable with a day mask, cancellations and overlays as separate rows', async () => {
+  const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'trakz-tt-'));
+  const dates = ['2026-11-04'];
+  const ahead = ['2026-11-05', '2026-11-06', '2026-11-07'];
+  await buildTimetable({ outDir, dates, ahead, stations: loadStations(), file });
+  const idx = JSON.parse(await fs.readFile(path.join(outDir, 'tt', 'index.json'), 'utf8'));
+  assert.deepEqual(idx.ahead, ahead);
+  const wim = JSON.parse(await fs.readFile(path.join(outDir, 'tt', 'ahead', 'st', 'WIM.json'), 'utf8'));
+  assert.deepEqual(wim.dates, ahead);
+  const rows = wim.rows.filter((r) => r[0] === 'W10001');
+  // Thursday cancelled (bit 0), Friday with the overlay (bit 1): two different rows
+  const thu = rows.find((r) => r[11] & 1);
+  const fri = rows.find((r) => r[11] & 2);
+  assert.equal(thu[8], 'C');
+  assert.equal(fri[7], '7');
+  assert.notEqual(thu, fri);
+  // Same in the uid bucket
+  const bucket = JSON.parse(await fs.readFile(path.join(outDir, 'tt', 'ahead', 'uid', 'W1.json'), 'utf8'));
+  assert.ok(Array.isArray(bucket.W10001) && bucket.W10001.length >= 2);
+});
