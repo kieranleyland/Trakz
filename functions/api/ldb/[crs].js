@@ -32,6 +32,10 @@ export function compact(j) {
       rsid: s.rsid || null,
       rf: s.isReverseFormation ? 1 : 0,
       df: s.detachFront ? 1 : 0,
+      // Busyness where the operator publishes it: average loading % and a category (1 quiet .. 3 very busy)
+      al: s.formation?.avgLoadingSpecified || Number.isFinite(s.formation?.avgLoading) ? s.formation?.avgLoading ?? null : null,
+      lc: s.formation?.loadingCategory?.code ?? s.formation?.loadingCategory?.Value ?? null,
+      aa: (s.adhocAlerts || []).map((m) => text(m?.Value ?? m?.value ?? m)).filter(Boolean).slice(0, 3),
       // Coaches: [number, class S/F/M, loading % or null, toilet or null]
       fm: (s.formation?.coaches || []).map((c) => [c.number || null, /^first/i.test(c.coachClass) ? 'F' : /^mixed/i.test(c.coachClass) ? 'M' : 'S', c.loadingSpecified || Number.isFinite(c.loading) ? c.loading ?? null : null, c.toilet?.value || (typeof c.toilet === 'string' ? c.toilet : null)]),
       // Later stops: [crs, name, scheduled, expected, actual, cancelled, coaches]
