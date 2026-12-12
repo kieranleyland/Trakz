@@ -53,6 +53,18 @@ test('builds station boards and train calling patterns with STP overlays, cancel
   assert.equal(thuSvc.calls.length, 4);
   assert.equal(bucket.W10001.calls[0][3], 600); // [name, crs, arr, dep, plat]
 
+  // Other movements: Thursday's W10001 passes Earlsfield; freight only in the x files
+  const x = async (d, crs) => JSON.parse(await fs.readFile(path.join(outDir, 'tt', d, 'x', `${crs.slice(0, 2)}.json`), 'utf8'))[crs] || [];
+  const pass = (await x('2026-11-05', 'EAD')).find((r) => r[0] === 'W10001');
+  assert.deepEqual([pass[5], pass[6], pass[9]], [null, null, 603]);
+  assert.match(pass[8], /P$/);
+  const satX = await fs.readdir(path.join(outDir, 'tt', '2026-11-07', 'x'));
+  const all = await Promise.all(satX.map(async (f) => Object.values(JSON.parse(await fs.readFile(path.join(outDir, 'tt', '2026-11-07', 'x', f), 'utf8'))).flat()));
+  const freight = all.flat().filter((r) => r[0] === 'Y40004');
+  assert.ok(freight.length > 0 && freight.every((r) => r[8].includes('F')));
+  const xb = JSON.parse(await fs.readFile(path.join(outDir, 'tt', '2026-11-07', 'xuid', 'Y4.json'), 'utf8'));
+  assert.ok(xb.Y40004.calls.length >= 2);
+
   const hc = JSON.parse(await fs.readFile(path.join(outDir, 'tt', '2026-11-06', 'hc.json'), 'utf8'));
   assert.deepEqual(hc['2K99'], [['W20002', 1430, 1450]]);
 
