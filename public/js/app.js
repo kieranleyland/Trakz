@@ -118,7 +118,13 @@ function renderStationList() {
 // ---------- Views ----------
 // Pages: start, stations, station, route, service, train (from a board, the planner or search).
 // The map section: home, and train with onMap (a train picked on the map).
+const JOURNEYS = 'https://trakz-journeys.pages.dev/';
 function routeTo(view, { push = true, fly = false } = {}) {
+  // The journey planner is its own site now
+  if (view.type === 'route') {
+    location.href = `${JOURNEYS}#route${view.from && view.to ? `/${view.from}/${view.to}` : ''}`;
+    return;
+  }
   const prev = state.view;
   if (prev.type === 'station' && view.type !== 'station') closeBoard();
   if (prev.type === 'train' || prev.type === 'service') closeTrain();
@@ -319,7 +325,7 @@ function renderStart() {
     </section>
     <div class="start-cards">
       ${card('stations', 'board', 'Departures &amp; arrivals', 'Live boards for any station: times, platforms, delays and reasons')}
-      ${card('route', 'route', 'Journey planner', 'Trains, changes and Tube links across London, with live times')}
+      ${card('route', 'route', 'Journey planner ↗', 'Trakz Journeys: trains, changes and Tube links, with live times')}
       ${card('home', 'map', 'Live map', 'Every train moving across Great Britain, from Network Rail signalling')}
     </div>
     ${recent.length || (lf && lt) ? `<h3 class="section">Pick up where you left off</h3>
