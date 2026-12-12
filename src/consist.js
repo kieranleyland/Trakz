@@ -28,7 +28,10 @@ export function parseConsist(xml) {
     const g = block(x, 'ResourceGroup');
     const unit = tag(g, 'ResourceGroupId');
     if (!unit) continue;
-    const vehicles = [...g.matchAll(/<Vehicle>([\s\S]*?)<\/Vehicle>/g)].map((v) => v[1]);
+    // Passenger vehicles only: power packs (class 755/756) and HST power cars carry no seat count
+    const all = [...g.matchAll(/<Vehicle>([\s\S]*?)<\/Vehicle>/g)].map((v) => v[1]);
+    const seated = all.filter((v) => /<NumberOfSeats>/.test(v));
+    const vehicles = seated.length ? seated : all;
     const seats = vehicles.reduce((s, v) => s + (Number(tag(v, 'NumberOfSeats')) || 0), 0);
     const key = `${f}|${t}|${fd}|${td}`;
     if (!sections.has(key)) sections.set(key, { f, t, fd, td, u: [] });

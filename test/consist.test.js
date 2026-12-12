@@ -18,6 +18,12 @@ test('parse a consist message: sections and units in position order', () => {
   assert.equal(fleetClass('707/0'), 'Class 707');
 });
 
+test('power packs and power cars (no seats) are not counted as coaches', () => {
+  const pp = '<Vehicle><VehicleId>971001</VehicleId><ResourcePosition>3</ResourcePosition><SpecificType>EV5020A</SpecificType></Vehicle>';
+  const x = msg('2026-12-11T13:10:55', alloc(1, 1, 'DARTFD', 'ELTHAM', '17:23', '17:42', '755401', 4).replace('</ResourceGroup>', `${pp}</ResourceGroup>`));
+  assert.deepEqual(parseConsist(x).segs[0].u[0].slice(0, 4), ['755401', '707/0', 4, 184]);
+});
+
 test('book: newer replaces older, unit lookup, prune', () => {
   const b = new ConsistBook();
   b.add(parseConsist(msg('2026-12-11T13:10:55', alloc(1, 1, 'A', 'B', '10:00', '11:00', '707004', 5))));
