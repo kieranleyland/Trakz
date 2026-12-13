@@ -49,7 +49,7 @@ jobs:
             node scripts/probe-ldb.mjs "${{ inputs.arg }}"
             node scripts/probe-ldb3.mjs || true
           elif [ "${{ inputs.what }}" = c2c ]; then
-            node scripts/probe-c2c.mjs "${{ inputs.arg }}"
+            if [ "${{ inputs.arg }}" = groups ]; then node scripts/probe-c2c2.mjs; else node scripts/probe-c2c.mjs "${{ inputs.arg }}"; fi
           elif [ "${{ inputs.what }}" = tfl ]; then
             node scripts/probe-tfl.mjs
           elif [ "${{ inputs.what }}" = transitous ]; then
