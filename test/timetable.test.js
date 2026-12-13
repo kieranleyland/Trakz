@@ -117,3 +117,33 @@ test('weeks ahead: one row per timetable with a day mask, cancellations and over
   const bucket = JSON.parse(await fs.readFile(path.join(outDir, 'tt', 'ahead', 'uid', 'W1.json'), 'utf8'));
   assert.ok(Array.isArray(bucket.W10001) && bucket.W10001.length >= 2);
 });
+
+test('ships (ferries) are kept and flagged S, to ports added to the station list', async () => {
+  const { withPorts } = await import('../src/ports.js');
+  const zlib = await import('node:zlib');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'trakz-ship-'));
+  const lines = [
+    { TiplocV1: { tiploc_code: 'PHBR', crs_code: 'PMH', tps_description: 'PORTSMOUTH HARBOUR', stanox: '86311' } },
+    { TiplocV1: { tiploc_code: 'RYDP', crs_code: 'RYP', tps_description: 'RYDE PIER HEAD', stanox: '86299' } },
+    { TiplocV1: { tiploc_code: 'LMTNPIR', crs_code: 'LYP', tps_description: 'LYMINGTON PIER', stanox: '86908' } },
+    { TiplocV1: { tiploc_code: 'YMTHIOW', crs_code: 'YMH', tps_description: 'YARMOUTH (I.O.W.)' } },
+    { JsonScheduleV1: { CIF_train_uid: 'L72246', CIF_stp_indicator: 'P', train_status: 'S', atoc_code: 'SW', schedule_start_date: '2026-11-01', schedule_end_date: '2026-11-30', schedule_days_runs: '1111111',
+      schedule_segment: { signalling_id: '0S00', schedule_location: [{ location_type: 'LO', tiploc_code: 'PHBR', departure: '0715', public_departure: '0715' }, { location_type: 'LT', tiploc_code: 'RYDP', arrival: '0737', public_arrival: '0737' }] } } },
+    { JsonScheduleV1: { CIF_train_uid: 'L00811', CIF_stp_indicator: 'P', train_status: 'S', atoc_code: 'SW', schedule_start_date: '2026-11-01', schedule_end_date: '2026-11-30', schedule_days_runs: '1111111',
+      schedule_segment: { signalling_id: '0S00', schedule_location: [{ location_type: 'LO', tiploc_code: 'LMTNPIR', departure: '0840', public_departure: '0840' }, { location_type: 'LT', tiploc_code: 'YMTHIOW', arrival: '0920', public_arrival: '0920' }] } } },
+  ];
+  const file2 = path.join(dir, 's.json.gz');
+  await fs.writeFile(file2, zlib.gzipSync(lines.map((l) => JSON.stringify(l)).join('\n')));
+  const stations = withPorts(loadStations());
+  await buildTimetable({ outDir: dir, dates: ['2026-11-06'], stations, file: file2 });
+  const board = async (crs) => JSON.parse(await fs.readFile(path.join(dir, 'tt', '2026-11-06', 'st', `${crs}.json`), 'utf8')).rows;
+  assert.equal((await board('PMH'))[0][8], 'S');
+  assert.equal((await board('RYP'))[0][5], 457);
+  assert.deepEqual((await board('YMH'))[0].slice(3, 6), ['Lymington Pier', 'Yarmouth (Isle of Wight)', 560]);
+  const hc = JSON.parse(await fs.readFile(path.join(dir, 'tt', '2026-11-06', 'hc.json'), 'utf8'));
+  assert.equal(hc['0S00'], undefined);
+  const n = await buildStationList({ outDir: dir, stations });
+  const list = JSON.parse(await fs.readFile(path.join(dir, 'data', 'stations.json'), 'utf8'));
+  assert.equal(list.length, n);
+  assert.equal(list.find((s) => s.c === 'HVH').port, 1);
+});

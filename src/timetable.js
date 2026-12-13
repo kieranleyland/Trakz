@@ -8,7 +8,7 @@
 //   tt/<date>/uid/<XX>.json          { <uid>: { hc, atoc, flags, calls: [[name, crs, arr, dep, plat, pass, stanox], ...] } }  (XX = first 2 chars of uid)
 //                                    passing points have pass set and arr/dep null
 // Times are minutes after midnight (UK local) of <date>; trains running past midnight have values >= 1440.
-// flags: C = cancelled (STP cancellation), B = bus, O/N = STP overlay/new schedule.
+// flags: C = cancelled (STP cancellation), B = bus, S = ship (ferry), O/N = STP overlay/new schedule.
 import fs from 'node:fs/promises';
 import fss from 'node:fs';
 import path from 'node:path';
@@ -18,8 +18,11 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { config } from './config.js';
 import { titleCase } from './locations.js';
+import { PORT_ALIASES } from './ports.js';
 
-const PASSENGER = new Set(['P', '1', 'B', '5']);
+const PASSENGER = new Set(['P', '1', 'B', '5', 'S', '4']);
+// Ships (ferries in the rail timetable: Isle of Wight, Ireland, Hoek van Holland, Isle of Man, Scottish islands)
+const SHIP = new Set(['S', '4']);
 const BUS = new Set(['B', '5']);
 // Freight and trip workings (shown only on request, as "other movements")
 const FREIGHT = new Set(['F', '2', 'T', '3']);
@@ -112,7 +115,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
   // Platform groups of big stations that the data sources don't link to their station
   const ALIASES = {
     LIVSTLL: 'LST', PADTLL: 'PAD', HROWDC: 'HRW', WLSDNJL: 'WIJ', WLSDJHL: 'WIJ', WMBYDC: 'WMB',
-    STPXBOX: 'STP', LVRPLCL: 'LVC',
+    STPXBOX: 'STP', LVRPLCL: 'LVC', ...PORT_ALIASES,
   };
   const crsFor = (tiploc, rawCrs, stanox, desc) => {
     if (rawCrs && stationByCrs.has(rawCrs)) return rawCrs;
@@ -156,7 +159,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     // F = freight (kept apart from passenger boards), E = empty coaching stock (not in service: on
     // boards as before, flagged so planners and boards can leave it out)
     const cat = s.schedule_segment?.CIF_train_category || '';
-    rec.other = freight ? 'F' : (/^E/.test(cat) || /^5/.test(rec.hc)) && !BUS.has(s.train_status) ? 'E' : '';
+    rec.other = freight ? 'F' : (/^E/.test(cat) || /^5/.test(rec.hc)) && !BUS.has(s.train_status) && !SHIP.has(s.train_status) ? 'E' : '';
     if (stp !== 'C') {
       const locs = s.schedule_segment?.schedule_location || [];
       let prev = -1;
@@ -229,7 +232,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
       const base = today.filter((r) => r.stp !== 'C').sort((a, b) => PRIORITY[a.stp] - PRIORITY[b.stp])[0];
       if (!base) continue;
       if (base.other !== 'F') trains++;
-      const flags = `${cancelled ? 'C' : ''}${BUS.has(base.status) ? 'B' : ''}${base.stp === 'P' ? '' : base.stp}${base.other}`;
+      const flags = `${cancelled ? 'C' : ''}${BUS.has(base.status) ? 'B' : ''}${SHIP.has(base.status) ? 'S' : ''}${base.stp === 'P' ? '' : base.stp}${base.other}`;
       const stops = base.calls.filter((c) => c[4] === null || c[4] === undefined);
       const first = stops[0];
       const last = stops.at(-1);
@@ -263,7 +266,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
       const into = base.other === 'F' ? otherBuckets : buckets;
       if (!into.has(key)) into.set(key, {});
       into.get(key)[uid] = { hc: base.hc, atoc: base.atoc, flags, calls };
-      if (base.hc) ((base.other === 'F' ? hcFreight : hcIndex)[base.hc] ??= []).push([uid, originDep, destArr]);
+      if (base.hc && !SHIP.has(base.status)) ((base.other === 'F' ? hcFreight : hcIndex)[base.hc] ??= []).push([uid, originDep, destArr]);
     }
     const dir = path.join(outDir, 'tt', date);
     await fs.mkdir(path.join(dir, 'st'), { recursive: true });
@@ -316,7 +319,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
       for (const [base, byX] of variants) {
         for (const [cancelled, mask] of byX) {
           rows++;
-          const flags = `${cancelled ? 'C' : ''}${BUS.has(base.status) ? 'B' : ''}${base.stp === 'P' ? '' : base.stp}${base.other}`;
+          const flags = `${cancelled ? 'C' : ''}${BUS.has(base.status) ? 'B' : ''}${SHIP.has(base.status) ? 'S' : ''}${base.stp === 'P' ? '' : base.stp}${base.other}`;
           const stops = base.calls.filter((c) => c[4] === null || c[4] === undefined);
           const first = stops[0];
           const last = stops.at(-1);
@@ -374,7 +377,7 @@ export async function buildStationList({ outDir, stations, corpus = [], tiplocs 
   }
   const list = stations
     .filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.long))
-    .map((s) => ({ c: s.crsCode, n: s.stationName, la: +s.lat.toFixed(5), lo: +s.long.toFixed(5), sx: [...(stanoxByCrs.get(s.crsCode) || [])] }));
+    .map((s) => ({ c: s.crsCode, n: s.stationName, la: +s.lat.toFixed(5), lo: +s.long.toFixed(5), sx: [...(stanoxByCrs.get(s.crsCode) || [])], ...(s.port ? { port: 1 } : {}) }));
   await fs.mkdir(path.join(outDir, 'data'), { recursive: true });
   await fs.writeFile(path.join(outDir, 'data', 'stations.json'), JSON.stringify(list));
   return list.length;

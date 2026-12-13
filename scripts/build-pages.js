@@ -14,6 +14,7 @@ import { buildTimetable, buildStationList, ukDate } from '../src/timetable.js';
 import { writeSignals } from '../src/signals.js';
 import { writeRail } from '../src/raillines.js';
 import { carryForwardData, carryForwardTimetable } from '../src/carryforward.js';
+import { withPorts } from '../src/ports.js';
 
 const previousSite = process.env.TRAKZ_PREVIOUS_SITE || ''; // e.g. https://trakz.pages.dev
 
@@ -89,7 +90,7 @@ if (process.env.TRAKZ_SKIP_TIMETABLE === '1') {
       outDir: dist,
       dates,
       ahead,
-      stations: ref.stations,
+      stations: withPorts(ref.stations),
       corpus: ref.corpus,
       file: process.env.TRAKZ_SCHEDULE_FILE || undefined,
     }));
@@ -102,5 +103,5 @@ if (process.env.TRAKZ_SKIP_TIMETABLE === '1') {
 }
 const n = carried && !tiplocs
   ? JSON.parse(await fs.readFile(path.join(dist, 'data', 'stations.json'), 'utf8')).length
-  : await buildStationList({ outDir: dist, stations: ref.stations, corpus: ref.corpus, tiplocs });
+  : await buildStationList({ outDir: dist, stations: withPorts(ref.stations), corpus: ref.corpus, tiplocs });
 console.log(`[build] ${n} stations; wrote ${path.relative(config.root, dist)}/`);
