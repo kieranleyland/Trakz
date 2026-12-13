@@ -142,6 +142,8 @@ test('ships (ferries) are kept and flagged S, to ports added to the station list
   assert.deepEqual((await board('YMH'))[0].slice(3, 6), ['Lymington Pier', 'Yarmouth (Isle of Wight)', 560]);
   const hc = JSON.parse(await fs.readFile(path.join(dir, 'tt', '2026-11-06', 'hc.json'), 'utf8'));
   assert.equal(hc['0S00'], undefined);
+  const ships = JSON.parse(await fs.readFile(path.join(dir, 'tt', '2026-11-06', 'ships.json'), 'utf8'));
+  assert.deepEqual(ships, [['LYP', 'YMH'], ['PMH', 'RYP']]);
   const n = await buildStationList({ outDir: dir, stations });
   const list = JSON.parse(await fs.readFile(path.join(dir, 'data', 'stations.json'), 'utf8'));
   assert.equal(list.length, n);

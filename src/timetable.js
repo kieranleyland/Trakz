@@ -3,6 +3,7 @@
 // Output (under outDir):
 //   tt/index.json                    { built, dates: ["YYYY-MM-DD", ...] }
 //   tt/<date>/st/<CRS>.json          { crs, rows: [[uid, headcode, atoc, origin, dest, arr, dep, plat, flags, originDep, destArr], ...] }
+//   tt/<date>/ships.json             [[fromCrs, toCrs], ...] ports with a ferry sailing between them that day
 //   tt/<date>/hc.json                { <headcode>: [[uid, originDep, destArr], ...] }
 //   tt/<date>/hcf.json               the same for freight
 //   tt/<date>/uid/<XX>.json          { <uid>: { hc, atoc, flags, calls: [[name, crs, arr, dep, plat, pass, stanox], ...] } }  (XX = first 2 chars of uid)
@@ -224,6 +225,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     const hcIndex = {}; // headcode -> [[uid, originDep, destArr], ...]
     const hcFreight = {}; // the same for freight (hcf.json), so the live feed can link freight trains too
     const unmapped = new Map(); // public calls at TIPLOCs with no station (diagnostic)
+    const ships = new Set(); // "FROM>TO" port pairs with a sailing today (ships.json)
     let trains = 0;
     for (const [uid, recs] of byUid) {
       const today = recs.filter((r) => r.applies.includes(date));
@@ -266,6 +268,10 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
       const into = base.other === 'F' ? otherBuckets : buckets;
       if (!into.has(key)) into.set(key, {});
       into.get(key)[uid] = { hc: base.hc, atoc: base.atoc, flags, calls };
+      if (SHIP.has(base.status)) {
+        const ports = calls.filter((c) => c[1] && c[5] === null).map((c) => c[1]);
+        for (let i = 1; i < ports.length; i++) if (ports[i] !== ports[i - 1]) ships.add(`${ports[i - 1]}>${ports[i]}`);
+      }
       if (base.hc && !SHIP.has(base.status)) ((base.other === 'F' ? hcFreight : hcIndex)[base.hc] ??= []).push([uid, originDep, destArr]);
     }
     const dir = path.join(outDir, 'tt', date);
@@ -278,6 +284,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     for (const [key, obj] of buckets) await fs.writeFile(path.join(dir, 'uid', `${key}.json`), JSON.stringify(obj));
     await fs.writeFile(path.join(dir, 'hc.json'), JSON.stringify(hcIndex));
     await fs.writeFile(path.join(dir, 'hcf.json'), JSON.stringify(hcFreight));
+    await fs.writeFile(path.join(dir, 'ships.json'), JSON.stringify([...ships].sort().map((x) => x.split('>'))));
     // Passing trains, freight and not-in-service movements, for boards that ask for them
     await fs.mkdir(path.join(dir, 'x'), { recursive: true });
     await fs.mkdir(path.join(dir, 'xuid'), { recursive: true });
