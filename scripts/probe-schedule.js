@@ -21,7 +21,8 @@ const status = {};
 let sampleSched = null;
 let sampleTiploc = null;
 let lines = 0;
-const ships = new Map(); // ship schedules: route -> { n, sample }
+const ships = new Map();
+const tipRec = new Map(); const shipTips = new Set(); // ship schedules: route -> { n, sample }
 for await (const line of rl) {
   lines++;
   if (!line) continue;
@@ -29,6 +30,7 @@ for await (const line of rl) {
   const k = Object.keys(obj)[0];
   counts[k] = (counts[k] || 0) + 1;
   if (k === 'JsonTimetableV1') console.log('header', JSON.stringify(obj));
+  if (k === 'TiplocV1') tipRec.set(obj.TiplocV1.tiploc_code, obj.TiplocV1);
   if (k === 'TiplocV1' && !sampleTiploc && obj.TiplocV1.crs_code) sampleTiploc = obj;
   if (k === 'JsonScheduleV1') {
     const s = obj.JsonScheduleV1;
@@ -36,6 +38,7 @@ for await (const line of rl) {
     status[s.train_status] = (status[s.train_status] || 0) + 1;
     if (s.train_status === 'S' || s.train_status === '4') {
       const locs = s.schedule_segment?.schedule_location || [];
+      for (const l of locs) shipTips.add(l.tiploc_code);
       const k = `${s.atoc_code || '-'} ${locs[0]?.tiploc_code}>${locs.at(-1)?.tiploc_code}`;
       const cur = ships.get(k) || { n: 0, stp: {}, sample: null };
       cur.n++; cur.stp[s.CIF_stp_indicator] = (cur.stp[s.CIF_stp_indicator] || 0) + 1;
@@ -49,6 +52,7 @@ console.log('lines', lines, 'compressed MB', (bytes / 1e6).toFixed(1));
 console.log('counts', JSON.stringify(counts));
 console.log('stp', JSON.stringify(stp), 'train_status', JSON.stringify(status));
 for (const [k, v] of [...ships].sort((a, b) => b[1].n - a[1].n)) console.log('SHIP', k, v.n, JSON.stringify(v.stp), JSON.stringify(v.sample));
+for (const t of shipTips) { const r = tipRec.get(t); console.log('PORT', t, JSON.stringify(r ? { crs: r.crs_code, desc: r.tps_description, name: r.description, stanox: r.stanox, nlc: r.nalco } : null)); }
 console.log('sample tiploc', JSON.stringify(sampleTiploc));
 if (sampleSched) {
   const s = JSON.parse(JSON.stringify(sampleSched));
