@@ -146,8 +146,12 @@ export class TrakzHub extends DurableObject {
         this.hcIdx ??= new Map();
         let hit = this.hcIdx.get(d);
         if (!hit || Date.now() - hit.at > 3600_000) {
-          const res = await fetch(`${origin}/tt/${d}/hc.json`, { cf: { cacheTtl: 600 } });
-          hit = { at: Date.now(), idx: res.ok ? await res.json() : {} };
+          // Passenger and freight headcodes (freight is in its own file)
+          const [pax, frt] = await Promise.all(['hc', 'hcf'].map((f) => fetch(`${origin}/tt/${d}/${f}.json`, { cf: { cacheTtl: 600 } })
+            .then((res) => (res.ok ? res.json() : {})).catch(() => ({}))));
+          const idx = { ...pax };
+          for (const [k, v] of Object.entries(frt)) idx[k] = [...(idx[k] || []), ...v];
+          hit = { at: Date.now(), idx };
           this.hcIdx.set(d, hit);
           for (const k of this.hcIdx.keys()) if (k < new Date(wall - 2 * 86_400_000).toISOString().slice(0, 10)) this.hcIdx.delete(k);
         }

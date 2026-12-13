@@ -39,7 +39,7 @@ export async function carryForwardTimetable(base, dist, wantDates) {
   const buckets = [];
   for (const a of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') for (const b of '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ ') buckets.push(`${a}${b}`.trim());
   for (const d of keep) {
-    const files = [`tt/${d}/hc.json`, ...stations.map((s) => `tt/${d}/st/${s.c}.json`), ...buckets.map((k) => `tt/${d}/uid/${k}.json`)];
+    const files = [`tt/${d}/hc.json`, `tt/${d}/hcf.json`, ...stations.map((s) => `tt/${d}/st/${s.c}.json`), ...buckets.map((k) => `tt/${d}/uid/${k}.json`)];
     await fs.mkdir(path.join(dist, 'tt', d, 'st'), { recursive: true });
     await fs.mkdir(path.join(dist, 'tt', d, 'uid'), { recursive: true });
     await pool(files, 24, async (rel) => {
