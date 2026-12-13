@@ -21,6 +21,7 @@ const status = {};
 let sampleSched = null;
 let sampleTiploc = null;
 let lines = 0;
+const ships = new Map(); // ship schedules: route -> { n, sample }
 for await (const line of rl) {
   lines++;
   if (!line) continue;
@@ -33,12 +34,21 @@ for await (const line of rl) {
     const s = obj.JsonScheduleV1;
     stp[s.CIF_stp_indicator] = (stp[s.CIF_stp_indicator] || 0) + 1;
     status[s.train_status] = (status[s.train_status] || 0) + 1;
+    if (s.train_status === 'S' || s.train_status === '4') {
+      const locs = s.schedule_segment?.schedule_location || [];
+      const k = `${s.atoc_code || '-'} ${locs[0]?.tiploc_code}>${locs.at(-1)?.tiploc_code}`;
+      const cur = ships.get(k) || { n: 0, stp: {}, sample: null };
+      cur.n++; cur.stp[s.CIF_stp_indicator] = (cur.stp[s.CIF_stp_indicator] || 0) + 1;
+      if (!cur.sample && locs.length) cur.sample = { days: s.schedule_days_runs, from: s.schedule_start_date, to: s.schedule_end_date, hc: s.schedule_segment?.signalling_id, uid: s.CIF_train_uid, cat: s.schedule_segment?.CIF_train_category, locs: locs.map((l) => `${l.tiploc_code} ${l.arrival || l.public_arrival || ''}/${l.departure || l.public_departure || ''}`) };
+      ships.set(k, cur);
+    }
     if (!sampleSched && s.CIF_stp_indicator === 'P' && s.train_status === 'P' && s.schedule_segment?.schedule_location?.length > 4) sampleSched = obj;
   }
 }
 console.log('lines', lines, 'compressed MB', (bytes / 1e6).toFixed(1));
 console.log('counts', JSON.stringify(counts));
 console.log('stp', JSON.stringify(stp), 'train_status', JSON.stringify(status));
+for (const [k, v] of [...ships].sort((a, b) => b[1].n - a[1].n)) console.log('SHIP', k, v.n, JSON.stringify(v.stp), JSON.stringify(v.sample));
 console.log('sample tiploc', JSON.stringify(sampleTiploc));
 if (sampleSched) {
   const s = JSON.parse(JSON.stringify(sampleSched));
