@@ -23,7 +23,7 @@ test('compact LDB response', () => {
   assert.deepEqual(c.msgs, ['Trains between A & B may be delayed .']);
   assert.equal(c.s.length, 3);
   assert.deepEqual(c.s[1].cp[0], ['RYS', 'Royston', '15:40', '15:48', null, 0, 12]);
-  assert.deepEqual(c.s[1].fm, [['1', 'F', 20, null], ['2', 'S', null, 'Accessible']]);
+  assert.deepEqual(c.s[1].fm, [['1', 'F', 20, null, null], ['2', 'S', null, 'Accessible', null]]);
   assert.deepEqual(lengthChanges(c.s[1], 'Cambridge'), [['Cambridge', 12], ['London Kings Cross', 8]]);
   assert.equal(departureEntry(c.s[1]).len, 12);
   assert.equal(c.s[2].x, true);
