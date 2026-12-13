@@ -6,9 +6,10 @@
 //   tt/<date>/ships.json             [[fromCrs, toCrs], ...] ports with a ferry sailing between them that day
 //   tt/<date>/hc.json                { <headcode>: [[uid, originDep, destArr], ...] }
 //   tt/<date>/hcf.json               the same for freight
-//   tt/<date>/uid/<XX>.json          { <uid>: { hc, atoc, flags, calls: [[name, crs, arr, dep, plat, pass, stanox], ...] } }  (XX = first 2 chars of uid)
+//   tt/<date>/uid/<XX>.json          { <uid>: { hc, atoc, flags, am, calls: [[name, crs, arr, dep, plat, pass, stanox], ...] } }  (XX = first 2 chars of uid)
 //                                    passing points have pass set and arr/dep null
 // Times are minutes after midnight (UK local) of <date>; trains running past midnight have values >= 1440.
+// am: "class|catering|reservations" from the schedule (see rec.am), left out when all are blank.
 // flags: C = cancelled (STP cancellation), B = bus, S = ship (ferry), O/N = STP overlay/new schedule.
 import fs from 'node:fs/promises';
 import fss from 'node:fs';
@@ -160,6 +161,11 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     // F = freight (kept apart from passenger boards), E = empty coaching stock (not in service: on
     // boards as before, flagged so planners and boards can leave it out)
     const cat = s.schedule_segment?.CIF_train_category || '';
+    // On-board facilities the timetable lists: class (B = first and standard, S = standard only), catering codes
+    // (C buffet, F first-class restaurant, H hot food, M first-class meal, R restaurant, T trolley) and
+    // reservations (A compulsory, R recommended, S possible, E bicycles must be booked)
+    const seg = s.schedule_segment || {};
+    rec.am = `${(seg.CIF_train_class || '').trim()}|${(seg.CIF_catering_code || '').trim()}|${(seg.CIF_reservations || '').trim()}`;
     rec.other = freight ? 'F' : (/^E/.test(cat) || /^5/.test(rec.hc)) && !BUS.has(s.train_status) && !SHIP.has(s.train_status) ? 'E' : '';
     if (stp !== 'C') {
       const locs = s.schedule_segment?.schedule_location || [];
@@ -267,7 +273,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
       const key = uid.slice(0, 2);
       const into = base.other === 'F' ? otherBuckets : buckets;
       if (!into.has(key)) into.set(key, {});
-      into.get(key)[uid] = { hc: base.hc, atoc: base.atoc, flags, calls };
+      into.get(key)[uid] = { hc: base.hc, atoc: base.atoc, flags, calls, ...(base.am && base.am !== '||' ? { am: base.am } : {}) };
       if (SHIP.has(base.status)) {
         const ports = calls.filter((c) => c[1] && c[5] === null).map((c) => c[1]);
         for (let i = 1; i < ports.length; i++) if (ports[i] !== ports[i - 1]) ships.add(`${ports[i - 1]}>${ports[i]}`);
@@ -347,7 +353,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
           }
           const key = uid.slice(0, 2);
           if (!buckets.has(key)) buckets.set(key, {});
-          (buckets.get(key)[uid] ??= []).push({ hc: base.hc, atoc: base.atoc, flags, calls, m: mask });
+          (buckets.get(key)[uid] ??= []).push({ hc: base.hc, atoc: base.atoc, flags, calls, m: mask, ...(base.am && base.am !== '||' ? { am: base.am } : {}) });
         }
       }
     }
