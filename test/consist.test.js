@@ -33,3 +33,13 @@ test('book: newer replaces older, unit lookup, prune', () => {
   assert.deepEqual(b.prune('2026-12-12'), ['P86845@2026-12-11']);
   assert.equal(b.trains.size, 0);
 });
+
+test('book: the first allocation is the plan, kept when a shorter train replaces it', () => {
+  const b = new ConsistBook();
+  b.add(parseConsist(msg('2026-12-11T08:00:00', alloc(1, 1, 'A', 'B', '10:00', '11:00', '170101', 3))));
+  assert.deepEqual(b.get('P86845@2026-12-11').p, { 'A|B': 3 });
+  b.add(parseConsist(msg('2026-12-11T09:00:00', alloc(1, 1, 'A', 'B', '10:00', '11:00', '170501', 2))));
+  const r = b.get('P86845@2026-12-11');
+  assert.equal(r.segs[0].u[0][0], '170501');
+  assert.deepEqual(r.p, { 'A|B': 3 });
+});

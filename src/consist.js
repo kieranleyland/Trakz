@@ -43,6 +43,9 @@ export function parseConsist(xml) {
   return { key: `${uid}@${d}`, hc, uid, d, at: tag(xml, 'MessageDateTime'), segs };
 }
 
+/** Passenger coaches in a section: every unit's vehicles. */
+export const coaches = (seg) => seg.u.reduce((n, u) => n + (u[2] || 0), 0);
+
 export class ConsistBook {
   constructor() {
     this.trains = new Map(); // uid@date -> record
@@ -53,6 +56,9 @@ export class ConsistBook {
     if (!rec) return false;
     const old = this.trains.get(rec.key);
     if (old && old.at && rec.at && old.at > rec.at) return false; // out of order
+    // The first allocation seen for a train is its plan (coaches per section, "from|to"): a later one with
+    // fewer coaches is a shorter train than planned (a 2-car unit in place of a 3-car one)
+    rec.p = old?.p || Object.fromEntries((old || rec).segs.map((x) => [`${x.f}|${x.t}`, coaches(x)]));
     this.trains.set(rec.key, rec);
     for (const s of rec.segs) for (const [unit] of s.u) this.byUnit.set(unit, rec.key);
     return true;
