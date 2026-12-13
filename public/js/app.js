@@ -104,7 +104,7 @@ function routeTo(view, { push = true, fly = false } = {}) {
     setSheet('sheet-peek');
   } else if (view.type === 'station') {
     renderStation(view.crs, fly);
-    setSheet('sheet-peek');
+    setSheet('sheet-half'); // tall enough for its three links on a phone
   } else if (view.type === 'train') {
     openTrain(body, { id: view.id, uid: view.uid, date: view.date });
     if (onMap) setSheet('sheet-half');
