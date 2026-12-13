@@ -13,12 +13,13 @@ for (const [name, env, url] of apis) {
   const key = (process.env[env] || '').trim();
   console.log(`== ${name}: key ${key ? 'set' : 'MISSING'}`);
   if (!key) continue;
-  const tries = [['GET', ''], ['GET', '/'], ['GET', '?Route_Number=1B01'], ['GET', '?routeNumber=1B01'], ['GET', '?Tiploc_code=BASILDN'], ['POST', ''], ['GET', '', '*/*']];
-  if (process.argv[2]) tries.unshift(['GET', process.argv[2]]);
+  const tries = [['GET', ''], ['GET', '?Tiploc_code=BASILDN']];
+  if (process.argv[2] && process.argv[2] !== '60') tries.unshift(['GET', process.argv[2]]);
   for (const [method, q, accept] of tries) {
     const res = await fetch(url + q, { method, headers: { 'x-apikey': key, accept: accept || 'application/json', ...(method === 'POST' ? { 'content-type': 'application/json' } : {}) }, ...(method === 'POST' ? { body: '{}' } : {}) }).catch((e) => ({ status: `network ${e.message}` }));
     console.log(`${name} ${method} ${q || '(none)'} ${accept || ''} -> HTTP ${res.status} ${res.headers?.get?.('content-type') || ''}`);
     const text = res.text ? await res.text() : '';
-    try { console.log(shape(JSON.parse(text)).slice(0, 1500)); } catch { console.log(text.slice(0, 600)); }
+    await new Promise((r) => setTimeout(r, 8000)); // the marketplace allows few calls a second
+    try { const j = JSON.parse(text); console.log(shape(j).slice(0, 1500)); if (res.status >= 400) console.log(JSON.stringify(j).slice(0, 800)); } catch { console.log(text.slice(0, 800)); }
   }
 }
