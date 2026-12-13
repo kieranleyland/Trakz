@@ -5,9 +5,7 @@ import { service } from './timetable.js';
 import { initMap, refreshStations, refreshTrains, showTrail, flyTo, setStyle, STYLES, trainScreenPos, OVERLAYS, setOverlay, isOverlayOn, SIGNAL_TYPES, getMap } from './map.js';
 import { connectLive, socketOpen } from './live.js';
 import { initSearch, resetSearchIndex } from './search.js';
-import { openBoard, closeBoard, boardTrainsChanged } from './board.js';
 import { openTrain, closeTrain, trainChanged } from './train.js';
-import { openRoute, closeRoute } from './route.js';
 
 const cfg = window.TRAKZ_CONFIG || {};
 const panel = $('#panel');
@@ -37,15 +35,9 @@ function setSheet(name) {
 })();
 
 // ---------- Navigation ----------
-function setTabs(view) {
-  const t = view.type;
-  const tab = t === 'start' ? 'start' : t === 'station' || t === 'stations' ? 'stations' : t === 'route' ? 'route'
-    : t === 'home' || view.onMap ? 'map' : view.fromRoute ? 'route' : view.fromStation ? 'stations' : null;
-  document.querySelectorAll('[data-tab]').forEach((a) => {
-    if (a.dataset.tab === tab && !a.classList.contains('brand')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-  });
-}
-const onMapView = () => state.view.type === 'home' || (state.view.type === 'train' && state.view.onMap);
+// Trakz is the live map. Departures, journey planning and saved journeys are in Trakz Journeys.
+const JOURNEYS = 'https://trakz-journeys.pages.dev/';
+const onMapView = () => state.view.type === 'home' || state.view.type === 'station' || (state.view.type === 'train' && state.view.onMap);
 const phone = matchMedia('(max-width: 720px)');
 function openSearch() {
   if (phone.matches) document.body.classList.add('searching');
@@ -57,24 +49,9 @@ $('#search input').addEventListener('blur', () => setTimeout(() => {
 }, 200));
 $('.search-open').onclick = openSearch;
 $('.search-close').onclick = () => { $('#search input').value = ''; closeSearch(); };
-function locate() {
-  if (!navigator.geolocation) { emit('toast', "This device can't share its location."); return; }
-  emit('toast', 'Finding stations near you…');
-  navigator.geolocation.getCurrentPosition((pos) => {
-    state.here = { la: pos.coords.latitude, lo: pos.coords.longitude };
-    if (state.view.type === 'stations') renderStationList();
-    else routeTo({ type: 'stations' });
-  }, () => {
-    emit('toast', "Couldn't get your location. Check that location access is allowed for this site.");
-  }, { enableHighAccuracy: false, timeout: 10_000, maximumAge: 120_000 });
-}
-document.querySelectorAll('a[data-tab]').forEach((a) => (a.onclick = (e) => {
+document.querySelectorAll('a[href="#map"]').forEach((a) => (a.onclick = (e) => {
   e.preventDefault();
-  const tab = a.dataset.tab;
-  if (tab === 'map') { if (state.view.type !== 'home') routeTo({ type: 'home' }); else setSheet('sheet-peek'); }
-  else if (tab === 'stations' && state.view.type === 'station') routeTo({ type: 'stations' });
-  else if (tab === 'route' && state.view.type === 'route') return;
-  else routeTo({ type: tab });
+  if (state.view.type !== 'home') routeTo({ type: 'home' }); else setSheet('sheet-peek');
 }));
 function setSignals(on) {
   setOverlay('signals', on);
@@ -91,49 +68,24 @@ $('[data-tool="layers"]').onclick = () => {
   setSheet('sheet-full');
 };
 
-function renderStationList() {
-  const item = (st, note) => `<li><button data-crs="${esc(st.c)}"><b>${esc(st.n)}</b>${note ? `<small>${esc(note)}</small>` : ''}<span class="crs">${esc(st.c)}</span></button></li>`;
-  const byCrs = (c) => state.stationByCrs.get(c);
-  let html;
-  {
-    const here = state.here;
-    const near = here ? state.stations.filter((st) => st.la != null)
-      .map((st) => [st, km(here, st)]).sort((a, b) => a[1] - b[1]).slice(0, 8) : [];
-    const recent = storage.get('trakz.recent', []).map(byCrs).filter(Boolean);
-    html = `<header class="panel-top home"><div class="titles"><h2>Departures &amp; arrivals</h2>
-      <p class="sub">Pick a station for live times, platforms and delays</p></div></header>
-      <button class="big-search" data-act="find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search for a station</button>
-      ${near.length ? `<h3 class="section">Near you</h3><ul class="st-list">${near.map(([st, d]) => item(st, d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1)} km`)).join('')}</ul>`
-        : '<div class="actions"><button class="btn" data-act="near">Find stations near me</button></div>'}
-      ${recent.length ? `<h3 class="section">Recent</h3><ul class="st-list">${recent.map((st) => item(st)).join('')}</ul>` : ''}
-      <div class="actions"><button class="btn" data-act="route">Plan a journey instead</button></div>`;
-  }
-  body.innerHTML = html;
-  body.querySelectorAll('[data-crs]').forEach((b) => (b.onclick = () => emit('select-station', { crs: b.dataset.crs, fly: true })));
-  body.querySelector('[data-act="find"]')?.addEventListener('click', openSearch);
-  body.querySelector('[data-act="near"]')?.addEventListener('click', locate);
-  body.querySelector('[data-act="route"]')?.addEventListener('click', () => routeTo({ type: 'route' }));
-}
-
 // ---------- Views ----------
-// Pages: start, stations, station, route, service, train (from a board, the planner or search).
-// The map section: home, and train with onMap (a train picked on the map).
-const JOURNEYS = 'https://trakz-journeys.pages.dev/';
+// The map section: home, a station picked on the map, and train with onMap (a train picked on the map).
+// A page of its own: service (a train's timetable when it isn't on the map), train (from a link).
 function routeTo(view, { push = true, fly = false } = {}) {
-  // The journey planner is its own site now
+  // Journey planning and station boards are in Trakz Journeys
   if (view.type === 'route') {
     location.href = `${JOURNEYS}#route${view.from && view.to ? `/${view.from}/${view.to}` : ''}`;
     return;
   }
+  if (view.type === 'stations') { location.href = `${JOURNEYS}#board`; return; }
+  if (view.type === 'start') view = { type: 'home' };
   const prev = state.view;
-  if (prev.type === 'station' && view.type !== 'station') closeBoard();
   if (prev.type === 'train' || prev.type === 'service') closeTrain();
-  if (prev.type === 'route') closeRoute();
   if (view.type !== 'train' || !view.onMap) emit('follow', false);
   // Keep the station filter while looking at a train from that station's board
   if (view.type !== 'station' && (!view.fromStation || view.fromRoute)) state.callingFilter = null;
   state.view = view;
-  const hash = view.type === 'station' ? `#station/${view.crs}`
+  const hash = view.type === 'station' ? `#map/station/${view.crs}`
     : view.type === 'train' ? (view.onMap ? `#map/train/${encodeURIComponent(view.id)}` : `#train/${encodeURIComponent(view.id)}`)
     : view.type === 'service' ? `#service/${view.uid}/${view.date}`
     : view.type === 'stations' ? '#stations' : view.type === 'route' ? (view.from && view.to ? `#route/${view.from}/${view.to}` : '#route')
@@ -141,25 +93,18 @@ function routeTo(view, { push = true, fly = false } = {}) {
   if (push && location.hash !== hash) history.pushState(view, '', hash === '#' ? location.pathname : hash);
 
   closeSearch();
-  setTabs(view);
-  const onMap = view.type === 'home' || (view.type === 'train' && view.onMap);
+  const onMap = view.type === 'home' || view.type === 'station' || (view.type === 'train' && view.onMap);
   $('#page').hidden = onMap;
   $('#mapview').hidden = !onMap;
-  document.body.classList.toggle('wide-page', view.type === 'station');
   if (onMap) requestAnimationFrame(() => getMap()?.resize());
   body = onMap ? mapBody : pageBody;
   if (onMap) pageBody.innerHTML = ''; else mapBody.innerHTML = '';
-  if (view.type === 'start') {
-    renderStart();
-  } else if (view.type === 'home') {
+  if (view.type === 'home') {
     renderHome();
     setSheet('sheet-peek');
-  } else if (view.type === 'stations') {
-    renderStationList();
-  } else if (view.type === 'route') {
-    openRoute(body, { from: view.from, to: view.to });
   } else if (view.type === 'station') {
-    openBoard(body, view.crs);
+    renderStation(view.crs, fly);
+    setSheet('sheet-peek');
   } else if (view.type === 'train') {
     openTrain(body, { id: view.id, uid: view.uid, date: view.date });
     if (onMap) setSheet('sheet-half');
@@ -176,14 +121,15 @@ function routeTo(view, { push = true, fly = false } = {}) {
 
 function routeFromHash(push = false) {
   const [kind, a, b] = location.hash.slice(1).split('/');
-  if (kind === 'station' && state.stationByCrs.has(a)) routeTo({ type: 'station', crs: a }, { push, fly: true });
+  // Old links to a station's departures: those are in Trakz Journeys now
+  if (kind === 'station' && state.stationByCrs.has(a)) { location.replace(`${JOURNEYS}#board/${a}`); return; }
+  if (kind === 'map' && a === 'station' && state.stationByCrs.has(b)) { routeTo({ type: 'station', crs: b }, { push, fly: true }); return; }
   else if (kind === 'train' && a) routeTo({ type: 'train', id: decodeURIComponent(a) }, { push });
   else if (kind === 'map' && a === 'train' && b) routeTo({ type: 'train', id: decodeURIComponent(b), onMap: true }, { push, fly: true });
   else if (kind === 'service' && a && b) routeTo({ type: 'service', uid: a, date: b }, { push });
-  else if (kind === 'stations') routeTo({ type: kind }, { push });
-  else if (kind === 'route') routeTo({ type: 'route', from: state.stationByCrs.has(a) ? a : null, to: state.stationByCrs.has(b) ? b : null }, { push });
-  else if (kind === 'map') routeTo({ type: 'home' }, { push });
-  else routeTo({ type: 'start' }, { push });
+  else if (kind === 'stations') location.replace(`${JOURNEYS}#board`);
+  else if (kind === 'route') location.replace(`${JOURNEYS}#route${state.stationByCrs.has(a) && state.stationByCrs.has(b) ? `/${a}/${b}` : ''}`);
+  else routeTo({ type: 'home' }, { push });
 }
 addEventListener('popstate', () => routeFromHash(false));
 
@@ -216,12 +162,10 @@ on('open-service', async ({ uid, date, hc, startW, endW, from, fromRoute }) => {
 on('close-panel', () => routeTo({ type: 'home' }));
 on('back', () => {
   const v = state.view;
-  if (v.type === 'station') routeTo({ type: 'stations' });
-  else if (v.onMap) routeTo({ type: 'home' });
-  else if (v.fromRoute) routeTo({ type: 'route' });
+  if (v.type === 'station' || v.onMap) routeTo({ type: 'home' });
   else if (v.fromStation) routeTo({ type: 'station', crs: v.fromStation });
   else if (history.state && history.length > 1) history.back();
-  else routeTo({ type: 'start' });
+  else routeTo({ type: 'home' });
 });
 on('zoom-train', (id) => {
   // "Show on map" from a train page: open the map section on this train
@@ -255,12 +199,6 @@ on('trains', ({ snapshot, changed, removed }) => {
     } else if (changed.has(v.id)) {
       trainChanged(v.id);
     }
-  } else if (v.type === 'station') {
-    boardTrainsChanged();
-  } else if (v.type === 'start' && Date.now() - homeTimer > 5000) {
-    homeTimer = Date.now();
-    const el = $('#start-live');
-    if (el && liveCount()) el.textContent = liveCount();
   } else if (v.type === 'home' && Date.now() - homeTimer > 5000) {
     homeTimer = Date.now();
     renderHomeStats();
@@ -295,52 +233,26 @@ function renderStatus(s) {
   pill.title = cls === 'ok' ? 'Live train positions from Network Rail' : text;
 }
 
-// ---------- Main page ----------
-const ICONS = {
-  map: '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>',
-  board: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10M7 17h6"/>',
-  route: '<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/>',
+// ---------- A station picked on the map ----------
+const JICON = {
+  board: '<path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>',
+  arr: '<path d="M12 4v13M6 11l6 6 6-6"/><path d="M5 20h14"/>',
+  route: '<circle cx="6" cy="6" r="2.5"/><path d="M8.5 6H15a3.5 3.5 0 0 1 0 7H9a3.5 3.5 0 0 0 0 7h9M15 17l3 3-3 3"/>',
 };
-function liveCount() {
-  const s = state.status;
-  if (!s) return '';
-  const n = s.tracker.placed + (s.tracker.reportOnly || 0);
-  return `${n.toLocaleString()} trains live now`;
-}
-function renderStart() {
-  const recent = storage.get('trakz.recent', []).map((c) => state.stationByCrs.get(c)).filter(Boolean).slice(0, 5);
-  const last = storage.get('trakz.route', {});
-  const lf = state.stationByCrs.get(last.from);
-  const lt = state.stationByCrs.get(last.to);
-  const card = (go, icon, title, text) => `<button class="start-card" data-go="${go}">
-      <span class="start-icon ${icon}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg></span>
-      <span class="start-text"><b>${title}</b><small>${text}</small></span>
-      <span class="start-go" aria-hidden="true">›</span>
-    </button>`;
+function renderStation(crs, fly) {
+  const st = state.stationByCrs.get(crs);
+  if (!st) { routeTo({ type: 'home' }); return; }
+  if (fly && st.la != null) flyTo(st.lo, st.la, 13);
+  const link = (href, icon, text) => `<a class="st-link" href="${href}"><span class="st-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${JICON[icon]}</svg></span><span>${text}</span><span class="st-chev" aria-hidden="true">›</span></a>`;
   body.innerHTML = `
-    <section class="hero">
-      <p class="hero-kicker"><i class="livedot"></i><span id="start-live">${esc(liveCount() || 'Live trains across Great Britain')}</span></p>
-      <h1>Live UK trains, departures and journeys</h1>
-      <button class="big-search" data-act="find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search a station, headcode or unit</button>
-    </section>
-    <div class="start-cards">
-      ${card('stations', 'board', 'Departures &amp; arrivals', 'Live boards for any station: times, platforms, delays and reasons')}
-      ${card('route', 'route', 'Journey planner ↗', 'Trakz Journeys: trains, changes and Tube links, with live times')}
-      ${card('home', 'map', 'Live map', 'Every train moving across Great Britain, from Network Rail signalling')}
-    </div>
-    ${recent.length || (lf && lt) ? `<h3 class="section">Pick up where you left off</h3>
-    <div class="start-quick">
-      ${lf && lt ? `<button class="chip" data-route="${esc(lf.c)}/${esc(lt.c)}"><b>${esc(lf.n)} → ${esc(lt.n)}</b></button>` : ''}
-      ${recent.map((st) => `<button class="chip" data-crs="${esc(st.c)}">${esc(st.n)}</button>`).join('')}
-    </div>` : ''}
-    <p class="fineprint">Data: Network Rail Open Data and National Rail Darwin, Open Government Licence v3.0. Map © Mapbox © OpenStreetMap.</p>`;
-  body.querySelector('[data-act="find"]').onclick = openSearch;
-  body.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => routeTo({ type: b.dataset.go })));
-  body.querySelectorAll('[data-crs]').forEach((b) => (b.onclick = () => emit('select-station', { crs: b.dataset.crs, fly: true })));
-  body.querySelectorAll('[data-route]').forEach((b) => (b.onclick = () => {
-    const [from, to] = b.dataset.route.split('/');
-    routeTo({ type: 'route', from, to });
-  }));
+    <header class="panel-top home"><div class="titles"><h2>${esc(st.n)}</h2><p class="sub">${esc(st.c)}</p></div>
+      <button class="icon-btn st-close" type="button" aria-label="Close">×</button></header>
+    <div class="st-links">
+      ${link(`${JOURNEYS}#board/${encodeURIComponent(st.c)}/dep`, 'board', 'Departures')}
+      ${link(`${JOURNEYS}#board/${encodeURIComponent(st.c)}/arr`, 'arr', 'Arrivals')}
+      ${link(`${JOURNEYS}#route/${encodeURIComponent(st.c)}`, 'route', 'Plan a journey from here')}
+    </div>`;
+  body.querySelector('.st-close').onclick = () => routeTo({ type: 'home' });
 }
 
 // ---------- Home ----------
@@ -355,7 +267,7 @@ function renderHome() {
     </header>
     <h3 class="section near-title" id="near-title" hidden></h3>
     <ul class="near-list" id="near-list"></ul>
-    <p class="map-hint">Tap a train for its details, or a station for its departures.</p>
+    <p class="map-hint">Tap a train for its details, or a station for its departures in Trakz Journeys.</p>
     <details class="more settings" ${storage.get('trakz.settingsOpen', false) ? 'open' : ''}>
     <summary>Map settings</summary>
     <h3 class="section">Map style</h3>

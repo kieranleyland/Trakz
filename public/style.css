@@ -796,3 +796,62 @@ body.wide-page .page-body > * { max-width: 1480px; }
   .db-form .jp-optsel input { width: 150px; }
   .db-form .jp-when input[type="time"] { width: 100px; }
 }
+
+/* ===== Same look as Trakz Journeys (Daylight design): palette, type, navigation ===== */
+:root[data-design="daylight"] {
+  --md-primary: #0A5BD3; --md-on-primary: #fff; --accent: #0A5BD3; --accent-ink: #fff;
+  --md-surface: #EEF1F5; --band: #FFFFFF; --card: #FFFFFF; --glass: rgba(255, 255, 255, .96);
+  --md-on-surface: #161A21; --md-on-surface-variant: #5A6372;
+  --md-surface-container-lowest: #FFFFFF; --md-surface-container-low: #F4F6F9; --md-surface-container: #EEF1F5;
+  --md-surface-container-high: #FFFFFF; --md-surface-container-highest: #E6EAF0;
+  --md-outline: #8A93A3; --md-outline-variant: #D7DCE4;
+  --md-primary-container: #DCE8FB; --md-on-primary-container: #0A3A85;
+  --md-secondary-container: #E6EAF0; --md-on-secondary-container: #161A21;
+  --ok: #1B873F; --late: #D2281F; --warn: #A85F00;
+  --font: Figtree, system-ui, -apple-system, "Segoe UI", sans-serif; --radius: 10px; --pill: 4px;
+  color-scheme: light;
+}
+:root[data-design="daylight"][data-theme="dark"] {
+  --md-primary: #5B9BFF; --md-on-primary: #0B1220; --accent: #5B9BFF; --accent-ink: #0B1220;
+  --md-surface: #0E1116; --band: #161A21; --card: #1B2028; --glass: rgba(27, 32, 40, .96);
+  --md-on-surface: #EEF1F5; --md-on-surface-variant: #A3ACBA;
+  --md-surface-container-lowest: #0E1116; --md-surface-container-low: #161A21; --md-surface-container: #161A21;
+  --md-surface-container-high: #1B2028; --md-surface-container-highest: #262C36;
+  --md-outline: #6B7480; --md-outline-variant: #2C333E;
+  --md-primary-container: #1C3A6B; --md-on-primary-container: #DCE8FB;
+  --md-secondary-container: #262C36; --md-on-secondary-container: #EEF1F5;
+  --ok: #4CC26E; --late: #FF6B62; --warn: #F0A43A;
+  color-scheme: dark;
+}
+[data-design="daylight"] body { font-family: var(--font); letter-spacing: 0; }
+[data-design="daylight"] .appbar { background: var(--band); backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-design="daylight"] .brand { font: 800 20px/1 var(--font); letter-spacing: -.01em; }
+[data-design="daylight"] .brand-sub { color: var(--accent); }
+[data-design="daylight"] .tabs { order: 3; align-items: center; gap: 6px; }
+[data-design="daylight"] .tabs a { margin: 0; padding: 8px 14px; border-radius: var(--pill); color: var(--md-on-surface); font: 600 15px/20px var(--font); }
+[data-design="daylight"] .tabs a svg { width: 20px; height: 20px; stroke-width: 1.8; }
+[data-design="daylight"] .tabs a:hover, [data-design="daylight"] .tabs a.on { background: var(--md-surface-container-highest); color: var(--md-on-surface); }
+[data-design="daylight"] .tabs a.on { font-weight: 800; }
+[data-design="daylight"] .tabs a[aria-current="page"]::after { content: none; }
+[data-design="daylight"] .appbar .search { border-radius: var(--pill); }
+[data-design="daylight"] .statuspill { font: 600 13px/18px var(--font); }
+[data-design="daylight"] .panel { border-radius: var(--radius); border: 1px solid var(--md-outline-variant); background: var(--glass); }
+[data-design="daylight"] .map-tools button { border-radius: var(--pill); font: 600 13px/18px var(--font); }
+[data-design="daylight"] .map-tools button[aria-pressed="true"] { color: var(--accent-ink); }
+[data-design="daylight"] .chip, [data-design="daylight"] .btn, [data-design="daylight"] .seg button { border-radius: var(--pill); }
+@media (max-width: 720px) {
+  [data-design="daylight"] .tabbar { background: var(--card); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  [data-design="daylight"] .tabbar a { gap: 2px; color: var(--md-on-surface); font: 600 12px/16px var(--font); }
+  [data-design="daylight"] .tabbar a svg { width: 24px; height: 22px; padding: 4px 16px; border-radius: 15px; stroke-width: 1.8; }
+  [data-design="daylight"] .tabbar a.on { color: var(--md-on-surface); font-weight: 800; }
+  [data-design="daylight"] .tabbar a.on svg { background: var(--md-surface-container-highest); }
+  [data-design="daylight"] .panel { border-radius: var(--radius) var(--radius) 0 0; }
+}
+
+/* A station picked on the map: its departures, arrivals and journeys are in Trakz Journeys */
+.st-links { display: grid; margin: 4px 0 8px; }
+.st-link { display: grid; grid-template-columns: 24px minmax(0, 1fr) 16px; align-items: center; gap: 12px; min-height: 52px; padding: 0 2px; border-bottom: 1px solid var(--md-outline-variant); color: var(--md-on-surface); text-decoration: none; font: 600 16px/20px var(--font); }
+.st-link:last-child { border-bottom: 0; }
+.st-ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.st-chev { color: var(--md-on-surface-variant); font-size: 22px; }
+.panel-top .st-close { margin-left: auto; border: 0; background: none; font-size: 26px; line-height: 1; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; color: var(--md-on-surface-variant); }
