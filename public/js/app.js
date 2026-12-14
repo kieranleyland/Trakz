@@ -42,6 +42,7 @@ const JOURNEYS_ORIGIN = 'https://trakz-journeys.pages.dev';
 // a station tapped here changes the board, and links to Journeys open in that page
 const EMBED = document.documentElement.classList.contains('embed');
 let embedCrs = null;
+let embedPicking = false; // selecting a train the board asked for (don't echo it back)
 if (EMBED) {
   addEventListener('message', (e) => {
     if (e.origin !== JOURNEYS_ORIGIN) return;
@@ -68,7 +69,7 @@ if (EMBED) {
     const t = [...state.trains.values()].find((x) => x.details?.uid && `${x.details.uid}@${x.details.runDate}` === m.key);
     state.embedFilter = { crs: m.crs, keys: new Set([m.key]), runs: new Map() };
     embedCrs = m.crs;
-    if (t) routeTo({ type: 'train', id: t.id, onMap: true }, { push: false, fly: true });
+    if (t) { embedPicking = true; try { routeTo({ type: 'train', id: t.id, onMap: true }, { push: false, fly: true }); } finally { embedPicking = false; } }
     else {
       if (m.crs && state.stationByCrs?.has(m.crs)) routeTo({ type: 'station', crs: m.crs }, { push: false });
       emit('toast', `${m.hc || 'This train'} isn't on the map yet: it shows here once it's running`);
@@ -139,6 +140,11 @@ function routeTo(view, { push = true, fly = false } = {}) {
   if (EMBED) {
     document.documentElement.classList.toggle('embed-map', view.type === 'station' || view.type === 'home');
     if (view.type === 'station' && view.crs !== embedCrs) { embedCrs = view.crs; parent.postMessage({ trakz: 'station', crs: view.crs }, JOURNEYS_ORIGIN); }
+    // A train tapped here: open its journey information on the board
+    if (view.type === 'train' && !embedPicking) {
+      const d = state.trains.get(view.id)?.details;
+      if (d?.uid && d.runDate) parent.postMessage({ trakz: 'train', key: `${d.uid}@${d.runDate}` }, JOURNEYS_ORIGIN);
+    }
   }
   const hash = view.type === 'station' ? `#map/station/${view.crs}`
     : view.type === 'train' ? (view.onMap ? `#map/train/${encodeURIComponent(view.id)}` : `#train/${encodeURIComponent(view.id)}`)
