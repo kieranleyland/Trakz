@@ -55,6 +55,7 @@ if (EMBED) {
     if (e.origin !== JOURNEYS_ORIGIN) return;
     const m = e.data || {};
     if (m.trakz === 'train') { embedTrain(m); return; }
+    if (m.trakz === 'theme') { document.documentElement.dataset.theme = m.theme === 'dark' ? 'dark' : 'light'; setStyle(m.theme === 'dark' ? 'dark' : 'streets', false); return; }
     if (m.trakz !== 'board') return;
     document.documentElement.classList.remove('embed-layers');
     state.embedFilter = Array.isArray(m.keys) ? { crs: m.crs, keys: new Set(m.keys), runs: new Map(m.runs || []) } : null;

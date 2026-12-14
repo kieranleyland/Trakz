@@ -899,3 +899,5 @@ html.embed.embed-layers .panel { display: block; }
   .tj-btn span { display: inline; }
 }
 @media (max-width: 380px) { .tj-btn span { display: none; } }
+/* Inside Trakz Journeys (departures map): no Signals or Layers buttons */
+html.embed .map-tools [data-tool="signals"], html.embed .map-tools [data-tool="layers"] { display: none !important; }

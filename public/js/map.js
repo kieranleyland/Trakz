@@ -38,7 +38,9 @@ export function initMap(container, cfg) {
   if (!window.mapboxgl) throw new Error('Map library failed to load');
   mapboxgl.accessToken = cfg.mapboxToken || '';
   const dark = document.documentElement.dataset.theme === 'dark';
-  const styleKey = storage.get('trakz.style', dark ? 'dark' : 'streets');
+  // Inside Trakz Journeys the background follows its light / dark mode, not a style picked here
+  const embed = document.documentElement.classList.contains('embed');
+  const styleKey = embed ? (dark ? 'dark' : 'streets') : storage.get('trakz.style', dark ? 'dark' : 'streets');
   map = new mapboxgl.Map({
     container,
     style: cfg.style || (STYLES[styleKey] || STYLES.streets).url,
