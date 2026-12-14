@@ -195,8 +195,8 @@ function addLayers() {
 
   map.addSource('stations', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addSource('trail', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  // dynamic: lets us send only the trains that changed (updateData) instead of all of them
-  map.addSource('trains', { type: 'geojson', dynamic: true, data: { type: 'FeatureCollection', features: [...feats.values()] } });
+  // Only the trains that changed are sent after this (see sendTrains)
+  map.addSource('trains', { type: 'geojson', data: { type: 'FeatureCollection', features: [...feats.values()] } });
 
   map.addLayer({
     id: 'stations', type: 'circle', source: 'stations', minzoom: STATION_ZOOM,
@@ -408,6 +408,16 @@ function queueRefresh(id = null) {
 }
 
 const feats = new Map(); // train id -> GeoJSON feature on the map
+/** Changed trains to the map: removed (no geometry) or replaced, by feature id; the whole set if that fails. */
+function sendTrains(updates) {
+  const src = map.getSource('trains');
+  if (!src) return;
+  try {
+    src.updateData({ remove: updates.map((f) => f.id), add: updates.filter((f) => f.geometry) });
+  } catch {
+    src.setData({ type: 'FeatureCollection', features: [...feats.values()] });
+  }
+}
 const fids = new Map(); // train id -> numeric feature id (updateData needs numeric ids)
 let nextFid = 1;
 const fidOf = (id) => fids.get(id) ?? (fids.set(id, nextFid++), fids.get(id));
@@ -512,7 +522,7 @@ function refreshTrainsInner(changed, removed) {
       animating.delete(id);
       if (feats.delete(id)) updates.push({ type: 'Feature', id: fidOf(id), geometry: null, properties: {} });
     }
-    if (ready && updates.length) map.getSource('trains')?.updateData({ type: 'FeatureCollection', features: updates });
+    if (ready && updates.length) sendTrains(updates);
   }
   kick();
 }
@@ -541,7 +551,7 @@ function frameInner(ts) {
       f.geometry = { type: 'Point', coordinates: p.cur };
       updates.push(f);
     }
-    if (ready && updates.length) map.getSource('trains')?.updateData({ type: 'FeatureCollection', features: updates });
+    if (ready && updates.length) sendTrains(updates);
     if (state.follow && state.view.type === 'train') {
       const p = pos.get(state.view.id);
       if (p && animating.has(state.view.id)) map.setCenter(p.cur);
