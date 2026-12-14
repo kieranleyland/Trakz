@@ -33,6 +33,20 @@ export function parseMsn(text) {
   return out;
 }
 
+/**
+ * TOC specific interchange times (TSI file): "CRS,arriving TOC,departing TOC,minutes,comment" ->
+ * { "CRS|TL|TL": minutes }. They replace the station's time when changing between those companies.
+ */
+export function parseTsi(text) {
+  const out = {};
+  for (const line of String(text).split(/\r?\n/)) {
+    const [crs, a, b, m] = line.split(',');
+    const n = Number(m);
+    if (/^[A-Z]{3}$/.test(crs || '') && /^[A-Z0-9]{2}$/.test(a || '') && /^[A-Z0-9]{2}$/.test(b || '') && Number.isInteger(n) && n >= 0 && n <= 60) out[`${crs}|${a}|${b}`] = n;
+  }
+  return out;
+}
+
 /** Download the timetable feed and read its MSN file; null when there's no account or it fails. */
 export async function fetchMct({ username = process.env.NRDP_USERNAME, password = process.env.NRDP_PASSWORD } = {}) {
   if (!username || !password) return null;

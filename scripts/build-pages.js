@@ -112,10 +112,15 @@ console.log(`[build] ${n} stations; wrote ${path.relative(config.root, dist)}/`)
   const out = path.join(dist, 'data', 'mct.json');
   await fs.mkdir(path.dirname(out), { recursive: true });
   let mct = null;
+  // The table kept in the repository (public/data/mct.json, from the Rail Delivery Group timetable's
+  // station and interchange files) is used unless the feed can be fetched
+  const kept = await fs.readFile(out, 'utf8').then(JSON.parse).catch(() => null);
   try { mct = await fetchMct(); } catch (err) { console.warn(`[build] minimum connection times: ${err.message}`); }
   if (mct) {
     await fs.writeFile(out, JSON.stringify(mct));
     console.log(`[build] minimum connection times for ${Object.keys(mct).length} stations (Stevenage ${mct.SVG ?? '?'} min)`);
+  } else if (kept && Object.keys(kept).length >= 1000) {
+    console.log(`[build] minimum connection times from the repository (${Object.keys(kept).length} stations, Stevenage ${kept.SVG ?? '?'} min)`);
   } else if (previousSite) {
     // Only a real table (the site answers unknown paths with its page)
     const old = await fetch(`${previousSite}/data/mct.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);

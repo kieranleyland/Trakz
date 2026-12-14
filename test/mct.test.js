@@ -14,3 +14,8 @@ test('parseMsn reads the minimum change time per CRS, the station record first',
   const text = ['/!! Start of file', rec('STEVENAGE', 'STEVNGE', 'SVG', 'SVG', 4), rec('LONDON KINGS CROSS', 'KNGX', 'KGX', 'KGX', 15), rec('KINGS CROSS SIDINGS', 'KNGXSDG', 'KGX', 'KGX', 3), rec('ODD ONE', 'ODD', 'XXX', 'ODY', 6), rec('ODD TWO', 'ODD2', 'XXY', 'ODY', 8)].join('\r\n');
   assert.deepEqual(parseMsn(text), { SVG: 4, KGX: 15, ODY: 8 });
 });
+
+test('parseTsi reads company-specific interchange times', async () => {
+  const { parseTsi } = await import('../src/mct.js');
+  assert.deepEqual(parseTsi('STP,TL,TL,5,FS #51025 new interchange time\r\nAFK,SE,SN,6,(Ashford International)\r\n\r\n'), { 'STP|TL|TL': 5, 'AFK|SE|SN': 6 });
+});
