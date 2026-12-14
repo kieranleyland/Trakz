@@ -621,7 +621,7 @@ h2, h3, b { letter-spacing: 0; }
 }
 
 /* ================= App shell: app bar + pages, the map is one section ================= */
-:root { --appbar-h: 64px; --tabbar-h: 0px; }
+:root { --appbar-h: 60px; --tabbar-h: 0px; }
 @media (max-width: 720px) { :root { --appbar-h: 56px; --tabbar-h: calc(64px + env(safe-area-inset-bottom)); } }
 body { background: var(--md-surface); overflow: hidden; }
 .appbar {
@@ -828,6 +828,9 @@ body.wide-page .page-body > * { max-width: 1480px; }
 [data-design="daylight"] .brand { font: 800 20px/1 var(--font); letter-spacing: -.01em; }
 [data-design="daylight"] .brand-sub { color: var(--accent); }
 [data-design="daylight"] .tabs { order: 3; align-items: center; gap: 6px; }
+.mode-btn { order: 4; flex: none; }
+.mode-btn:hover { background: var(--md-surface-container-highest); }
+html.embed .mode-btn { display: none; }
 [data-design="daylight"] .tabs a { margin: 0; padding: 8px 14px; border-radius: var(--pill); color: var(--md-on-surface); font: 600 15px/20px var(--font); }
 [data-design="daylight"] .tabs a svg { width: 20px; height: 20px; stroke-width: 1.8; }
 [data-design="daylight"] .tabs a:hover, [data-design="daylight"] .tabs a.on { background: var(--md-surface-container-highest); color: var(--md-on-surface); }
@@ -861,3 +864,9 @@ html.embed { --appbar-h: 0px; --tabbar-h: 0px; }
 html.embed .appbar, html.embed .tabbar { display: none !important; }
 html.embed .panel { display: none; }
 html.embed.embed-layers .panel { display: block; }
+
+/* Wide screens: the panel lines up with the logo (24 px gutter), as Trakz Journeys' pages do */
+@media (min-width: 721px) {
+  [data-design="daylight"] .panel { top: 24px; left: 24px; bottom: 24px; }
+  [data-design="daylight"] .panel.sheet-peek { max-height: calc(100% - 48px); }
+}

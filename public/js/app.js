@@ -326,7 +326,7 @@ function renderStation(crs, fly) {
 
 // ---------- Home ----------
 function renderHome() {
-  const styleKey = storage.get('trakz.style', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'streets');
+  const styleKey = storage.get('trakz.style', document.documentElement.dataset.theme === 'dark' ? 'dark' : 'streets');
   body.innerHTML = `
     <header class="panel-top home">
       <div class="titles">
@@ -493,3 +493,35 @@ async function start() {
   if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 start();
+
+// ---------- Light / dark (same choice as Trakz Journeys, carried across in links) ----------
+const SUN = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>';
+const modeBtnEl = document.getElementById('modebtn');
+const paintModeBtn = () => {
+  if (!modeBtnEl) return;
+  const dark = document.documentElement.dataset.theme === 'dark';
+  modeBtnEl.innerHTML = dark ? SUN : MOON;
+  modeBtnEl.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+};
+function setTheme(theme, remember = true) {
+  if (remember) storage.set('trakz.mode', theme);
+  if (document.documentElement.dataset.theme === theme) return;
+  document.documentElement.dataset.theme = theme;
+  paintModeBtn();
+  // The map follows unless a map style was picked in Layers
+  if (storage.get('trakz.style', null) === null) setStyle(theme === 'dark' ? 'dark' : 'streets', false);
+}
+if (!EMBED) {
+  paintModeBtn();
+  modeBtnEl?.addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => { if (storage.get('trakz.mode', 'auto') === 'auto') setTheme(e.matches ? 'dark' : 'light', false); });
+  // Links to Trakz Journeys carry the light / dark choice
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a[href^="https://trakz-journeys.pages.dev"]');
+    if (!a) return;
+    const u = new URL(a.href);
+    u.searchParams.set('mode', storage.get('trakz.mode', 'auto'));
+    a.href = u.toString();
+  }, true);
+}

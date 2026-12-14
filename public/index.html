@@ -11,7 +11,13 @@
   <meta name="theme-color" content="#FFFFFF">
   <script>
     // Same look as Trakz Journeys (Daylight): follows the device's light or dark setting
-    try { document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; } catch (e) {}
+    // Light / dark: the device setting, or the choice made here or in Trakz Journeys (?mode= when following a link)
+    try {
+      var m0 = new URLSearchParams(location.search).get('mode');
+      if (/^(auto|light|dark)$/.test(m0 || '')) { localStorage.setItem('trakz.mode', JSON.stringify(m0)); history.replaceState(null, '', location.pathname + location.hash); }
+      var m = JSON.parse(localStorage.getItem('trakz.mode') || '"auto"');
+      document.documentElement.dataset.theme = m === 'light' || m === 'dark' ? m : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    } catch (e) {}
     // Inside Trakz Journeys' Departures page (desktop split view): map only, in the page's light or dark look
     try { var q = new URLSearchParams(location.search); if (q.has('embed')) { document.documentElement.classList.add('embed'); if (/^(light|dark)$/.test(q.get('theme') || '')) document.documentElement.dataset.theme = q.get('theme'); } } catch (e) {}
   </script>
@@ -35,6 +41,7 @@
     </div>
     <button class="appbar-btn search-open" type="button" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
     <div id="statuspill" class="statuspill warn" role="status"><i></i><span>Connecting…</span></div>
+    <button id="modebtn" class="appbar-btn mode-btn" type="button" aria-label="Switch to dark mode"></button>
   </header>
 
   <main id="page" class="page" hidden><div id="page-body" class="page-body"></div></main>

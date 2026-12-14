@@ -37,7 +37,7 @@ export const getMap = () => map;
 export function initMap(container, cfg) {
   if (!window.mapboxgl) throw new Error('Map library failed to load');
   mapboxgl.accessToken = cfg.mapboxToken || '';
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const dark = document.documentElement.dataset.theme === 'dark';
   const styleKey = storage.get('trakz.style', dark ? 'dark' : 'streets');
   map = new mapboxgl.Map({
     container,
@@ -90,9 +90,9 @@ export function setOverlay(key, on) {
 }
 export const isOverlayOn = overlayOn;
 
-export function setStyle(key) {
+export function setStyle(key, remember = true) {
   if (!map || !STYLES[key]) return;
-  storage.set('trakz.style', key);
+  if (remember) storage.set('trakz.style', key);
   ready = false;
   map.setStyle(STYLES[key].url);
 }
