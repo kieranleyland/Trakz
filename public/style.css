@@ -870,3 +870,15 @@ html.embed.embed-layers .panel { display: block; }
   [data-design="daylight"] .panel { top: 24px; left: 24px; bottom: 24px; }
   [data-design="daylight"] .panel.sheet-peek { max-height: calc(100% - 48px); }
 }
+
+/* Tab labels: "Journey planner" on wide screens, "Planner" in the phone tab bar */
+.lbl-narrow { display: none; }
+@media (max-width: 720px) { .lbl-wide { display: none; } .lbl-narrow { display: inline; } }
+/* Five tabs, the search box and the status in one bar: the search box gives way first, then the tab labels */
+@media (min-width: 721px) {
+  .appbar .search { flex: 0 1 360px; width: auto; min-width: 180px; }
+}
+@media (min-width: 721px) and (max-width: 1300px) {
+  [data-design="daylight"] .tabs a { padding: 8px 10px; }
+  [data-design="daylight"] .tabs a > span { display: none; }
+}
