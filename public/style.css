@@ -859,4 +859,5 @@ body.wide-page .page-body > * { max-width: 1480px; }
 /* Embedded beside Trakz Journeys' Departures (desktop split view): just the map */
 html.embed { --appbar-h: 0px; --tabbar-h: 0px; }
 html.embed .appbar, html.embed .tabbar { display: none !important; }
-html.embed.embed-map .panel { display: none; }
+html.embed .panel { display: none; }
+html.embed.embed-layers .panel { display: block; }

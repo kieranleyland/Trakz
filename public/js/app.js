@@ -44,8 +44,11 @@ const EMBED = document.documentElement.classList.contains('embed');
 let embedCrs = null;
 if (EMBED) {
   addEventListener('message', (e) => {
-    if (e.origin !== JOURNEYS_ORIGIN || e.data?.trakz !== 'board') return;
-    const m = e.data;
+    if (e.origin !== JOURNEYS_ORIGIN) return;
+    const m = e.data || {};
+    if (m.trakz === 'train') { embedTrain(m); return; }
+    if (m.trakz !== 'board') return;
+    document.documentElement.classList.remove('embed-layers');
     state.embedFilter = Array.isArray(m.keys) ? { crs: m.crs, keys: new Set(m.keys), runs: new Map(m.runs || []) } : null;
     if (m.crs && state.stationByCrs?.has(m.crs) && (state.view.type !== 'station' || state.view.crs !== m.crs)) {
       embedCrs = m.crs;
@@ -59,6 +62,19 @@ if (EMBED) {
     }
     refreshTrains();
   });
+  // A train opened on the board: select it here (if it's running), else show only it once it starts
+  var embedTrain = (m) => {
+    document.documentElement.classList.remove('embed-layers');
+    const t = [...state.trains.values()].find((x) => x.details?.uid && `${x.details.uid}@${x.details.runDate}` === m.key);
+    state.embedFilter = { crs: m.crs, keys: new Set([m.key]), runs: new Map() };
+    embedCrs = m.crs;
+    if (t) routeTo({ type: 'train', id: t.id, onMap: true }, { push: false, fly: true });
+    else {
+      if (m.crs && state.stationByCrs?.has(m.crs)) routeTo({ type: 'station', crs: m.crs }, { push: false });
+      emit('toast', `${m.hc || 'This train'} isn't on the map yet: it shows here once it's running`);
+    }
+    refreshTrains();
+  };
   document.addEventListener('click', (e) => {
     const a = e.target.closest?.('a[href^="https://trakz-journeys.pages.dev"]');
     if (!a) return;
@@ -91,7 +107,13 @@ function setSignals(on) {
 }
 $('[data-tool="signals"]').onclick = () => setSignals(!isOverlayOn('signals'));
 $('[data-tool="layers"]').onclick = () => {
-  if (state.view.type !== 'home') routeTo({ type: 'home' });
+  // Beside Departures: open the settings over the map (toggle), keeping the board's station and trains
+  if (EMBED) {
+    const on = !document.documentElement.classList.contains('embed-layers');
+    if (on && state.view.type !== 'home') routeTo({ type: 'home' }, { push: false });
+    document.documentElement.classList.toggle('embed-layers', on);
+    if (!on) return;
+  } else if (state.view.type !== 'home') routeTo({ type: 'home' });
   const d = mapBody.querySelector('.settings');
   if (d) { d.open = true; storage.set('trakz.settingsOpen', true); d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   setSheet('sheet-full');
