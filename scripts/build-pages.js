@@ -15,6 +15,7 @@ import { writeSignals } from '../src/signals.js';
 import { writeRail } from '../src/raillines.js';
 import { carryForwardData, carryForwardTimetable } from '../src/carryforward.js';
 import { withPorts } from '../src/ports.js';
+import { fetchMct } from '../src/mct.js';
 
 const previousSite = process.env.TRAKZ_PREVIOUS_SITE || ''; // e.g. https://trakz.pages.dev
 
@@ -105,3 +106,19 @@ const n = carried && !tiplocs
   ? JSON.parse(await fs.readFile(path.join(dist, 'data', 'stations.json'), 'utf8')).length
   : await buildStationList({ outDir: dist, stations: withPorts(ref.stations), corpus: ref.corpus, tiplocs });
 console.log(`[build] ${n} stations; wrote ${path.relative(config.root, dist)}/`);
+
+// Minimum connection times (National Rail Data Portal timetable feed); else the last ones published
+{
+  const out = path.join(dist, 'data', 'mct.json');
+  await fs.mkdir(path.dirname(out), { recursive: true });
+  let mct = null;
+  try { mct = await fetchMct(); } catch (err) { console.warn(`[build] minimum connection times: ${err.message}`); }
+  if (mct) {
+    await fs.writeFile(out, JSON.stringify(mct));
+    console.log(`[build] minimum connection times for ${Object.keys(mct).length} stations (Stevenage ${mct.SVG ?? '?'} min)`);
+  } else if (previousSite) {
+    const r = await fetch(`${previousSite}/data/mct.json`).catch(() => null);
+    if (r?.ok) { await fs.writeFile(out, Buffer.from(await r.arrayBuffer())); console.log('[build] minimum connection times carried forward'); }
+    else console.warn('[build] no minimum connection times (set NRDP_USERNAME and NRDP_PASSWORD)');
+  }
+}

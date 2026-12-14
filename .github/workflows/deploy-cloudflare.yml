@@ -202,6 +202,8 @@ jobs:
           TRAKZ_RAIL_FETCH: '0'
           TRAKZ_REFRESH: '1'
           TRAKZ_PREVIOUS_SITE: https://trakz.pages.dev
+          NRDP_USERNAME: ${{ secrets.NRDP_USERNAME }}
+          NRDP_PASSWORD: ${{ secrets.NRDP_PASSWORD }}
         run: npm run build:pages
 
       # Darwin on our own server: tell the site where it is (address from the server's IP, derived key)
