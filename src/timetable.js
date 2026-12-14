@@ -104,7 +104,8 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     }
   }
   // Last resort: the TIPLOC description, minus platform-group suffixes, matching a station name
-  const normName = (x) => (x || '').toUpperCase().replace(/&/g, 'AND').replace(/[^A-Z0-9 ]/g, ' ')
+  const normName = (x) => (x || '').toUpperCase().replace(/&/g, 'AND').replace(/\b([LH])\.\s*L\.?/g, '$1L').replace(/[^A-Z0-9 ]/g, ' ')
+    .replace(/\bBDGE?\b/g, 'BRIDGE').replace(/\b(PW|PKWY|PKWAY)\b/g, 'PARKWAY')
     .replace(/^LONDON /, '').replace(/\bJN\b|\bJCN\b/g, 'JUNCTION').replace(/\bST\b/g, 'ST')
     .replace(/\b(DC|DC LINES|BOX|LT|LUL|THAMESLINK|LOW LVL|HIGH LVL)\b/g, ' ')
     .replace(/\b(LOW LEVEL|HIGH LEVEL|LL|HL|CROSSRAIL|XR|ELIZABETH LINE|ELIZ LINE|ELL|NLL|MAIN LINE|SIDINGS|PLATFORMS?|PLATS?|TL|EAST LONDON LINE|INTERNATIONAL|INTL|DOMESTIC)\b/g, ' ')
