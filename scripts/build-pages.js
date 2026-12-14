@@ -117,8 +117,9 @@ console.log(`[build] ${n} stations; wrote ${path.relative(config.root, dist)}/`)
     await fs.writeFile(out, JSON.stringify(mct));
     console.log(`[build] minimum connection times for ${Object.keys(mct).length} stations (Stevenage ${mct.SVG ?? '?'} min)`);
   } else if (previousSite) {
-    const r = await fetch(`${previousSite}/data/mct.json`).catch(() => null);
-    if (r?.ok) { await fs.writeFile(out, Buffer.from(await r.arrayBuffer())); console.log('[build] minimum connection times carried forward'); }
-    else console.warn('[build] no minimum connection times (set NRDP_USERNAME and NRDP_PASSWORD)');
+    // Only a real table (the site answers unknown paths with its page)
+    const old = await fetch(`${previousSite}/data/mct.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (old && typeof old === 'object' && Object.keys(old).length >= 1000) { await fs.writeFile(out, JSON.stringify(old)); console.log('[build] minimum connection times carried forward'); }
+    else console.warn('[build] no minimum connection times yet (add NRDP_USERNAME and NRDP_PASSWORD secrets)');
   }
 }
