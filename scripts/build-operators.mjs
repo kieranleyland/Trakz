@@ -2,6 +2,7 @@
 //   node scripts/build-operators.mjs
 // uploads/transpennine/*.csv  TransPennine Express passenger counts -> public/data/tp-loads.json
 //   { file, l: { "hc|crs|HH:MM": [[mon..sun average people on board leaving, or null], fleet, few-counts day bits] } }
+// uploads/southeastern/*.csv|zip  Southeastern passenger counts -> public/data/se-loads.json (as ga-loads.json)
 // uploads/west-midlands/*.xlsx  West Midlands Trains formations and capacities -> public/data/wmt-plan.json
 //   { file, f: [[formation, vehicles, seats, total capacity], ...], l: { "hc|crs|HH:MM": [weekday, Saturday, Sunday formation index or -1] } }
 // Keys are the exact headcode, station and public departure time: nothing is inferred.
@@ -9,14 +10,22 @@
 import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { readXlsx } from './lib/xlsx.mjs';
+import { readXlsx, unzip } from './lib/xlsx.mjs';
 
 const require = createRequire(import.meta.url);
 const newest = (dir, re) => (existsSync(dir) ? readdirSync(dir).filter((f) => re.test(f)).sort().map((f) => join(dir, f)).at(-1) : null);
 
+// A CSV, or the first CSV inside a .zip (as downloaded from the Rail Data Marketplace)
 function readCsv(file) {
+  let text;
+  if (/\.zip$/i.test(file)) {
+    const z = unzip(readFileSync(file));
+    const name = [...z.keys()].find((n) => /\.csv$/i.test(n));
+    if (!name) throw new Error(`${file}: no CSV inside`);
+    text = z.get(name)();
+  } else text = readFileSync(file, 'utf8');
   const rows = [];
-  for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+  for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
     if (!line) continue;
     const out = []; let cur = ''; let q = false;
     for (let i = 0; i < line.length; i++) {
@@ -31,7 +40,7 @@ function readCsv(file) {
 }
 
 // ---- TransPennine Express passenger counts
-const tpFile = newest('uploads/transpennine', /\.csv$/i);
+const tpFile = newest('uploads/transpennine', /\.(csv|zip)$/i);
 if (tpFile) {
   const rows = readCsv(tpFile);
   const head = rows.shift();
@@ -57,6 +66,34 @@ if (tpFile) {
   writeFileSync('public/data/tp-loads.json', JSON.stringify({ file: tpFile.split('/').pop(), l }));
   console.log(`[tp] ${tpFile}: ${Object.keys(l).length} departures counted`);
 } else console.log('[tp] no passenger counts uploaded');
+
+// ---- Southeastern passenger counts (the same "Average Passenger Counts" format as Greater Anglia's)
+//   public/data/se-loads.json { from, to, l: { "hc|crs|HH:MM": [[mon..sun people or null], seats, few-observations day bits] } }
+const seFile = newest('uploads/southeastern', /\.(csv|zip)$/i);
+if (seFile) {
+  const rows = readCsv(seFile);
+  const head = rows.shift();
+  const col = (n) => { const i = head.indexOf(n); if (i < 0) throw new Error(`[se] no column "${n}"`); return i; };
+  const C = { hc: col('Headcode'), crs: col('Station CRS'), dep: col('Station Departure'), dow: col('Day Of Count'), ev: col('Count Event'),
+    load: col('Total Load (Mean)'), seats: col('Standard Seating Capacity'), first: col('First Class Seating Capacity'), notes: col('Notes'),
+    sd: col('Start Date'), ed: col('End Date') };
+  const DOW = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const l = {};
+  let cf = null; let ct = null;
+  for (const r of rows) {
+    if (r[C.ev] !== 'Departure' || !r[C.dep] || r[C.load] === '' || r[C.load] === undefined) continue;
+    const i = DOW.indexOf(r[C.dow]);
+    if (i < 0) continue;
+    const k = `${r[C.hc]}|${r[C.crs]}|${r[C.dep].slice(0, 5)}`;
+    const e = (l[k] ??= [[null, null, null, null, null, null, null], (Number(r[C.seats]) || 0) + (Number(r[C.first]) || 0), 0]);
+    e[0][i] = Math.round(Number(r[C.load]));
+    if (/low number of observations/i.test(r[C.notes])) e[2] |= 1 << i;
+    cf = !cf || r[C.sd] < cf ? r[C.sd] : cf;
+    ct = !ct || r[C.ed] > ct ? r[C.ed] : ct;
+  }
+  writeFileSync('public/data/se-loads.json', JSON.stringify({ from: cf, to: ct, l }));
+  console.log(`[se] ${seFile}: ${Object.keys(l).length} departures counted ${cf}..${ct}`);
+} else console.log('[se] no passenger counts uploaded');
 
 // ---- West Midlands Trains formations and capacities
 const wmtFile = newest('uploads/west-midlands', /\.xlsx$/i);
