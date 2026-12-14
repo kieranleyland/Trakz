@@ -195,6 +195,9 @@ jobs:
             echo "Darwin service not deployed yet: site deploys without it"
           fi
 
+      - name: Greater Anglia formations and passenger counts (files uploaded to uploads/greater-anglia)
+        run: node scripts/build-ga.mjs uploads/greater-anglia
+
       - name: Build site, location index and timetable
         if: steps.check.outputs.ok == 'true'
         env:
