@@ -93,7 +93,7 @@ export class TrakzHub extends DurableObject {
     return {
       feed: this.feeds.td,
       trust: this.feeds.trust,
-      consist: { ...this.feeds.consist, trains: this.consist.trains.size, busy: this.consistBusy, last: this.lastConsist || null },
+      consist: { ...this.feeds.consist, trains: this.consist.trains.size, busy: this.consistBusy, last: this.lastConsist || null, skippedSample: this.consistSkipped || null },
       alarm: { last: this.lastAlarm || null, rotated: this.lastRotate || null },
       tracker: this.tracker.summary(),
       locations: { ...this.locations.stats, builtAt: this.locations.builtAt || null },
@@ -325,6 +325,8 @@ export class TrakzHub extends DurableObject {
     });
     const changed = new Map();
     let read = 0;
+    let skipped = 0;
+    let lag = null;
     let step = 'connecting';
     const timer = setTimeout(() => { k.close().catch(() => {}); }, CONSIST_BUDGET_MS + 25_000); // never hang the alarm
     try {
@@ -342,9 +344,12 @@ export class TrakzHub extends DurableObject {
       for (;;) {
         const r = await k.poll(offsets, { maxWait: 300 });
         offsets = r.offsets;
+        lag = r.lag;
         for (const rec of r.records) {
           read++;
-          const c = parseConsist(rec.value ? new TextDecoder().decode(rec.value) : '');
+          const text = rec.value ? new TextDecoder().decode(rec.value) : '';
+          const c = parseConsist(text);
+          if (!c) { skipped++; this.consistSkipped = text.slice(0, 1500); }
           if (c && this.consist.add(c)) changed.set(c.key, c);
         }
         if (r.lag === 0n || read >= CONSIST_MAX_RECORDS || Date.now() - t0 > CONSIST_BUDGET_MS) break;
@@ -357,7 +362,7 @@ export class TrakzHub extends DurableObject {
       // Keep yesterday's and later (trains running past midnight)
       const gone = this.consist.prune(new Date(Date.now() - 36 * 3600_000).toISOString().slice(0, 10));
       for (let i = 0; i < gone.length; i += 128) await this.ctx.storage.delete(gone.slice(i, i + 128).map((x) => `cs:${x}`));
-      this.setStatus('consist', 'ok', `${read} messages read, ${changed.size} trains updated`);
+      this.setStatus('consist', 'ok', `${read} messages read, ${changed.size} trains updated, ${skipped} not understood, ${lag ?? '?'} waiting`);
     } catch (err) {
       this.setStatus('consist', 'error', `${err.message} (after: ${step})`);
     } finally {

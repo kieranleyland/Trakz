@@ -102,22 +102,30 @@ const STATION_ZOOM = 9; // station dots
 const STATION_LABEL_ZOOM = 11.5; // station names
 const TRAIN_LABEL_ZOOM = 11; // headcodes next to trains
 
-function canvasImage(size, draw) {
-  const c = document.createElement('canvas');
-  c.width = size; c.height = size;
-  const g = c.getContext('2d');
-  g.fillStyle = '#fff';
-  draw(g, size);
-  return g.getImageData(0, 0, size, size);
+// Signed distance field images (MapLibre's SDF convention: 0.75 at the edge, 1/8 of value per image pixel) so the icons stay smooth at any size and the halo has room. Built from geometry, not pixels.
+const SDF_R = 8;
+function sdfImage(size, inside, dist) {
+  const data = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const px = x + 0.5, py = y + 0.5;
+    const d = (inside(px, py) ? 1 : -1) * dist(px, py);
+    const a = Math.max(0, Math.min(1, 0.75 + d / SDF_R));
+    const i = (y * size + x) * 4;
+    data[i] = data[i + 1] = data[i + 2] = 255; data[i + 3] = Math.round(a * 255);
+  }
+  return { width: size, height: size, data };
 }
-// Arrow pointing up (north); rotated to the train's direction. SDF so it can be tinted.
-const arrowImage = () => canvasImage(48, (g, n) => {
-  // A broad arrowhead (clear at small sizes), with a shallow notch so the direction reads at a glance
-  g.beginPath();
-  g.moveTo(n / 2, 3); g.lineTo(n - 5, n - 5); g.lineTo(n / 2, n - 13); g.lineTo(5, n - 5); g.closePath();
-  g.fill();
-});
-const dotImage = () => canvasImage(48, (g, n) => { g.beginPath(); g.arc(n / 2, n / 2, 13, 0, Math.PI * 2); g.fill(); });
+const segDist = (px, py, [ax, ay], [bx, by]) => {
+  const dx = bx - ax, dy = by - ay;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+};
+const polyImage = (size, pts) => sdfImage(size,
+  (px, py) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) c = !c; } return c; },
+  (px, py) => Math.min(...pts.map((a, i) => segDist(px, py, a, pts[(i + 1) % pts.length]))));
+// Arrow pointing up (north); rotated to the train's direction. A broad arrowhead with a shallow notch.
+const arrowImage = () => { const o = 8, n = 48; return polyImage(n + 2 * o, [[o + n / 2, o + 3], [o + n - 5, o + n - 5], [o + n / 2, o + n - 15], [o + 5, o + n - 5]]); };
+const dotImage = () => { const c = 32; return sdfImage(64, (x, y) => Math.hypot(x - c, y - c) < 13, (x, y) => Math.abs(Math.hypot(x - c, y - c) - 13)); };
 
 function addLayers() {
   if (!map.hasImage('train-arrow')) map.addImage('train-arrow', arrowImage(), { sdf: true, pixelRatio: 2 });
@@ -477,8 +485,11 @@ function frameInner(ts) {
       const f = feats.get(id);
       if (!p || !f || p.dur === 0) { animating.delete(id); continue; }
       const k = Math.min(1, (now - p.start) / p.dur);
+      const prev = p.cur;
       p.cur = k >= 1 ? p.to : p.path ? p.path(k) : [p.from[0] + (p.to[0] - p.from[0]) * k, p.from[1] + (p.to[1] - p.from[1]) * k];
       if (k >= 1) animating.delete(id);
+      // Point the arrow along the way it's actually moving (round curves too, when following the line)
+      if (Math.abs(p.cur[0] - prev[0]) + Math.abs(p.cur[1] - prev[1]) > 0.00002) { p.hd = bearing(prev, p.cur); f.properties = { ...f.properties, hd: p.hd }; }
       f.geometry = { type: 'Point', coordinates: p.cur };
       updates.push(f);
     }
