@@ -50,6 +50,9 @@ if (EMBED) {
     if (m.crs && state.stationByCrs?.has(m.crs) && (state.view.type !== 'station' || state.view.crs !== m.crs)) {
       embedCrs = m.crs;
       routeTo({ type: 'station', crs: m.crs }, { push: false, fly: true });
+      // Wide enough to see the trains on their way in and out
+      const st = state.stationByCrs.get(m.crs);
+      setTimeout(() => getMap()?.flyTo({ center: [st.lo, st.la], zoom: 10.5, duration: 900 }), 50);
     } else if (!m.crs && Array.isArray(m.at)) {
       embedCrs = null;
       flyTo(m.at[1], m.at[0], 14);
