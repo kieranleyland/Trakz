@@ -1,6 +1,6 @@
 // Builds the static site into dist/ (used by Cloudflare Pages and by the local server):
 //   public/*                        -> dist/
-//   node_modules/mapbox-gl/dist     -> dist/vendor/mapbox-gl/
+//   node_modules/maplibre-gl/dist   -> dist/vendor/maplibre-gl/
 //   config.js                       (Mapbox token from MAPBOX_TOKEN)
 //   data/locations.json             berth -> location index for the feed hub (SMART + CORPUS)
 //   data/stations.json              stations for the map and search
@@ -31,13 +31,11 @@ const fail = (msg) => {
 const dist = path.join(config.root, 'dist');
 await fs.rm(dist, { recursive: true, force: true });
 await fs.cp(config.publicDir, dist, { recursive: true });
-const mb = path.join(config.root, 'node_modules', 'mapbox-gl', 'dist');
-await fs.mkdir(path.join(dist, 'vendor', 'mapbox-gl'), { recursive: true });
-for (const f of ['mapbox-gl.js', 'mapbox-gl.css']) await fs.copyFile(path.join(mb, f), path.join(dist, 'vendor', 'mapbox-gl', f));
-
-const token = (process.env.MAPBOX_TOKEN || '').trim();
-if (!token) fail('[build] MAPBOX_TOKEN is not set: the map background will not load.');
-await fs.writeFile(path.join(dist, 'config.js'), `window.TRAKZ_CONFIG = ${JSON.stringify({ mapboxToken: token })};\n`);
+// Map library: MapLibre (open source), with OpenFreeMap backgrounds: no key and no usage allowance
+const ml = path.join(config.root, 'node_modules', 'maplibre-gl', 'dist');
+await fs.mkdir(path.join(dist, 'vendor', 'maplibre-gl'), { recursive: true });
+for (const f of ['maplibre-gl.js', 'maplibre-gl.css']) await fs.copyFile(path.join(ml, f), path.join(dist, 'vendor', 'maplibre-gl', f));
+await fs.writeFile(path.join(dist, 'config.js'), `window.TRAKZ_CONFIG = ${JSON.stringify({})};\n`);
 
 let ref;
 try {

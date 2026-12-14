@@ -60,7 +60,7 @@ jobs:
       - name: Payload sizes and timings
         continue-on-error: true
         run: |
-          for u in / /api/trains /api/map /data/stations.json /vendor/mapbox-gl/mapbox-gl.js /data/signals.json; do
+          for u in / /api/trains /api/map /data/stations.json /vendor/maplibre-gl/maplibre-gl.js /data/signals.json; do
             curl -sS -o /dev/null --compressed -w "$u  %{http_code}  %{size_download} bytes on the wire  %{time_total}s\n" "https://trakz.pages.dev$u"
           done
           echo "uncompressed /api/trains: $(curl -sS https://trakz.pages.dev/api/trains | wc -c) bytes"

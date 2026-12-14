@@ -32,7 +32,6 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       NR_USERNAME: ${{ secrets.NR_USERNAME }}
       NR_PASSWORD: ${{ secrets.NR_PASSWORD }}
-      MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}
       DARWIN_KAFKA_BROKERS: ${{ secrets.DARWIN_KAFKA_BROKERS }}
       DARWIN_KAFKA_TOPIC: ${{ secrets.DARWIN_KAFKA_TOPIC }}
       DARWIN_KAFKA_USERNAME: ${{ secrets.DARWIN_KAFKA_USERNAME }}
@@ -62,7 +61,6 @@ jobs:
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
-          [ -z "$MAPBOX_TOKEN" ] && echo "::warning::MAPBOX_TOKEN secret is not set: the map background will not load."
           true
 
       - uses: actions/checkout@v4

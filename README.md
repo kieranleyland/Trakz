@@ -16,7 +16,7 @@ Network Rail TD feed (STOMP)      SMART              CORPUS            uk-railwa
                                    │
                          WebSocket deltas every 2 s
                                    ▼
-                      Browser map (Mapbox GL)
+                      Browser map (MapLibre GL)
 ```
 
 * **TD feed** (`/topic/TD_ALL_SIG_AREA`): C-class messages, meaning *berth step* (CA), *cancel* (CB) and
@@ -111,11 +111,10 @@ Browser / Android app ──▶ Cloudflare Pages "trakz"   (map + /api, /ws func
    shown under *Workers & Pages* (or in the dashboard URL).
 2. Create an **API token**: *My Profile → API Tokens → Create Token → "Edit Cloudflare Workers"*
    template, then **add** the permission *Account → Cloudflare Pages → Edit*.
-3. Create a [Mapbox](https://account.mapbox.com/) account and copy your **default public token**
-   (starts with `pk.`). Restrict it to your site's URL in Mapbox if you like.
-4. In this GitHub repo go to *Settings → Secrets and variables → Actions* and add five repository secrets:
-   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NR_USERNAME`, `NR_PASSWORD`, `MAPBOX_TOKEN`.
-5. Go to *Actions → Deploy to Cloudflare → Run workflow*.
+3. In this GitHub repo go to *Settings → Secrets and variables → Actions* and add four repository secrets:
+   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NR_USERNAME`, `NR_PASSWORD`. (The map backgrounds come
+   from OpenFreeMap and need no key.)
+4. Go to *Actions → Deploy to Cloudflare → Run workflow*.
 
 The workflow tests the code, deploys the feed worker and its secrets, builds the berth-location
 index from SMART/CORPUS, and deploys the site to **https://trakz.pages.dev** (or `trakz-xxxx.pages.dev`
@@ -136,7 +135,7 @@ Manual deploy from a computer, if you prefer: `npx wrangler login`, then
 
 ## Features
 
-* **Mapbox map** with streets, light, dark and satellite styles
+* **MapLibre map** on OpenFreeMap backgrounds (streets, light and dark; free, no key)
 * **Search** for any station by name or CRS code, or a live train by headcode
 * **Station boards:** tap a station (or search) for departures and arrivals in a ±1–4 hour window
   around now or any time from yesterday to tomorrow, with live status (departed or arrived at,

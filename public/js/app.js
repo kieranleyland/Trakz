@@ -478,9 +478,6 @@ async function start() {
   }
   state.stationByCrs = new Map(state.stations.map((s) => [s.c, s]));
   resetSearchIndex();
-  if (!cfg.mapboxToken && !cfg.style) {
-    banner('Map background needs a Mapbox token. Add a <code>MAPBOX_TOKEN</code> secret and redeploy.');
-  }
   try {
     initMap('map', cfg);
   } catch (err) {

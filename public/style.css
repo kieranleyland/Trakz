@@ -263,16 +263,16 @@ button { font: inherit; color: inherit; letter-spacing: inherit; }
   background: var(--md-inverse-surface); color: var(--md-inverse-on-surface); border-radius: 4px; padding: 14px 16px; box-shadow: var(--elev-3); font-size: 14px;
 }
 .banner code { background: color-mix(in srgb, var(--md-inverse-on-surface) 14%, transparent); padding: 1px 6px; border-radius: 4px; }
-.mapboxgl-ctrl-group {
+.maplibregl-ctrl-group {
   border-radius: 16px !important; box-shadow: var(--elev-2) !important; background: var(--md-surface-container-high) !important; overflow: hidden;
 }
-.mapboxgl-ctrl-group button { width: 40px !important; height: 40px !important; }
-.mapboxgl-ctrl-group button + button { border-top: 1px solid var(--md-outline-variant) !important; }
-.mapboxgl-ctrl-icon { filter: var(--ctrl-filter, none); }
+.maplibregl-ctrl-group button { width: 40px !important; height: 40px !important; }
+.maplibregl-ctrl-group button + button { border-top: 1px solid var(--md-outline-variant) !important; }
+.maplibregl-ctrl-icon { filter: var(--ctrl-filter, none); }
 :root[data-theme="dark"], :root:not([data-theme="light"]) { --ctrl-filter: none; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ctrl-filter: invert(1) hue-rotate(180deg); } }
-.mapboxgl-popup-content { background: var(--md-surface-container-high); color: var(--md-on-surface); border-radius: 12px; box-shadow: var(--elev-2); font: 14px/20px var(--font); padding: 12px 16px; }
-.mapboxgl-popup-tip { border-top-color: var(--md-surface-container-high) !important; border-bottom-color: var(--md-surface-container-high) !important; }
+.maplibregl-popup-content { background: var(--md-surface-container-high); color: var(--md-on-surface); border-radius: 12px; box-shadow: var(--elev-2); font: 14px/20px var(--font); padding: 12px 16px; }
+.maplibregl-popup-tip { border-top-color: var(--md-surface-container-high) !important; border-bottom-color: var(--md-surface-container-high) !important; }
 
 
 /* Train facts and formation */
@@ -407,7 +407,7 @@ h2, h3, b { letter-spacing: 0; }
 
 /* Status chip, snackbar */
 .banner { border-radius: 16px; }
-.mapboxgl-ctrl-group { border-radius: 20px !important; background: var(--card) !important; }
+.maplibregl-ctrl-group { border-radius: 20px !important; background: var(--card) !important; }
 
 
 /* Trains near the middle of the map (home) */
@@ -686,7 +686,7 @@ body.wide-page .page-body > * { max-width: 1480px; }
   background: var(--card); color: var(--md-on-surface); font: 700 13px/18px var(--font); box-shadow: var(--elev-2);
 }
 .map-tools button[aria-pressed="true"] { background: var(--accent); color: #fff; }
-.mapboxgl-ctrl-bottom-right { bottom: 8px; }
+.maplibregl-ctrl-bottom-right { bottom: 8px; }
 
 /* Bottom tabs (phone) */
 .tabbar { display: none; }
@@ -724,7 +724,7 @@ body.wide-page .page-body > * { max-width: 1480px; }
   .map-tools { top: 12px; right: 12px; }
   .map-tools button span { display: none; }
   .map-tools button { width: 40px; padding: 0; justify-content: center; }
-  .mapboxgl-ctrl-bottom-right { bottom: 196px; }
+  .maplibregl-ctrl-bottom-right { bottom: 196px; }
   .ldb-wrap { margin: 0 -16px; }
 }
 
