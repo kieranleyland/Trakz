@@ -42,7 +42,14 @@ const JOURNEYS_ORIGIN = 'https://trakz-journeys.pages.dev';
 // a station tapped here changes the board, and links to Journeys open in that page
 const EMBED = document.documentElement.classList.contains('embed');
 let embedCrs = null;
-let embedPicking = false; // selecting a train the board asked for (don't echo it back)
+let embedPicking = false;
+// Tapping the map away from a train: let go of it (and close its journey information on the board)
+on('map-blank', () => {
+  if (!EMBED || state.view.type !== 'train') return;
+  parent.postMessage({ trakz: 'close' }, JOURNEYS_ORIGIN);
+  embedPicking = true;
+  try { routeTo(embedCrs ? { type: 'station', crs: embedCrs } : { type: 'home' }, { push: false }); } finally { embedPicking = false; }
+}); // selecting a train the board asked for (don't echo it back)
 if (EMBED) {
   addEventListener('message', (e) => {
     if (e.origin !== JOURNEYS_ORIGIN) return;
@@ -142,8 +149,9 @@ function routeTo(view, { push = true, fly = false } = {}) {
     if (view.type === 'station' && view.crs !== embedCrs) { embedCrs = view.crs; parent.postMessage({ trakz: 'station', crs: view.crs }, JOURNEYS_ORIGIN); }
     // A train tapped here: open its journey information on the board
     if (view.type === 'train' && !embedPicking) {
-      const d = state.trains.get(view.id)?.details;
-      if (d?.uid && d.runDate) parent.postMessage({ trakz: 'train', key: `${d.uid}@${d.runDate}` }, JOURNEYS_ORIGIN);
+      const t = state.trains.get(view.id);
+      const d = t?.details;
+      parent.postMessage({ trakz: 'train', key: d?.uid && d.runDate ? `${d.uid}@${d.runDate}` : null, hc: t?.descr || null }, JOURNEYS_ORIGIN);
     }
   }
   const hash = view.type === 'station' ? `#map/station/${view.crs}`

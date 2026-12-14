@@ -112,8 +112,9 @@ function canvasImage(size, draw) {
 }
 // Arrow pointing up (north); rotated to the train's direction. SDF so it can be tinted.
 const arrowImage = () => canvasImage(48, (g, n) => {
+  // A broad arrowhead (clear at small sizes), with a shallow notch so the direction reads at a glance
   g.beginPath();
-  g.moveTo(n / 2, 4); g.lineTo(n - 9, n - 7); g.lineTo(n / 2, n - 16); g.lineTo(9, n - 7); g.closePath();
+  g.moveTo(n / 2, 3); g.lineTo(n - 5, n - 5); g.lineTo(n / 2, n - 13); g.lineTo(5, n - 5); g.closePath();
   g.fill();
 });
 const dotImage = () => canvasImage(48, (g, n) => { g.beginPath(); g.arc(n / 2, n / 2, 13, 0, Math.PI * 2); g.fill(); });
@@ -185,15 +186,16 @@ function addLayers() {
       'icon-image': ['case', ['>=', ['get', 'hd'], 0], 'train-arrow', 'train-dot'],
       'icon-rotate': ['max', ['get', 'hd'], 0],
       'icon-rotation-alignment': 'map',
-      'icon-size': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['get', 'sel'], 0.9, 0.5], 9, ['case', ['get', 'sel'], 1.1, 0.72], 13, ['case', ['get', 'sel'], 1.3, 0.95]],
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['get', 'sel'], 1, 0.62], 9, ['case', ['get', 'sel'], 1.3, 0.9], 13, ['case', ['get', 'sel'], 1.5, 1.15]],
       'icon-allow-overlap': true,
       'icon-ignore-placement': true,
       'symbol-sort-key': ['case', ['get', 'sel'], 3, ['get', 'dim'], 0, ['get', 'approx'], 1, 2],
     },
     paint: {
       'icon-color': ['get', 'color'],
-      'icon-halo-color': paper,
-      'icon-halo-width': 1.2,
+      'icon-halo-color': ink,
+      'icon-halo-width': 1.6,
+      'icon-halo-blur': 0,
       'icon-opacity': ['case', ['get', 'dim'], 0.2, ['get', 'approx'], 0.6, 1],
     },
   });
@@ -232,6 +234,7 @@ function wireInteractions() {
     const st = hits.find((f) => f.layer.id === 'stations');
     if (st) return emit('select-station', { crs: st.properties.crs, fly: false });
     const sig = map.getLayer('signals') && map.queryRenderedFeatures(box, { layers: ['signals'] })[0];
+    if (!sig) return emit('map-blank');
     if (sig) {
       const p = sig.properties;
       const dir = { f: 'facing forward along the line', b: 'facing backward along the line' }[p.d] || '';
