@@ -5,6 +5,8 @@
 // uploads/southeastern/*.csv|zip  Southeastern passenger counts -> public/data/se-loads.json (as ga-loads.json)
 // uploads/west-midlands/*.xlsx  West Midlands Trains formations and capacities -> public/data/wmt-plan.json
 //   { file, f: [[formation, vehicles, seats, total capacity], ...], l: { "hc|crs|HH:MM": [weekday, Saturday, Sunday formation index or -1] } }
+// uploads/orr/*.ods  ORR Table 1410, station entries and exits a year -> public/data/orr-usage.json
+//   { year, n: stations ranked, s: { CRS: [entries and exits, rank, interchanges] } }
 // Keys are the exact headcode, station and public departure time: nothing is inferred.
 // The newest file in each folder (by name) is used.
 import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
@@ -135,3 +137,35 @@ if (wmtFile) {
   console.log(`[wmt] ${wmtFile}: ${Object.keys(l).length} departures, ${f.length} formations`
     + (unknown.size ? `; stations not recognised: ${[...unknown.keys()].join(', ')}` : ''));
 } else console.log('[wmt] no formations uploaded');
+
+// ---- ORR estimates of station usage (Table 1410, yearly)
+const orrFile = newest('uploads/orr', /\.ods$/i);
+if (orrFile) {
+  const xml = unzip(readFileSync(orrFile)).get('content.xml')();
+  const at = xml.search(/<table:table table:name="1410[^"]*"/);
+  const sheet = xml.slice(at, xml.indexOf('</table:table>', at));
+  const unx = (t) => t.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  const rows = [...sheet.matchAll(/<table:table-row[^>]*>([\s\S]*?)<\/table:table-row>/g)].map((r) => {
+    const cells = [];
+    for (const m of r[1].matchAll(/<table:table-cell([^>]*?)(?:\/>|>([\s\S]*?)<\/table:table-cell>)/g)) {
+      const rep = Math.min(Number(/number-columns-repeated="(\d+)"/.exec(m[1])?.[1] || 1), 50);
+      const v = /office:value="([^"]+)"/.exec(m[1])?.[1] ?? unx(m[2] || '');
+      for (let i = 0; i < rep; i++) cells.push(v);
+    }
+    return cells;
+  });
+  const title = rows[0]?.[0] || '';
+  const h = rows.findIndex((r) => r.includes('Three Letter Code(TLC)') || r.some((c) => /^Three Letter Code/.test(c)));
+  const head = rows[h];
+  const ci = (re) => head.findIndex((c) => re.test(c));
+  const C = { crs: ci(/^Three Letter Code/), all: ci(/Entries and exits:All tickets/), rank: ci(/Entries and exits:Rank/), int: ci(/^Interchanges/) };
+  const s = {};
+  for (const r of rows.slice(h + 1)) {
+    const crs = r[C.crs];
+    if (!/^[A-Z]{3}$/.test(crs || '') || !/^\d+$/.test(r[C.all] || '')) continue;
+    s[crs] = [Number(r[C.all]), Number(r[C.rank]) || null, /^\d+$/.test(r[C.int] || '') ? Number(r[C.int]) : null];
+  }
+  const year = /([A-Z][a-z]+ \d{4} to [A-Z][a-z]+ \d{4})/.exec(title)?.[1] || null;
+  writeFileSync('public/data/orr-usage.json', JSON.stringify({ year, n: Object.keys(s).length, s }));
+  console.log(`[orr] ${orrFile}: ${Object.keys(s).length} stations, ${year}`);
+} else console.log('[orr] no station usage file');
