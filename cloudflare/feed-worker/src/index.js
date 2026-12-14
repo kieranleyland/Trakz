@@ -7,6 +7,7 @@ import { connect } from 'cloudflare:sockets';
 import { runStomp } from '../../../src/stomp-lite.js';
 import { Tracker, compactTrain } from '../../../src/tracker.js';
 import { BerthLearner } from '../../../src/learner.js';
+import { berthNumber } from '../../../src/signalberths.js';
 import { TrustBook, ukWallNow } from '../../../src/trust.js';
 import { KafkaLite } from '../../../src/kafka-lite.js';
 import { ConsistBook, parseConsist } from '../../../src/consist.js';
@@ -393,6 +394,26 @@ export class TrakzHub extends DurableObject {
       return t ? json(t) : new Response('Not found', { status: 404 });
     }
     if (url.pathname === '/api/status') return json(this.status());
+    if (url.pathname === '/api/berths') {
+      // Signals the Train Describer knows (each numbered berth ends at its signal) with no position in
+      // OpenStreetMap: their position as learned from trains passing (approximate), within a box
+      const bb = (url.searchParams.get('bbox') || '').split(',').map(Number);
+      if (bb.length !== 4 || bb.some((x) => !Number.isFinite(x)) || (bb[2] - bb[0]) * (bb[3] - bb[1]) > 2) return new Response(JSON.stringify({ error: 'bbox missing or too large' }), { status: 400, headers: { 'content-type': 'application/json' } });
+      const [w, s, e, n] = bb;
+      const out = [];
+      for (const [key, v] of this.learner.map) {
+        if (v.n < 3 || v.lat < s || v.lat > n || v.lon < w || v.lon > e) continue;
+        const k = key.indexOf(':');
+        const area = key.slice(0, k);
+        const berth = key.slice(k + 1);
+        const num = berthNumber(berth);
+        if (!num || this.locations.forSignal?.(area, berth)) continue;
+        const pre = this.locations.prefixes?.[area];
+        out.push([area, berth, Math.round(v.lat * 1e5) / 1e5, Math.round(v.lon * 1e5) / 1e5, pre?.length === 1 ? `${pre[0]}${num}` : null, v.n]);
+        if (out.length >= 5000) break;
+      }
+      return json({ berths: out });
+    }
     if (url.pathname === '/api/consist') {
       const keys = (url.searchParams.get('keys') || '').split(',').filter(Boolean).slice(0, 200);
       return json(this.consist.lookup(keys));

@@ -195,6 +195,8 @@ export function locationIndexFromCompact(compact) {
   return {
     stats: compact.stats,
     builtAt: compact.builtAt,
+    /** Signal-box prefixes for each TD area ("BM"), learned from OpenStreetMap signal numbers. */
+    prefixes: compact.signalPrefixes || {},
     /** Location for a train stepping from -> to in area td. */
     forStep(td, from, to) {
       return loc(compact.steps[`${td}:${from}:${to}`]) || loc(compact.berths[`${td}:${to}`]);

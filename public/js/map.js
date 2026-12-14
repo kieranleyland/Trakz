@@ -64,8 +64,9 @@ export function initMap(container, cfg) {
     if (map.getZoom() >= ESTIMATE_ZOOM) queueRefresh();
     // Signals layer on but nothing mapped here: say so (OpenStreetMap coverage is patchy)
     if (overlayOn('signals') && map.getZoom() >= 12 && map.getLayer('signals')) {
+      loadTdSignals();
       map.once('idle', () => {
-        if (!map.queryRenderedFeatures({ layers: ['signals'] }).length) emit('toast', 'No signals are mapped here in OpenStreetMap yet');
+        if (!map.queryRenderedFeatures({ layers: ['signals', 'td-signals'].filter((l) => map.getLayer(l)) }).length) emit('toast', 'No signals known here yet');
       });
     }
   });
@@ -82,11 +83,29 @@ async function loadSignals() {
   } catch { /* not built */ }
 }
 
+// Signals with no position in OpenStreetMap: the Train Describer's signal berths, placed where trains
+// show them to be (learned from many trains passing), fetched for the area in view
+let tdSeq = 0;
+async function loadTdSignals() {
+  if (!ready || !overlayOn('signals') || map.getZoom() < 12) return;
+  const b = map.getBounds();
+  const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((x) => x.toFixed(4)).join(',');
+  const seq = ++tdSeq;
+  try {
+    const r = await fetch(`/api/berths?bbox=${bbox}`);
+    if (!r.ok || seq !== tdSeq) return;
+    const { berths = [] } = await r.json();
+    map.getSource('td-signals')?.setData({ type: 'FeatureCollection', features: berths.map(([area, berth, lat, lon, ref]) => ({
+      type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { area, berth, r: ref || berth },
+    })) });
+  } catch { /* offline */ }
+}
+
 export function setOverlay(key, on) {
   storage.set(`trakz.overlay.${key}`, on);
   if (!ready) return;
-  for (const id of [key, 'signal-labels']) if (map.getLayer(id) && (id === key || key === 'signals')) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
-  if (on && key === 'signals') loadSignals();
+  for (const id of [key, 'signal-labels', 'td-signals', 'td-signal-labels']) if (map.getLayer(id) && (id === key || key === 'signals')) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+  if (on && key === 'signals') { loadSignals(); loadTdSignals(); }
 }
 export const isOverlayOn = overlayOn;
 
@@ -152,7 +171,23 @@ function addLayers() {
     },
     paint: { 'text-color': ink, 'text-halo-color': paper, 'text-halo-width': 1.4 },
   });
-  if (overlayOn('signals')) loadSignals();
+  // Train Describer signals not in OpenStreetMap: hollow, as their position is approximate
+  map.addSource('td-signals', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addLayer({
+    id: 'td-signals', type: 'circle', source: 'td-signals', minzoom: 12, layout: { visibility: sigVis },
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 2.5, 16, 5],
+      'circle-color': paper, 'circle-stroke-color': '#6b7280', 'circle-stroke-width': 1.6,
+    },
+  }, 'signals');
+  map.addLayer({
+    id: 'td-signal-labels', type: 'symbol', source: 'td-signals', minzoom: 14.5, layout: {
+      visibility: sigVis, 'text-field': ['get', 'r'], 'text-font': FONT, 'text-size': 10,
+      'text-offset': [0, -1.1], 'text-anchor': 'bottom', 'text-optional': true,
+    },
+    paint: { 'text-color': '#6b7280', 'text-halo-color': paper, 'text-halo-width': 1.4 },
+  });
+  if (overlayOn('signals')) { loadSignals(); loadTdSignals(); }
 
   map.addSource('stations', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addSource('trail', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -242,6 +277,15 @@ function wireInteractions() {
     const st = hits.find((f) => f.layer.id === 'stations');
     if (st) return emit('select-station', { crs: st.properties.crs, fly: false });
     const sig = map.getLayer('signals') && map.queryRenderedFeatures(box, { layers: ['signals'] })[0];
+    const td = !sig && map.getLayer('td-signals') && map.queryRenderedFeatures(box, { layers: ['td-signals'] })[0];
+    if (td) {
+      const p = td.properties;
+      new mapboxgl.Popup({ closeButton: true, maxWidth: '260px' })
+        .setLngLat(td.geometry.coordinates)
+        .setHTML(`<b>Signal ${esc(p.r)}</b><br><small>Train Describer area ${esc(p.area)}, berth ${esc(p.berth)}. Approximate position, worked out from trains passing it; not yet in OpenStreetMap.</small>`)
+        .addTo(map);
+      return;
+    }
     if (!sig) return emit('map-blank');
     if (sig) {
       const p = sig.properties;
