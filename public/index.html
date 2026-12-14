@@ -12,6 +12,8 @@
   <script>
     // Same look as Trakz Journeys (Daylight): follows the device's light or dark setting
     try { document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; } catch (e) {}
+    // Inside Trakz Journeys' Departures page (desktop split view): map only, in the page's light or dark look
+    try { var q = new URLSearchParams(location.search); if (q.has('embed')) { document.documentElement.classList.add('embed'); if (/^(light|dark)$/.test(q.get('theme') || '')) document.documentElement.dataset.theme = q.get('theme'); } } catch (e) {}
   </script>
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="preconnect" href="https://fonts.googleapis.com">

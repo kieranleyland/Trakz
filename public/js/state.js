@@ -8,6 +8,7 @@ export const state = {
   stationByCrs: new Map(),
   view: { type: 'home' }, // { type: 'station', crs } | { type: 'train', id } | { type: 'service', uid, date }
   // Trains calling at the selected station: matching rules computed by the board
+  embedFilter: null, // set by Trakz Journeys' Departures page when the map is shown beside it: the trains on that board
   callingFilter: null, // { crs, keys: Set("uid@date"), runs: Map(headcode -> [[startWall, endWall]]) }
   showOthers: storage.get('trakz.showOthers', false),
   classes: new Set(storage.get('trakz.classes', [...Object.keys(CLASSES), '?'])),
@@ -23,7 +24,7 @@ export const isApprox = (t) => t.precision === 'approx' || t.precision === 'none
 
 /** Does live train t call at the selected station? */
 export function callsAtSelected(t, nowWall) {
-  const f = state.callingFilter;
+  const f = state.embedFilter || state.callingFilter;
   if (!f) return true;
   const d = t.details;
   if (d?.uid && d.runDate) return f.keys.has(`${d.uid}@${d.runDate}`);

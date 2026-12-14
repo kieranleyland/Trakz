@@ -855,3 +855,8 @@ body.wide-page .page-body > * { max-width: 1480px; }
 .st-ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .st-chev { color: var(--md-on-surface-variant); font-size: 22px; }
 .panel-top .st-close { margin-left: auto; border: 0; background: none; font-size: 26px; line-height: 1; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; color: var(--md-on-surface-variant); }
+
+/* Embedded beside Trakz Journeys' Departures (desktop split view): just the map */
+html.embed { --appbar-h: 0px; --tabbar-h: 0px; }
+html.embed .appbar, html.embed .tabbar { display: none !important; }
+html.embed.embed-map .panel { display: none; }

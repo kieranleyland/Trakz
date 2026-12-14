@@ -37,6 +37,32 @@ function setSheet(name) {
 // ---------- Navigation ----------
 // Trakz is the live map. Departures, journey planning and saved journeys are in Trakz Journeys.
 const JOURNEYS = 'https://trakz-journeys.pages.dev/';
+const JOURNEYS_ORIGIN = 'https://trakz-journeys.pages.dev';
+// Beside Trakz Journeys' Departures (desktop): the board says which station and which trains to show,
+// a station tapped here changes the board, and links to Journeys open in that page
+const EMBED = document.documentElement.classList.contains('embed');
+let embedCrs = null;
+if (EMBED) {
+  addEventListener('message', (e) => {
+    if (e.origin !== JOURNEYS_ORIGIN || e.data?.trakz !== 'board') return;
+    const m = e.data;
+    state.embedFilter = Array.isArray(m.keys) ? { crs: m.crs, keys: new Set(m.keys), runs: new Map(m.runs || []) } : null;
+    if (m.crs && state.stationByCrs?.has(m.crs) && (state.view.type !== 'station' || state.view.crs !== m.crs)) {
+      embedCrs = m.crs;
+      routeTo({ type: 'station', crs: m.crs }, { push: false, fly: true });
+    } else if (!m.crs && Array.isArray(m.at)) {
+      embedCrs = null;
+      flyTo(m.at[1], m.at[0], 14);
+    }
+    refreshTrains();
+  });
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href^="https://trakz-journeys.pages.dev"]');
+    if (!a) return;
+    e.preventDefault();
+    parent.postMessage({ trakz: 'open', href: a.href }, JOURNEYS_ORIGIN);
+  }, true);
+}
 const onMapView = () => state.view.type === 'home' || state.view.type === 'station' || (state.view.type === 'train' && state.view.onMap);
 const phone = matchMedia('(max-width: 720px)');
 function openSearch() {
@@ -85,6 +111,10 @@ function routeTo(view, { push = true, fly = false } = {}) {
   // Keep the station filter while looking at a train from that station's board
   if (view.type !== 'station' && (!view.fromStation || view.fromRoute)) state.callingFilter = null;
   state.view = view;
+  if (EMBED) {
+    document.documentElement.classList.toggle('embed-map', view.type === 'station' || view.type === 'home');
+    if (view.type === 'station' && view.crs !== embedCrs) { embedCrs = view.crs; parent.postMessage({ trakz: 'station', crs: view.crs }, JOURNEYS_ORIGIN); }
+  }
   const hash = view.type === 'station' ? `#map/station/${view.crs}`
     : view.type === 'train' ? (view.onMap ? `#map/train/${encodeURIComponent(view.id)}` : `#train/${encodeURIComponent(view.id)}`)
     : view.type === 'service' ? `#service/${view.uid}/${view.date}`
@@ -419,6 +449,7 @@ async function start() {
   initSearch($('#search'));
   connectLive();
   routeFromHash(false);
+  if (EMBED) parent.postMessage({ trakz: 'ready' }, JOURNEYS_ORIGIN);
   renderStatus(null);
   if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
