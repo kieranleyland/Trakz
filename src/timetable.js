@@ -127,15 +127,27 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
   };
   const dateSet = [...dates, ...ahead].map((d) => ({ d, wd: weekdayIndex(d) }));
   const byUid = new Map(); // uid -> [schedule]
+  const assocs = []; // divide and join records
 
   const rl = readline.createInterface({ input: fss.createReadStream(file).pipe(zlib.createGunzip()), crlfDelay: Infinity });
   let n = 0;
   for await (const line of rl) {
     if (!line) continue;
     const c = line.charCodeAt(2);
-    // Fast skip of association records
-    if (line.startsWith('{"JsonAssociationV1"')) continue;
     const obj = JSON.parse(line);
+    if (obj.JsonAssociationV1) {
+      // Trains that divide (VV) or join (JJ) on the way, same day only
+      const a = obj.JsonAssociationV1;
+      if (a.category !== 'VV' && a.category !== 'JJ') continue;
+      if (a.date_indicator && a.date_indicator !== 'S') continue;
+      const start = String(a.assoc_start_date || '').slice(0, 10);
+      const end = String(a.assoc_end_date || a.assoc_start_date || '').slice(0, 10);
+      const runs = a.assoc_days || '1111111';
+      const applies = dateSet.filter(({ d, wd }) => d >= start && d <= end && runs[wd] === '1').map(({ d }) => d);
+      if (!applies.length) continue;
+      assocs.push({ main: a.main_train_uid, other: a.assoc_train_uid, cat: a.category, tiploc: a.location, stp: a.CIF_stp_indicator, applies });
+      continue;
+    }
     if (obj.TiplocV1) {
       const t = obj.TiplocV1;
       const stanox = t.stanox ? String(Number(t.stanox)) : null;
@@ -221,6 +233,51 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
   };
   const crsOf = (tiploc) => tiplocs.get(tiploc)?.crs ?? crsFor(tiploc, '', null);
   const PRIORITY = { O: 0, N: 1, P: 2 };
+  const baseOn = (uid, date) => {
+    const today = (byUid.get(uid) || []).filter((r) => r.applies.includes(date));
+    if (today.some((r) => r.stp === 'C')) return null;
+    return today.filter((r) => r.stp !== 'C').sort((a, b) => PRIORITY[a.stp] - PRIORITY[b.stp])[0] || null;
+  };
+  const stopsOf = (rec) => rec.calls.filter((c) => c[4] === null || c[4] === undefined);
+  function dayAssoc(date) {
+    // The record that applies: cancellations (C) and overlays (O, N) win over the permanent one (P)
+    const pick = new Map();
+    const rank = { C: -1, O: 0, N: 1, P: 2 };
+    for (const a of assocs) {
+      if (!a.applies.includes(date)) continue;
+      const k = `${a.main}|${a.other}|${a.tiploc}`;
+      const cur = pick.get(k);
+      if (!cur || (rank[a.stp] ?? 3) < (rank[cur.stp] ?? 3)) pick.set(k, a);
+    }
+    const out = {};
+    const add = (uid, row) => { (out[uid] ??= []).push(row); };
+    for (const a of pick.values()) {
+      if (a.stp === 'C') continue;
+      const m = baseOn(a.main, date);
+      const o = baseOn(a.other, date);
+      if (!m || !o || m.other || o.other) continue;
+      const crs = crsOf(a.tiploc);
+      if (!crs) continue;
+      const ms = stopsOf(m);
+      const os = stopsOf(o);
+      const at = (st) => st.findIndex((c) => c[0] === a.tiploc);
+      if (at(ms) < 0 || at(os) < 0) continue;
+      if (a.cat === 'VV') {
+        // The part that starts here is the one that divides off; the other carries on
+        const [whole, part] = at(os) === 0 ? [[a.main, ms], [a.other, os]] : at(ms) === 0 ? [[a.other, os], [a.main, ms]] : [null, null];
+        if (!whole) continue;
+        add(whole[0], ['D', part[0], crs, nameOf(part[1].at(-1)[0])]);
+        add(part[0], ['d', whole[0], crs, nameOf(whole[1][0][0])]);
+      } else {
+        // The part that ends here joins the other
+        const [whole, part] = at(os) === os.length - 1 ? [[a.main, ms], [a.other, os]] : at(ms) === ms.length - 1 ? [[a.other, os], [a.main, ms]] : [null, null];
+        if (!whole) continue;
+        add(whole[0], ['J', part[0], crs, nameOf(part[1][0][0])]);
+        add(part[0], ['j', whole[0], crs, nameOf(whole[1].at(-1)[0])]);
+      }
+    }
+    return out;
+  }
 
   await fs.rm(path.join(outDir, 'tt'), { recursive: true, force: true });
   const stats = {};
@@ -234,6 +291,22 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     const unmapped = new Map(); // public calls at TIPLOCs with no station (diagnostic)
     const ships = new Set(); // "FROM>TO" port pairs with a sailing today (ships.json)
     let trains = 0;
+    // Divides and joins on this date: { uid: [[kind, otherUid, crs, otherEnd]] }
+    //   D: divides at crs, the other train is the part that leaves from there (otherEnd: its destination)
+    //   d: this part starts at crs, divided from the other train (otherEnd: the other's origin)
+    //   J: the other train joins this one at crs (otherEnd: its origin); j: this one joins the other at crs
+    const assoc = dayAssoc(date);
+    const nameEdit = new Map(); // uid -> { dest, origin, before, after } board text changes
+    for (const [uid, list] of Object.entries(assoc)) {
+      for (const [kind, , crs, otherEnd] of list) {
+        const e = nameEdit.get(uid) || {};
+        if (kind === 'D') { e.dest = [...(e.dest || []), otherEnd]; e.upTo = crs; }
+        if (kind === 'd') e.origin = [otherEnd];
+        if (kind === 'J') { e.origin = [...(e.origin || []), otherEnd]; e.from = crs; }
+        if (kind === 'j') e.dest = [otherEnd];
+        nameEdit.set(uid, e);
+      }
+    }
     for (const [uid, recs] of byUid) {
       const today = recs.filter((r) => r.applies.includes(date));
       if (!today.length) continue;
@@ -259,9 +332,17 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
         if (!others.has(crs)) others.set(crs, []);
         others.get(crs).push([uid, base.hc, base.atoc, origin, dest, arr, dep, plat, pass === null || pass === undefined ? flags : `${flags}P`, pass ?? null]);
       };
+      // Board text for trains that divide or join: "Weymouth and Poole" up to the station where it divides,
+      // "Bournemouth and Weymouth" from where two join; a part's own board rows name the through train's end
+      const ed = nameEdit.get(uid);
+      let rowDest = dest;
+      let rowOrigin = origin;
+      if (ed?.origin && !ed.from) rowOrigin = ed.origin.join(' and ');
+      if (ed?.dest && !ed.upTo) rowDest = ed.dest.join(' and ');
+      if (ed?.upTo) rowDest = [dest, ...ed.dest].join(' and ');
       for (const [tiploc, arr, dep, plat, pass] of base.calls) {
         const crs = crsOf(tiploc);
-        // [name, crs, arr, dep, plat, pass, stanox] - pass is set (and arr/dep null) for passing points
+        if (ed?.from && crs === ed.from) { rowOrigin = [origin, ...ed.origin].join(' and '); }
         calls.push([nameOf(tiploc), crs, arr, dep, plat, pass ?? null, tiplocs.get(tiploc)?.stanox ?? null]);
         if (base.other === 'F') { other(crs, arr, dep, plat, pass); continue; }
         if (pass !== null && pass !== undefined) { if (!seenCrs.has(crs)) other(crs, null, null, plat, pass); continue; } // passing, not calling
@@ -269,12 +350,13 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
         if (!crs || seenCrs.has(crs)) continue;
         seenCrs.add(crs);
         if (!boards.has(crs)) boards.set(crs, []);
-        boards.get(crs).push([uid, base.hc, base.atoc, origin, dest, arr, dep, plat, flags, originDep, destArr]);
+        boards.get(crs).push([uid, base.hc, base.atoc, rowOrigin, rowDest, arr, dep, plat, flags, originDep, destArr]);
+        if (ed?.upTo && crs === ed.upTo) rowDest = dest;
       }
       const key = uid.slice(0, 2);
       const into = base.other === 'F' ? otherBuckets : buckets;
       if (!into.has(key)) into.set(key, {});
-      into.get(key)[uid] = { hc: base.hc, atoc: base.atoc, flags, calls, ...(base.am && base.am !== '||' ? { am: base.am } : {}) };
+      into.get(key)[uid] = { hc: base.hc, atoc: base.atoc, flags, calls, ...(base.am && base.am !== '||' ? { am: base.am } : {}), ...(assoc[uid] ? { as: assoc[uid] } : {}) };
       if (SHIP.has(base.status)) {
         const ports = calls.filter((c) => c[1] && c[5] === null).map((c) => c[1]);
         for (let i = 1; i < ports.length; i++) if (ports[i] !== ports[i - 1]) ships.add(`${ports[i - 1]}>${ports[i]}`);
@@ -290,6 +372,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     }
     for (const [key, obj] of buckets) await fs.writeFile(path.join(dir, 'uid', `${key}.json`), JSON.stringify(obj));
     await fs.writeFile(path.join(dir, 'hc.json'), JSON.stringify(hcIndex));
+    await fs.writeFile(path.join(dir, 'assoc.json'), JSON.stringify(assoc));
     await fs.writeFile(path.join(dir, 'hcf.json'), JSON.stringify(hcFreight));
     await fs.writeFile(path.join(dir, 'ships.json'), JSON.stringify([...ships].sort().map((x) => x.split('>'))));
     // Passing trains, freight and not-in-service movements, for boards that ask for them

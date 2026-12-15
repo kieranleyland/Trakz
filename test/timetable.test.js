@@ -149,3 +149,33 @@ test('ships (ferries) are kept and flagged S, to ports added to the station list
   assert.equal(list.length, n);
   assert.equal(list.find((s) => s.c === 'HVH').port, 1);
 });
+
+test('trains that divide: board text and association records', async () => {
+  const zlib = await import('node:zlib');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'trakz-assoc-'));
+  const L = (type, t, arr, dep) => ({ location_type: type, tiploc_code: t, ...(arr ? { arrival: arr, public_arrival: arr } : {}), ...(dep ? { departure: dep, public_departure: dep } : {}) });
+  const S = (uid, hc, locs) => ({ JsonScheduleV1: { CIF_train_uid: uid, CIF_stp_indicator: 'P', train_status: 'P', atoc_code: 'SW', schedule_start_date: '2026-11-01', schedule_end_date: '2026-11-30', schedule_days_runs: '1111111', schedule_segment: { signalling_id: hc, schedule_location: locs } } });
+  const lines = [
+    { TiplocV1: { tiploc_code: 'WATRLMN', crs_code: 'WAT', tps_description: 'LONDON WATERLOO' } },
+    { TiplocV1: { tiploc_code: 'SOTON', crs_code: 'SOU', tps_description: 'SOUTHAMPTON CENTRAL' } },
+    { TiplocV1: { tiploc_code: 'BOMO', crs_code: 'BMH', tps_description: 'BOURNEMOUTH' } },
+    { TiplocV1: { tiploc_code: 'POOLE', crs_code: 'POO', tps_description: 'POOLE' } },
+    { TiplocV1: { tiploc_code: 'WEYMTH', crs_code: 'WEY', tps_description: 'WEYMOUTH' } },
+    S('Y1', '1W79', [L('LO', 'WATRLMN', null, '1835'), L('LI', 'SOTON', '2021', '2025'), L('LT', 'WEYMTH', '2234', null)]),
+    S('Y2', '1B59', [L('LO', 'SOTON', null, '2028'), L('LI', 'BOMO', '2112', '2114'), L('LT', 'POOLE', '2126', null)]),
+    { JsonAssociationV1: { transaction_type: 'Create', main_train_uid: 'Y1', assoc_train_uid: 'Y2', assoc_start_date: '2026-11-01T00:00:00Z', assoc_end_date: '2026-11-30T00:00:00Z', assoc_days: '1111111', category: 'VV', date_indicator: 'S', location: 'SOTON', CIF_stp_indicator: 'P' } },
+  ];
+  const file = path.join(dir, 's.json.gz');
+  await fs.writeFile(file, zlib.gzipSync(lines.map((l) => JSON.stringify(l)).join('\n')));
+  await buildTimetable({ outDir: dir, dates: ['2026-11-06'], stations: loadStations(), file });
+  const board = async (crs) => JSON.parse(await fs.readFile(path.join(dir, 'tt', '2026-11-06', 'st', `${crs}.json`), 'utf8')).rows;
+  assert.equal((await board('WAT'))[0][4], 'Weymouth and Poole');
+  const sou = await board('SOU');
+  assert.equal(sou.find((r) => r[0] === 'Y1')[4], 'Weymouth and Poole');
+  assert.equal(sou.find((r) => r[0] === 'Y2')[3], 'London Waterloo');
+  assert.equal((await board('WEY'))[0][3], 'London Waterloo');
+  const assoc = JSON.parse(await fs.readFile(path.join(dir, 'tt', '2026-11-06', 'assoc.json'), 'utf8'));
+  assert.deepEqual(assoc, { Y1: [['D', 'Y2', 'SOU', 'Poole']], Y2: [['d', 'Y1', 'SOU', 'London Waterloo']] });
+  const bucket = JSON.parse(await fs.readFile(path.join(dir, 'tt', '2026-11-06', 'uid', 'Y1.json'), 'utf8'));
+  assert.deepEqual(bucket.Y1.as, [['D', 'Y2', 'SOU', 'Poole']]);
+});
