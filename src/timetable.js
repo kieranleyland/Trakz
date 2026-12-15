@@ -206,6 +206,8 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
           }
           return;
         }
+        // Public departure only: stops to pick up passengers only (U); public arrival only: to set down only (D)
+        const act = isEnd ? '' : pa === null && pd !== null ? 'U' : pd === null && pa !== null ? 'D' : '';
         if (pa === null && l.location_type !== 'LO') pa = parseTime(l.arrival);
         if (pd === null && l.location_type !== 'LT') pd = parseTime(l.departure);
         const fix = (t) => {
@@ -214,12 +216,12 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
           if (prev >= 0 && v < prev - 720) v += 1440; // public time just after midnight
           return v;
         };
-        calls.push([l.tiploc_code, fix(pa), fix(pd), (l.platform || '').trim(), l.location_type, null]);
+        calls.push([l.tiploc_code, fix(pa), fix(pd), (l.platform || '').trim(), l.location_type, null, act]);
       });
       if (calls.filter((c) => c[4] !== 'PASS').length < 2) continue;
       if (calls[0][4] === 'LO') calls[0][1] = null;
       if (calls.at(-1)[4] === 'LT') calls.at(-1)[2] = null;
-      rec.calls = calls.map(([t, a, d, p, , ps]) => [t, a, d, p, ps]); // [tiploc, arr, dep, plat, pass]
+      rec.calls = calls.map(([t, a, d, p, , ps, act]) => (act ? [t, a, d, p, ps, act] : [t, a, d, p, ps])); // [tiploc, arr, dep, plat, pass, U|D]
     }
     const uid = s.CIF_train_uid;
     if (!byUid.has(uid)) byUid.set(uid, []);
@@ -340,17 +342,18 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
       if (ed?.origin && !ed.from) rowOrigin = ed.origin.join(' and ');
       if (ed?.dest && !ed.upTo) rowDest = ed.dest.join(' and ');
       if (ed?.upTo) rowDest = [dest, ...ed.dest].join(' and ');
-      for (const [tiploc, arr, dep, plat, pass] of base.calls) {
+      for (const [tiploc, arr, dep, plat, pass, act] of base.calls) {
         const crs = crsOf(tiploc);
         if (ed?.from && crs === ed.from) { rowOrigin = [origin, ...ed.origin].join(' and '); }
-        calls.push([nameOf(tiploc), crs, arr, dep, plat, pass ?? null, tiplocs.get(tiploc)?.stanox ?? null]);
+        calls.push([nameOf(tiploc), crs, arr, dep, plat, pass ?? null, tiplocs.get(tiploc)?.stanox ?? null, ...(act ? [act] : [])]);
         if (base.other === 'F') { other(crs, arr, dep, plat, pass); continue; }
         if (pass !== null && pass !== undefined) { if (!seenCrs.has(crs)) other(crs, null, null, plat, pass); continue; } // passing, not calling
         if (!crs) unmapped.set(tiploc, (unmapped.get(tiploc) || 0) + 1);
         if (!crs || seenCrs.has(crs)) continue;
         seenCrs.add(crs);
         if (!boards.has(crs)) boards.set(crs, []);
-        boards.get(crs).push([uid, base.hc, base.atoc, rowOrigin, rowDest, arr, dep, plat, flags, originDep, destArr]);
+        // Pick up only: no arrival to get off at; set down only: no departure to get on at
+        boards.get(crs).push([uid, base.hc, base.atoc, rowOrigin, rowDest, act === 'U' ? null : arr, act === 'D' ? null : dep, plat, flags, originDep, destArr]);
         if (ed?.upTo && crs === ed.upTo) rowDest = dest;
       }
       const key = uid.slice(0, 2);
@@ -426,14 +429,14 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
           const destArr = last[1] ?? last[2];
           const calls = [];
           const seenCrs = new Set();
-          for (const [tiploc, arr, dep, plat, pass] of base.calls) {
+          for (const [tiploc, arr, dep, plat, pass, act] of base.calls) {
             const crs = crsOf(tiploc);
-            calls.push([nameOf(tiploc), crs, arr, dep, plat, pass ?? null, tiplocs.get(tiploc)?.stanox ?? null]);
+            calls.push([nameOf(tiploc), crs, arr, dep, plat, pass ?? null, tiplocs.get(tiploc)?.stanox ?? null, ...(act ? [act] : [])]);
             if (pass !== null && pass !== undefined) continue;
             if (!crs || seenCrs.has(crs)) continue;
             seenCrs.add(crs);
             if (!boards.has(crs)) boards.set(crs, []);
-            boards.get(crs).push([uid, base.hc, base.atoc, origin, dest, arr, dep, plat, flags, originDep, destArr, mask]);
+            boards.get(crs).push([uid, base.hc, base.atoc, origin, dest, act === 'U' ? null : arr, act === 'D' ? null : dep, plat, flags, originDep, destArr, mask]);
           }
           const key = uid.slice(0, 2);
           if (!buckets.has(key)) buckets.set(key, {});

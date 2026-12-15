@@ -179,3 +179,29 @@ test('trains that divide: board text and association records', async () => {
   const bucket = JSON.parse(await fs.readFile(path.join(dir, 'tt', '2026-11-06', 'uid', 'Y1.json'), 'utf8'));
   assert.deepEqual(bucket.Y1.as, [['D', 'Y2', 'SOU', 'Poole']]);
 });
+
+test('pick up only and set down only stops', async () => {
+  const zlib = await import('node:zlib');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'trakz-act-'));
+  const lines = [
+    { TiplocV1: { tiploc_code: 'WATRLMN', crs_code: 'WAT', tps_description: 'LONDON WATERLOO' } },
+    { TiplocV1: { tiploc_code: 'CLPHMJN', crs_code: 'CLJ', tps_description: 'CLAPHAM JUNCTION' } },
+    { TiplocV1: { tiploc_code: 'WOKING', crs_code: 'WOK', tps_description: 'WOKING' } },
+    { TiplocV1: { tiploc_code: 'BSNGSTK', crs_code: 'BSK', tps_description: 'BASINGSTOKE' } },
+    { JsonScheduleV1: { CIF_train_uid: 'Y9', CIF_stp_indicator: 'P', train_status: 'P', atoc_code: 'SW', schedule_start_date: '2026-11-01', schedule_end_date: '2026-11-30', schedule_days_runs: '1111111', schedule_segment: { signalling_id: '1W79', schedule_location: [
+      { location_type: 'LO', tiploc_code: 'WATRLMN', departure: '1905', public_departure: '1905' },
+      { location_type: 'LI', tiploc_code: 'CLPHMJN', arrival: '1911H', departure: '1912', public_arrival: null, public_departure: '1912' },
+      { location_type: 'LI', tiploc_code: 'WOKING', arrival: '1930', departure: '1931', public_arrival: '1930', public_departure: null },
+      { location_type: 'LT', tiploc_code: 'BSNGSTK', arrival: '1947', public_arrival: '1947' }] } } },
+  ];
+  const file = path.join(dir, 's.json.gz');
+  await fs.writeFile(file, zlib.gzipSync(lines.map((l) => JSON.stringify(l)).join('\n')));
+  await buildTimetable({ outDir: dir, dates: ['2026-11-06'], stations: loadStations(), file });
+  const board = async (crs) => JSON.parse(await fs.readFile(path.join(dir, 'tt', '2026-11-06', 'st', `${crs}.json`), 'utf8')).rows[0];
+  assert.deepEqual((await board('CLJ')).slice(5, 7), [null, 1152]);
+  assert.deepEqual((await board('WOK')).slice(5, 7), [1170, null]);
+  const bucket = JSON.parse(await fs.readFile(path.join(dir, 'tt', '2026-11-06', 'uid', 'Y9.json'), 'utf8'));
+  assert.equal(bucket.Y9.calls[1][7], 'U');
+  assert.equal(bucket.Y9.calls[2][7], 'D');
+  assert.equal(bucket.Y9.calls[0][7], undefined);
+});
