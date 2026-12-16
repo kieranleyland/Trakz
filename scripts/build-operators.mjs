@@ -11,6 +11,9 @@
 // uploads/east-midlands/*.xlsx  East Midlands Railway planned formation and capacity -> public/data/emr-plan.json
 //   { file, plan, from, to, f: [[formation, standard seats, first seats, standing], ...],
 //     l: { "hc|crs|HH:MM": [Monday, Tue-Thu, Friday, Saturday, Sunday formation index or -1] } }
+// uploads/avanti/*.xlsx  Avanti West Coast train plan -> public/data/avt-plan.json
+//   { file, plan, from, to, f: [[[unit class, ...], vehicles, standard seats], ...],
+//     l: { "hc|origin crs|HH:MM": [weekday, Saturday, Sunday formation index, -1 none or -2 two different plans] } }
 // uploads/orr/*.ods  ORR Table 1410, station entries and exits a year -> public/data/orr-usage.json
 //   { year, n: stations ranked, s: { CRS: [entries and exits, rank, interchanges] } }
 // Keys are the exact headcode, station and public departure time: nothing is inferred.
@@ -166,6 +169,55 @@ if (emrFile) {
   console.log(`[emr] ${emrFile}: ${Object.keys(l).length} departures, ${f.length} formations, ${iso(fromD)}..${to}`
     + (unknown.size ? `; stations not recognised: ${[...unknown.keys()].join(', ')}` : ''));
 } else console.log('[emr] no formations uploaded');
+
+// ---- Avanti West Coast train plan (booked units, vehicles and standard seats, by where and when the train starts)
+const avtFile = newest('uploads/avanti', /\.xlsx$/i);
+if (avtFile) {
+  const norm = (n) => String(n).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+  const byName = new Map(require('uk-railway-stations').map((x) => [norm(x.stationName), x.crsCode]));
+  const ALIAS = { edinburgh: 'EDB' };
+  const crsOf = (n) => ALIAS[norm(n)] || byName.get(norm(n)) || byName.get(`${norm(n)} international`) || null;
+  // The timetable, from the file name ("May 2026 TT"): GB timetables change on the third Sunday of May and the
+  // second Sunday of December
+  const nthSunday = (y, m, n) => { const d = new Date(Date.UTC(y, m, 1)); d.setUTCDate(1 + ((7 - d.getUTCDay()) % 7) + 7 * (n - 1)); return d; };
+  const tt = /\b(may|dec)\w*\W*(\d{4})\b/i.exec(avtFile.split('/').pop());
+  if (!tt) throw new Error(`[avt] can't tell which timetable ${avtFile} is for: put "May 2026 TT" or "Dec 2026 TT" in the name`);
+  const y = Number(tt[2]); const may = /may/i.test(tt[1]);
+  const fromD = may ? nthSunday(y, 4, 3) : nthSunday(y, 11, 2);
+  const nextD = may ? nthSunday(y, 11, 2) : nthSunday(y + 1, 4, 3);
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const sheets = readXlsx(avtFile);
+  const DAYS = [/mon|week/i, /sat/i, /sun/i];
+  const f = []; const fIdx = new Map(); const l = {}; const unknown = new Map();
+  for (const [d, re] of DAYS.entries()) {
+    const name = Object.keys(sheets).find((s) => re.test(s));
+    if (!name) throw new Error(`[avt] no sheet for ${re}`);
+    const [head, ...rows] = sheets[name];
+    const h = head.map((x) => String(x || '').replace(/\s+/g, ' ').trim());
+    const col = (re2) => { const i = h.findIndex((x) => re2.test(x)); if (i < 0) throw new Error(`[avt] ${name}: no column ${re2}`); return i; };
+    const C = { hc: col(/^Train ID/), st: col(/^Start Time$/), o: col(/^Origin$/), u: [1, 2, 3, 4].map((n) => col(new RegExp(`^Booked Unit ${n}$`))),
+      veh: col(/^Booked Vehicles$/), seats: col(/^Booked Standard Seated$/) };
+    for (const r of rows) {
+      const hc = String(r[C.hc] || '').trim().slice(0, 4);
+      const t = typeof r[C.st] === 'number' ? (() => { const m = Math.round(r[C.st] * 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; })() : String(r[C.st] || '').trim().slice(0, 5);
+      const units = C.u.map((i) => String(r[i] || '').trim()).filter(Boolean);
+      const veh = Number(r[C.veh]) || 0;
+      if (!/^\w{4}$/.test(hc) || !/^\d\d:\d\d$/.test(t) || !units.length || !veh) continue;
+      const crs = crsOf(r[C.o]);
+      if (!crs) { unknown.set(r[C.o], 1); continue; }
+      const fm = [units, veh, Number(r[C.seats]) || 0];
+      const fk = JSON.stringify(fm);
+      if (!fIdx.has(fk)) { fIdx.set(fk, f.length); f.push(fm); }
+      const e = (l[`${hc}|${crs}|${t}`] ??= [-1, -1, -1]);
+      // The same train listed twice with different plans: don't pick one
+      e[d] = e[d] === -1 || e[d] === fIdx.get(fk) ? fIdx.get(fk) : -2;
+    }
+  }
+  writeFileSync('public/data/avt-plan.json', JSON.stringify({ file: avtFile.split('/').pop(), plan: `${may ? 'May' : 'December'} ${y} timetable`,
+    from: iso(fromD), to: iso(new Date(nextD.getTime() - 86_400_000)), f, l }));
+  console.log(`[avt] ${avtFile}: ${Object.keys(l).length} trains, ${f.length} formations, ${iso(fromD)}..${iso(new Date(nextD.getTime() - 86_400_000))}`
+    + (unknown.size ? `; stations not recognised: ${[...unknown.keys()].join(', ')}` : ''));
+} else console.log('[avt] no train plan uploaded');
 
 // ---- Southeastern passenger counts (the same "Average Passenger Counts" format as Greater Anglia's)
 //   public/data/se-loads.json { from, to, l: { "hc|crs|HH:MM": [[mon..sun people or null], seats, few-observations day bits] } }
