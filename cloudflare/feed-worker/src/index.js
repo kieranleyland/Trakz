@@ -17,7 +17,7 @@ const BROADCAST_MS = 2_000;
 const WATCHDOG_MS = 30_000;
 const PERSIST_MS = 5 * 60_000;
 const TRUST_PERSIST_MS = 15 * 60_000;
-const SNAPSHOT_MS = 60_000;
+const SNAPSHOT_MS = 5 * 60_000;
 // Durable Objects limit the CPU time of a single invocation. The feed connections run inside one
 // long invocation, so they are restarted from the alarm every few minutes to get a fresh budget
 // (in-memory state is kept); otherwise the runtime resets the whole object.
@@ -63,9 +63,15 @@ export class TrakzHub extends DurableObject {
     ctx.blockConcurrencyWhile(async () => {
       const sql = ctx.storage.sql;
       // v2: positions learned before plausibility checks were partly contaminated, so start afresh
-      sql.exec('DROP TABLE IF EXISTS learned');
-      sql.exec('CREATE TABLE IF NOT EXISTS learned2 (key TEXT PRIMARY KEY, lat REAL, lon REAL, n INTEGER, label TEXT)');
-      const rows = sql.exec('SELECT key, lat, lon, n, label FROM learned2').toArray();
+      // Writes can be refused (daily storage allowance): the hub must still start and serve
+      try {
+        sql.exec('DROP TABLE IF EXISTS learned');
+        sql.exec('CREATE TABLE IF NOT EXISTS learned2 (key TEXT PRIMARY KEY, lat REAL, lon REAL, n INTEGER, label TEXT)');
+      } catch (err) {
+        console.warn('[hub] storage setup failed:', err.message);
+      }
+      let rows = [];
+      try { rows = sql.exec('SELECT key, lat, lon, n, label FROM learned2').toArray(); } catch { /* no table yet */ }
       this.learner.load(rows.map((r) => [r.key, r.lat, r.lon, r.n, r.label]));
       console.log(`[hub] loaded ${rows.length} learned berth positions`);
       // TRUST records saved before a restart (so trains already running keep their details)
@@ -77,8 +83,10 @@ export class TrakzHub extends DurableObject {
       const snap = await ctx.storage.list({ prefix: 'snap:' });
       const n = this.tracker.importState([...snap.values()].flat());
       console.log(`[hub] restored ${n} trains from the last snapshot`);
-      const cs = await ctx.storage.list({ prefix: 'cs:' });
+      const cs = await ctx.storage.list({ prefix: 'cs:' }); // one train per key (older saves)
       for (const r of cs.values()) this.consist.add(r);
+      const csb = await ctx.storage.list({ prefix: 'csb:' }); // many trains per key
+      for (const list of csb.values()) for (const r of list) this.consist.add(r);
       const off = await ctx.storage.get('cs-offsets');
       if (off) this.consistOffsets = Object.fromEntries(Object.entries(off).map(([p, o]) => [p, BigInt(o)]));
       console.log(`[hub] restored ${this.consist.trains.size} train consists`);
@@ -103,8 +111,15 @@ export class TrakzHub extends DurableObject {
   }
 
   async loadIndex(origin) {
-    if (origin) await this.ctx.storage.put('origin', origin);
-    origin ??= await this.ctx.storage.get('origin');
+    if (origin && origin !== this.origin) {
+      try {
+        if ((await this.ctx.storage.get('origin')) !== origin) await this.ctx.storage.put('origin', origin);
+      } catch (err) {
+        console.warn('[hub] saving origin failed:', err.message);
+      }
+    }
+    if (origin) this.origin = origin;
+    origin ??= this.origin ?? await this.ctx.storage.get('origin');
     if (!origin) return;
     if (this.indexLoadedAt && Date.now() - this.indexLoadedAt < INDEX_REFRESH_MS) return;
     this.indexLoadedAt = Date.now();
@@ -127,7 +142,7 @@ export class TrakzHub extends DurableObject {
     try {
       const rows = this.tracker.exportState();
       const entries = {};
-      for (let i = 0; i * 200 < rows.length; i++) entries[`snap:${i}`] = rows.slice(i * 200, (i + 1) * 200);
+      for (let i = 0; i * 1000 < rows.length; i++) entries[`snap:${i}`] = rows.slice(i * 1000, (i + 1) * 1000);
       await this.ctx.storage.put(entries);
       const old = await this.ctx.storage.list({ prefix: 'snap:' });
       const stale = [...old.keys()].filter((k) => !(k in entries));
@@ -174,6 +189,7 @@ export class TrakzHub extends DurableObject {
     if (Date.now() - this.lastTrustPersist >= TRUST_PERSIST_MS) {
       this.lastTrustPersist = Date.now();
       this.persistTrust();
+      this.persistConsist();
     }
     if (!force && Date.now() - this.lastPersist < PERSIST_MS) return;
     this.lastPersist = Date.now();
@@ -199,7 +215,7 @@ export class TrakzHub extends DurableObject {
   async persistTrust() {
     try {
       const recs = this.trust.exportRecords();
-      const CHUNK = 40; // ~2 KB per record: keeps each value well under the storage size limit
+      const CHUNK = 400; // ~2 KB per record: ~800 KB per value, under the 2 MB limit, few rows written
       const entries = {};
       for (let i = 0; i * CHUNK < recs.length; i++) entries[`trust:${i}`] = recs.slice(i * CHUNK, (i + 1) * CHUNK);
       const old = await this.ctx.storage.list({ prefix: 'trust:' });
@@ -213,9 +229,35 @@ export class TrakzHub extends DurableObject {
     }
   }
 
+  /** All consists in a few large values (written with the TRUST records, not per train per minute). */
+  async persistConsist() {
+    try {
+      const recs = [...this.consist.trains.values()];
+      const CHUNK = 500;
+      const entries = {};
+      for (let i = 0; i * CHUNK < recs.length; i++) entries[`csb:${i}`] = recs.slice(i * CHUNK, (i + 1) * CHUNK);
+      entries['cs-offsets'] = Object.fromEntries(Object.entries(this.consistOffsets || {}).map(([p, o]) => [p, String(o)]));
+      const old = await this.ctx.storage.list({ prefix: 'cs' });
+      const stale = [...old.keys()].filter((k) => !(k in entries));
+      const list = Object.entries(entries);
+      for (let i = 0; i < list.length; i += 100) await this.ctx.storage.put(Object.fromEntries(list.slice(i, i + 100)));
+      for (let i = 0; i < stale.length; i += 128) await this.ctx.storage.delete(stale.slice(i, i + 128));
+    } catch (err) {
+      console.warn('[hub] saving consists failed:', err.message);
+    }
+  }
+
+  async setAlarmSafe() {
+    try {
+      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + WATCHDOG_MS);
+    } catch (err) {
+      console.warn('[hub] setting the watchdog alarm failed:', err.message);
+    }
+  }
+
   async ensureRunning() {
     if (!this.ticker) this.ticker = setInterval(() => this.broadcast(), BROADCAST_MS);
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + WATCHDOG_MS);
+    await this.setAlarmSafe();
     if (this.running) return;
     const { NR_USERNAME: login, NR_PASSWORD: passcode } = this.env;
     if (!login || !passcode) {
@@ -303,7 +345,11 @@ export class TrakzHub extends DurableObject {
     await this.loadIndex();
     await this.ensureRunning();
     if (this.running && Date.now() - this.lastRotate >= (Number(this.env.TRAKZ_ROTATE_MS) || ROTATE_MS)) this.rotate();
-    await this.ctx.storage.setAlarm(Date.now() + WATCHDOG_MS);
+    try {
+      await this.ctx.storage.setAlarm(Date.now() + WATCHDOG_MS);
+    } catch (err) {
+      console.warn('[hub] setting the watchdog alarm failed:', err.message);
+    }
     this.maybeConsist();
   }
 
@@ -356,13 +402,8 @@ export class TrakzHub extends DurableObject {
         if (r.lag === 0n || read >= CONSIST_MAX_RECORDS || Date.now() - t0 > CONSIST_BUDGET_MS) break;
       }
       this.consistOffsets = offsets;
-      const entries = Object.fromEntries([...changed].map(([key, c]) => [`cs:${key}`, c]));
-      const list = Object.entries(entries);
-      for (let i = 0; i < list.length; i += 100) await this.ctx.storage.put(Object.fromEntries(list.slice(i, i + 100)));
-      await this.ctx.storage.put('cs-offsets', Object.fromEntries(Object.entries(offsets).map(([p, o]) => [p, String(o)])));
-      // Keep yesterday's and later (trains running past midnight)
-      const gone = this.consist.prune(new Date(Date.now() - 36 * 3600_000).toISOString().slice(0, 10));
-      for (let i = 0; i < gone.length; i += 128) await this.ctx.storage.delete(gone.slice(i, i + 128).map((x) => `cs:${x}`));
+      // Saved to storage with the TRUST records (persistConsist). Keep yesterday's and later (past midnight)
+      this.consist.prune(new Date(Date.now() - 36 * 3600_000).toISOString().slice(0, 10));
       this.setStatus('consist', 'ok', `${read} messages read, ${changed.size} trains updated, ${skipped} not understood, ${lag ?? '?'} waiting`);
     } catch (err) {
       this.setStatus('consist', 'error', `${err.message} (after: ${step})`);
