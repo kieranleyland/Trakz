@@ -256,9 +256,21 @@ function addLayers() {
       'icon-opacity': ['case', ['get', 'dim'], 0.2, ['get', 'approx'], 0.6, 1],
     },
   });
+  // Beside Trakz Journeys' Departures: a card for each train on the board, as Journeys' maps (name, then time and platform)
+  if (!map.hasImage('lbl-card')) map.addImage('lbl-card', cardImage(dark), { pixelRatio: 2, stretchX: [[24, 40]], stretchY: [[24, 40]], content: [14, 12, 50, 52] });
+  map.addLayer({
+    id: 'train-cards', type: 'symbol', source: 'trains', minzoom: 8, filter: ['has', 'lt'],
+    layout: {
+      'text-field': ['format', ['get', 'lt'], { 'font-scale': 1 }, '\n', {}, ['get', 'ls'], { 'font-scale': 0.86, 'text-color': dark ? '#b4b8be' : '#5c6066' }],
+      'text-font': FONT, 'text-size': 12, 'text-anchor': 'left', 'text-justify': 'left', 'text-offset': [1.6, 0], 'text-line-height': 1.35,
+      'icon-image': 'lbl-card', 'icon-text-fit': 'both', 'icon-text-fit-padding': [5, 9, 6, 9], 'icon-anchor': 'left',
+      'text-optional': false, 'symbol-sort-key': ['case', ['get', 'sel'], 0, 1],
+    },
+    paint: { 'text-color': dark ? '#edebe6' : '#1a1c1e', 'text-opacity': ['case', ['get', 'dim'], 0.4, 1], 'icon-opacity': ['case', ['get', 'dim'], 0.4, 1] },
+  });
   // Zoomed in: headcode (and delay) beside each train
   map.addLayer({
-    id: 'train-labels', type: 'symbol', source: 'trains', minzoom: TRAIN_LABEL_ZOOM,
+    id: 'train-labels', type: 'symbol', source: 'trains', minzoom: TRAIN_LABEL_ZOOM, filter: ['!', ['has', 'lt']],
     layout: {
       'text-field': ['case',
         ['>=', ['get', 'late'], 2], ['concat', ['get', 'descr'], ' +', ['to-string', ['get', 'late']]],
@@ -275,16 +287,29 @@ function addLayers() {
   });
 }
 
+/** A rounded card for map labels (stretched around the text). */
+function cardImage(dark) {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  g.shadowColor = 'rgba(0,0,0,.22)'; g.shadowBlur = 5; g.shadowOffsetY = 1;
+  g.fillStyle = dark ? '#1e2124' : '#ffffff';
+  g.beginPath();
+  g.roundRect(6, 5, 52, 52, 14);
+  g.fill();
+  return g.getImageData(0, 0, 64, 64);
+}
+
 function wireInteractions() {
   const pointer = (on) => () => { map.getCanvas().style.cursor = on ? 'pointer' : ''; };
-  for (const layer of ['trains', 'train-labels', 'stations', 'signals']) {
+  for (const layer of ['trains', 'train-labels', 'train-cards', 'stations', 'signals']) {
     map.on('mouseenter', layer, pointer(true));
     map.on('mouseleave', layer, pointer(false));
   }
   map.on('click', (e) => {
     const pad = 6;
     const box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
-    const layers = ['trains', 'train-labels', 'stations'].filter((l) => map.getLayer(l));
+    const layers = ['trains', 'train-labels', 'train-cards', 'stations'].filter((l) => map.getLayer(l));
     const hits = map.queryRenderedFeatures(box, { layers });
     const train = hits.find((f) => f.layer.id !== 'stations' && !f.properties.dim) || hits.find((f) => f.layer.id !== 'stations');
     if (train) return emit('select-train', { id: train.properties.id, fly: false });
@@ -489,8 +514,18 @@ function featureFor(t, now, nowWall, selId) {
       id: t.id, descr: t.descr, p: punct, color: PUNCTUALITY[punct].color, approx: isApprox(t),
       sel: t.id === selId, dim: !calls, hd: p.hd ?? -1,
       late: Math.max(0, t.details?.variation ?? 0),
+      ...cardOf(t),
     },
   };
+}
+
+/** Beside Trakz Journeys' Departures: the board's label for this train (title and its time here), if it sent one. */
+function cardOf(t) {
+  const L = state.embedFilter?.labels;
+  if (!L?.size) return {};
+  const d = t.details;
+  const v = (d?.uid && d.runDate && L.get(`${d.uid}@${d.runDate}`)) || L.get(`hc:${t.descr}`);
+  return v ? { lt: v[0], ls: v[1] } : {};
 }
 
 const animating = new Set();

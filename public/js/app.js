@@ -58,7 +58,14 @@ if (EMBED) {
     if (m.trakz === 'theme') { document.documentElement.dataset.theme = m.theme === 'dark' ? 'dark' : 'light'; setStyle(m.theme === 'dark' ? 'dark' : 'streets', false); return; }
     if (m.trakz !== 'board') return;
     document.documentElement.classList.remove('embed-layers');
-    state.embedFilter = Array.isArray(m.keys) ? { crs: m.crs, keys: new Set(m.keys), runs: new Map(m.runs || []) } : null;
+    // Labels from the board for its trains (by schedule, or by headcode for a train not linked to one yet)
+    const labels = new Map();
+    for (const r of Array.isArray(m.labels) ? m.labels : []) if (Array.isArray(r) && typeof r[2] === 'string') {
+      const v = [String(r[2]).slice(0, 80), String(r[3] || '').slice(0, 80)];
+      if (typeof r[0] === 'string') labels.set(r[0], v);
+      if (typeof r[1] === 'string' && r[1] && !labels.has(`hc:${r[1]}`)) labels.set(`hc:${r[1]}`, v);
+    }
+    state.embedFilter = Array.isArray(m.keys) ? { crs: m.crs, keys: new Set(m.keys), runs: new Map(m.runs || []), labels } : null;
     if (m.crs && state.stationByCrs?.has(m.crs) && (state.view.type !== 'station' || state.view.crs !== m.crs)) {
       embedCrs = m.crs;
       routeTo({ type: 'station', crs: m.crs }, { push: false, fly: true });
