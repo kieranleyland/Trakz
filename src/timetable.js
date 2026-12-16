@@ -41,6 +41,16 @@ function parseTime(t) {
 }
 
 const weekdayIndex = (date) => (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7; // Mon=0
+const shiftDate = (date, days) => new Date(Date.parse(`${date}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+const dayDiff = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
+// The dates to check an association against: the timetable's, and for one whose other train runs the next or
+// previous day, the days either side too
+const assocDates = (dateSet, off) => {
+  if (!off) return dateSet;
+  const seen = new Set(dateSet.map(({ d }) => d));
+  const more = dateSet.map(({ d }) => shiftDate(d, -off)).filter((d) => !seen.has(d)).map((d) => ({ d, wd: weekdayIndex(d) }));
+  return [...dateSet, ...more];
+};
 
 async function downloadSchedule() {
   const file = path.join(config.dataDir, 'schedule-full.json.gz');
@@ -136,16 +146,18 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     const c = line.charCodeAt(2);
     const obj = JSON.parse(line);
     if (obj.JsonAssociationV1) {
-      // Trains that divide (VV) or join (JJ) on the way, same day only
+      // Trains that divide (VV) or join (JJ) on the way. The date indicator says which day the other train's
+      // schedule is on: S the same day, N the next (a sleeper that divides after midnight), P the day before
       const a = obj.JsonAssociationV1;
       if (a.category !== 'VV' && a.category !== 'JJ') continue;
-      if (a.date_indicator && a.date_indicator !== 'S') continue;
+      const off = a.date_indicator === 'N' ? 1 : a.date_indicator === 'P' ? -1 : 0;
       const start = String(a.assoc_start_date || '').slice(0, 10);
       const end = String(a.assoc_end_date || a.assoc_start_date || '').slice(0, 10);
       const runs = a.assoc_days || '1111111';
-      const applies = dateSet.filter(({ d, wd }) => d >= start && d <= end && runs[wd] === '1').map(({ d }) => d);
+      // The main train's dates: those in range, and (for N and P) the day either side, for the other train's records
+      const applies = assocDates(dateSet, off).filter(({ d, wd }) => d >= start && d <= end && runs[wd] === '1').map(({ d }) => d);
       if (!applies.length) continue;
-      assocs.push({ main: a.main_train_uid, other: a.assoc_train_uid, cat: a.category, tiploc: a.location, stp: a.CIF_stp_indicator, applies });
+      assocs.push({ main: a.main_train_uid, other: a.assoc_train_uid, cat: a.category, tiploc: a.location, stp: a.CIF_stp_indicator, applies, off });
       continue;
     }
     if (obj.TiplocV1) {
@@ -241,41 +253,60 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     return today.filter((r) => r.stp !== 'C').sort((a, b) => PRIORITY[a.stp] - PRIORITY[b.stp])[0] || null;
   };
   const stopsOf = (rec) => rec.calls.filter((c) => c[4] === null || c[4] === undefined);
-  function dayAssoc(date) {
-    // The record that applies: cancellations (C) and overlays (O, N) win over the permanent one (P)
+  // The association records that apply with the main train on mainDate: cancellations (C) and overlays (O, N)
+  // win over the permanent one (P)
+  function picked(mainDate) {
     const pick = new Map();
     const rank = { C: -1, O: 0, N: 1, P: 2 };
     for (const a of assocs) {
-      if (!a.applies.includes(date)) continue;
+      if (!a.applies.includes(mainDate)) continue;
       const k = `${a.main}|${a.other}|${a.tiploc}`;
       const cur = pick.get(k);
       if (!cur || (rank[a.stp] ?? 3) < (rank[cur.stp] ?? 3)) pick.set(k, a);
     }
+    return [...pick.values()].filter((a) => a.stp !== 'C');
+  }
+  // One divide or join, with the main train on mainDate and the other on mainDate + a.off:
+  // [[uid, uidDate, [kind, otherUid, crs, otherEnd]], ...] for both trains, or [] when it can't be placed
+  function relate(a, mainDate) {
+    const otherDate = shiftDate(mainDate, a.off);
+    const m = baseOn(a.main, mainDate);
+    const o = baseOn(a.other, otherDate);
+    if (!m || !o || m.other || o.other) return [];
+    const crs = crsOf(a.tiploc);
+    if (!crs) return [];
+    const ms = stopsOf(m);
+    const os = stopsOf(o);
+    const at = (st) => st.findIndex((c) => c[0] === a.tiploc);
+    if (at(ms) < 0 || at(os) < 0) return [];
+    const M = [a.main, mainDate, ms];
+    const O = [a.other, otherDate, os];
+    const pair = (whole, part, kw, kp, wholeEnd, partEnd) => [
+      [whole[0], whole[1], [kw, part[0], crs, nameOf(partEnd), part[1]]],
+      [part[0], part[1], [kp, whole[0], crs, nameOf(wholeEnd), whole[1]]],
+    ];
+    if (a.cat === 'VV') {
+      // The part that starts here is the one that divides off; the other carries on
+      const [whole, part] = at(os) === 0 ? [M, O] : at(ms) === 0 ? [O, M] : [null, null];
+      if (!whole) return [];
+      return pair(whole, part, 'D', 'd', whole[2][0][0], part[2].at(-1)[0]);
+    }
+    // The part that ends here joins the other
+    const [whole, part] = at(os) === os.length - 1 ? [M, O] : at(ms) === ms.length - 1 ? [O, M] : [null, null];
+    if (!whole) return [];
+    return pair(whole, part, 'J', 'j', whole[2].at(-1)[0], part[2][0][0]);
+  }
+  function dayAssoc(date) {
     const out = {};
-    const add = (uid, row) => { (out[uid] ??= []).push(row); };
-    for (const a of pick.values()) {
-      if (a.stp === 'C') continue;
-      const m = baseOn(a.main, date);
-      const o = baseOn(a.other, date);
-      if (!m || !o || m.other || o.other) continue;
-      const crs = crsOf(a.tiploc);
-      if (!crs) continue;
-      const ms = stopsOf(m);
-      const os = stopsOf(o);
-      const at = (st) => st.findIndex((c) => c[0] === a.tiploc);
-      if (at(ms) < 0 || at(os) < 0) continue;
-      if (a.cat === 'VV') {
-        // The part that starts here is the one that divides off; the other carries on
-        const [whole, part] = at(os) === 0 ? [[a.main, ms], [a.other, os]] : at(ms) === 0 ? [[a.other, os], [a.main, ms]] : [null, null];
-        if (!whole) continue;
-        add(whole[0], ['D', part[0], crs, nameOf(part[1].at(-1)[0])]);
-        add(part[0], ['d', whole[0], crs, nameOf(whole[1][0][0])]);
-      } else {
-        // The part that ends here joins the other
-        const [whole, part] = at(os) === os.length - 1 ? [[a.main, ms], [a.other, os]] : at(ms) === ms.length - 1 ? [[a.other, os], [a.main, ms]] : [null, null];
-        if (!whole) continue;
-        add(whole[0], ['J', part[0], crs, nameOf(part[1][0][0])]);
-        add(part[0], ['j', whole[0], crs, nameOf(whole[1].at(-1)[0])]);
+    // Main train on this date, the day before (its other train runs today: N) or the day after (P)
+    for (const mainDate of [date, shiftDate(date, -1), shiftDate(date, 1)]) {
+      for (const a of picked(mainDate)) {
+        for (const [uid, uidDate, [kind, other, crs, end, otherDate]] of relate(a, mainDate)) {
+          if (uidDate !== date) continue;
+          // A day offset to the other train's date only when it isn't the same day
+          const off = dayDiff(date, otherDate);
+          (out[uid] ??= []).push(off ? [kind, other, crs, end, off] : [kind, other, crs, end]);
+        }
       }
     }
     return out;
