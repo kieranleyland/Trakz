@@ -249,7 +249,11 @@ export class TrustBook {
   prune() {
     const now = this.now();
     for (const [id, r] of this.trains) {
-      if (now - r.received > KEEP_MS || (r.finishedAt && now - r.finishedAt > KEEP_FINISHED_MS)) this.#delete(id);
+      if (now - r.received > KEEP_MS || (r.finishedAt && now - r.finishedAt > KEEP_FINISHED_MS)) {
+        // Kept elsewhere for looking back (the hub archives the day's trains)
+        if (this.onRetire && r.uid && r.runDate && (r.seen || r.cancelled)) this.onRetire(`${r.uid}@${r.runDate}`, this.#view(r));
+        this.#delete(id);
+      }
     }
   }
 
@@ -259,12 +263,18 @@ export class TrustBook {
    */
   lookup(keys) {
     const out = {};
-    const sx = (s) => (s ? String(Number(s)) : null);
     for (const key of keys) {
       const id = key.startsWith('id:') ? key.slice(3) : this.byUid.get(key);
       const r = id && this.trains.get(id);
       if (!r) continue;
-      out[key] = {
+      out[key] = this.#view(r);
+    }
+    return out;
+  }
+
+  #view(r) {
+    const sx = (s) => (s ? String(Number(s)) : null);
+    return {
         cx: r.cancelled ? sx(r.cancelStanox) : null, // cancelled from this STANOX onwards
         co: r.originChanged ? sx(r.originStanox) : null, // now starts here (earlier stops cancelled)
         v: r.variation ?? null,
@@ -277,8 +287,6 @@ export class TrustBook {
         hc: r.headcode,
         seen: r.seen || {},
       };
-    }
-    return out;
   }
 
   /** Find the TRUST record for a TD train (same headcode, nearest last report). */

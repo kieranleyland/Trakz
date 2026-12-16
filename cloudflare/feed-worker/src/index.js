@@ -9,6 +9,7 @@ import { Tracker, compactTrain } from '../../../src/tracker.js';
 import { BerthLearner } from '../../../src/learner.js';
 import { berthNumber } from '../../../src/signalberths.js';
 import { TrustBook, ukWallNow } from '../../../src/trust.js';
+import { TrustHistory } from '../../../src/trusthist.js';
 import { KafkaLite } from '../../../src/kafka-lite.js';
 import { ConsistBook, parseConsist } from '../../../src/consist.js';
 import { locationIndexFromCompact, emptyLocationIndex } from '../../../src/locations.js';
@@ -37,6 +38,9 @@ export class TrakzHub extends DurableObject {
     this.indexLoadedAt = 0;
     this.learner = new BerthLearner();
     this.trust = new TrustBook(this.locations);
+    // Trains that leave memory are kept for looking back (3 run dates), written in a few large values
+    this.hist = new TrustHistory(ctx.storage);
+    this.trust.onRetire = (key, view) => this.hist.add(key, view);
     this.tracker = new Tracker(this.locations, {
       staleMinutes: Number(env.TRAKZ_STALE_MINUTES) || 20,
       learner: this.learner,
@@ -84,6 +88,11 @@ export class TrakzHub extends DurableObject {
         console.warn('[hub] restoring TRUST records failed:', err.message);
       }
       try {
+        console.log(`[hub] look-back index: ${await this.hist.restore()} trains`);
+      } catch (err) {
+        console.warn('[hub] restoring the look-back index failed:', err.message);
+      }
+      try {
         // Trains that were on the map a moment ago (restart recovery)
         const snap = await ctx.storage.list({ prefix: 'snap:' });
         const n = this.tracker.importState([...snap.values()].flat());
@@ -115,6 +124,7 @@ export class TrakzHub extends DurableObject {
       feed: this.feeds.td,
       trust: this.feeds.trust,
       consist: { ...this.feeds.consist, trains: this.consist.trains.size, busy: this.consistBusy, last: this.lastConsist || null, skippedSample: this.consistSkipped || null },
+      history: this.hist.summary(),
       alarm: { last: this.lastAlarm || null, rotated: this.lastRotate || null },
       tracker: this.tracker.summary(),
       locations: { ...this.locations.stats, builtAt: this.locations.builtAt || null },
@@ -203,6 +213,7 @@ export class TrakzHub extends DurableObject {
       this.lastTrustPersist = Date.now();
       this.persistTrust();
       this.persistConsist();
+      this.hist.flush().catch((err) => { this.hist.stats.failed++; console.warn('[hub] saving look-back history failed:', err.message); });
     }
     if (!force && Date.now() - this.lastPersist < PERSIST_MS) return;
     this.lastPersist = Date.now();
@@ -474,7 +485,18 @@ export class TrakzHub extends DurableObject {
     }
     if (url.pathname === '/api/trust') {
       const keys = (url.searchParams.get('keys') || '').split(',').filter(Boolean).slice(0, 600);
-      return json(this.trust.lookup(keys));
+      const out = this.trust.lookup(keys);
+      // Earlier today or yesterday: from the look-back history
+      const missing = keys.filter((k) => !k.startsWith('id:') && !out[k]);
+      if (missing.length) {
+        try {
+          const old = await this.hist.lookup(missing);
+          for (const [k, v] of Object.entries(old)) out[k] = { ...v, past: 1 };
+        } catch (err) {
+          console.warn('[hub] reading look-back history failed:', err.message);
+        }
+      }
+      return json(out);
     }
     return new Response('Not found', { status: 404 });
   }
