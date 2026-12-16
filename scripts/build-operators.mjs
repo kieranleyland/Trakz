@@ -8,6 +8,9 @@
 // uploads/transpennine-formation/*.csv  TransPennine Express planned formation and capacity -> public/data/tp-plan.json
 //   { file, f: [[[unit class, ...], [vehicles, ...], first seats, standard seats, standing, total capacity], ...],
 //     l: { "hc|origin crs|HH:MM": [[day bits mon..sun, from YYYY-MM-DD or "", to YYYY-MM-DD or "", formation index], ...] } }
+// uploads/east-midlands/*.xlsx  East Midlands Railway planned formation and capacity -> public/data/emr-plan.json
+//   { file, plan, from, to, f: [[formation, standard seats, first seats, standing], ...],
+//     l: { "hc|crs|HH:MM": [Monday, Tue-Thu, Friday, Saturday, Sunday formation index or -1] } }
 // uploads/orr/*.ods  ORR Table 1410, station entries and exits a year -> public/data/orr-usage.json
 //   { year, n: stations ranked, s: { CRS: [entries and exits, rank, interchanges] } }
 // Keys are the exact headcode, station and public departure time: nothing is inferred.
@@ -106,6 +109,63 @@ if (tpfFile) {
   writeFileSync('public/data/tp-plan.json', JSON.stringify({ file: tpfFile.split('/').pop(), f, l }));
   console.log(`[tp-plan] ${tpfFile}: ${Object.keys(l).length} trains, ${f.length} formations${skipped ? `, ${skipped} rows skipped` : ''}`);
 } else console.log('[tp-plan] no formations uploaded');
+
+// ---- East Midlands Railway planned formation and capacity (Long Term Plan, at each stop)
+const emrFile = newest('uploads/east-midlands', /\.xlsx$/i);
+if (emrFile) {
+  const norm = (n) => String(n).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+  const byName = new Map(require('uk-railway-stations').map((x) => [norm(x.stationName), x.crsCode]));
+  const sheets = readXlsx(emrFile);
+  // The timetable the file covers, from its title ("EMR Long Term Plan (LTP) : May 2026 - Dec 2026").
+  // GB timetables change on the second Sunday of December and the third Sunday of May (Network Rail's
+  // principal and subsidiary timetable dates), so the plan runs from that Sunday to the day before the next one.
+  const title = (sheets.Introduction || []).flat().find((c) => /long term plan/i.test(String(c || ''))) || '';
+  const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const nthSunday = (y, m, n) => { const d = new Date(Date.UTC(y, m, 1)); d.setUTCDate(1 + ((7 - d.getUTCDay()) % 7) + 7 * (n - 1)); return d; };
+  const change = (mon, y) => (mon === 11 ? nthSunday(y, 11, 2) : mon === 4 ? nthSunday(y, 4, 3) : null);
+  const per = /(\w{3})\w*\s+(\d{4})\s*-\s*(\w{3})\w*\s+(\d{4})/.exec(title);
+  const fromD = per && change(MON.indexOf(per[1].toLowerCase()), Number(per[2]));
+  const toD = per && change(MON.indexOf(per[3].toLowerCase()), Number(per[4]));
+  if (!fromD || !toD) throw new Error(`[emr] can't tell which timetable "${title}" covers`);
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const to = iso(new Date(toD.getTime() - 86_400_000));
+  // Station codes are TIPLOCs, named on the Station_Lookup sheet
+  const tipName = new Map((sheets.Station_Lookup || []).slice(1).map(([t, n]) => [String(t || '').trim(), n]));
+  // Names written differently in the file (Hope and Radcliffe on EMR's routes are the Derbyshire and Nottinghamshire ones)
+  const ALIAS = { lincoln: 'LCN', 'london st pancras': 'STP', thurgaton: 'THU', hope: 'HOP', radcliffe: 'RDF', 'great coats': 'GCT',
+    'thorton abbey': 'TNA', 'newark north gate': 'NNG' };
+  const crsOf = (tip, name) => { const n = norm(name || tipName.get(tip) || ''); return ALIAS[n] || byName.get(n) || null; };
+  const hhmm = (v) => {
+    // Working times run in half minutes; the public time is the whole minute
+    if (typeof v === 'number') { const m = Math.floor(Math.round(v * 2880) / 2) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; }
+    const m = /^(\d\d):(\d\d)/.exec(String(v || '').trim());
+    return m ? `${m[1]}:${m[2]}` : null;
+  };
+  const DAYS = [['MO', /^mo/i], ['TWT', /^twt/i], ['FO', /^fo/i], ['SO', /^so/i], ['SUN', /^sun/i]];
+  const f = []; const fIdx = new Map(); const l = {}; const unknown = new Map();
+  for (const [d, [, re]] of DAYS.entries()) {
+    const name = Object.keys(sheets).find((s) => re.test(s.trim()));
+    if (!name) throw new Error(`[emr] no ${DAYS[d][0]} sheet`);
+    const [head, ...rows] = sheets[name];
+    const col = (n) => { const i = head.findIndex((h) => String(h || '').trim() === n); if (i < 0) throw new Error(`[emr] ${name}: no column "${n}"`); return i; };
+    const C = { hc: col('Train Headcode'), tip: col('Station'), st: col('Station Name'), dep: col('Departure from Station'), fm: col('Booked Formation'),
+      std: col('Standard Seating'), first: col('First Seating'), stand: col('Standard Standing') };
+    for (const r of rows) {
+      const t = hhmm(r[C.dep]);
+      const hc = String(r[C.hc] || '').trim().slice(0, 4);
+      if (!t || !/^\w{4}$/.test(hc) || r[C.fm] === null || r[C.fm] === undefined || r[C.fm] === '') continue;
+      const crs = crsOf(String(r[C.tip] || '').trim(), r[C.st]);
+      if (!crs) { unknown.set(r[C.st], (unknown.get(r[C.st]) || 0) + 1); continue; }
+      const fm = [String(r[C.fm]), Number(r[C.std]) || 0, Number(r[C.first]) || 0, Number(r[C.stand]) || 0];
+      const fk = fm.join('|');
+      if (!fIdx.has(fk)) { fIdx.set(fk, f.length); f.push(fm); }
+      (l[`${hc}|${crs}|${t}`] ??= [-1, -1, -1, -1, -1])[d] = fIdx.get(fk);
+    }
+  }
+  writeFileSync('public/data/emr-plan.json', JSON.stringify({ file: emrFile.split('/').pop(), plan: title.replace(/^.*?:\s*/, ''), from: iso(fromD), to, f, l }));
+  console.log(`[emr] ${emrFile}: ${Object.keys(l).length} departures, ${f.length} formations, ${iso(fromD)}..${to}`
+    + (unknown.size ? `; stations not recognised: ${[...unknown.keys()].join(', ')}` : ''));
+} else console.log('[emr] no formations uploaded');
 
 // ---- Southeastern passenger counts (the same "Average Passenger Counts" format as Greater Anglia's)
 //   public/data/se-loads.json { from, to, l: { "hc|crs|HH:MM": [[mon..sun people or null], seats, few-observations day bits] } }

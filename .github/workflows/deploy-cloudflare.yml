@@ -197,7 +197,7 @@ jobs:
       - name: Greater Anglia formations and passenger counts (files uploaded to uploads/greater-anglia)
         run: node scripts/build-ga.mjs uploads/greater-anglia
 
-      - name: TransPennine passenger counts and West Midlands formations (uploads/transpennine, uploads/west-midlands)
+      - name: Other operators: TransPennine, East Midlands, West Midlands, Southeastern, ORR (uploads/*)
         run: node scripts/build-operators.mjs
 
       - name: Build site, location index and timetable
