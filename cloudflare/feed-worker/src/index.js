@@ -38,7 +38,8 @@ export class TrakzHub extends DurableObject {
     this.learner = new BerthLearner();
     this.trust = new TrustBook(this.locations);
     this.trust.onRetire = (key, view) => {
-      try { this.ctx.storage.sql.exec('INSERT OR REPLACE INTO hist (key, d, v) VALUES (?, ?, ?)', key, key.split('@')[1] || '', JSON.stringify(view)); } catch (err) { console.warn('[hub] archiving a train failed:', err.message); }
+      this.histStats ??= { saved: 0, failed: 0, lastError: null };
+      try { this.ctx.storage.sql.exec('INSERT OR REPLACE INTO hist (key, d, v) VALUES (?, ?, ?)', key, key.split('@')[1] || '', JSON.stringify(view)); this.histStats.saved++; } catch (err) { this.histStats.failed++; this.histStats.lastError = err.message; console.warn('[hub] archiving a train failed:', err.message); }
     };
     this.tracker = new Tracker(this.locations, {
       staleMinutes: Number(env.TRAKZ_STALE_MINUTES) || 20,
@@ -103,6 +104,7 @@ export class TrakzHub extends DurableObject {
       alarm: { last: this.lastAlarm || null, rotated: this.lastRotate || null },
       tracker: this.tracker.summary(),
       locations: { ...this.locations.stats, builtAt: this.locations.builtAt || null },
+      archive: { ...(this.histStats || { saved: 0, failed: 0 }), rows: (() => { try { return this.ctx.storage.sql.exec('SELECT COUNT(*) AS n FROM hist').one().n; } catch { return null; } })(), trust: { trains: this.trust.trains.size, linked: this.trust.byUid.size } },
       now: Date.now(),
     };
   }
