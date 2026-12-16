@@ -37,9 +37,6 @@ export class TrakzHub extends DurableObject {
     this.indexLoadedAt = 0;
     this.learner = new BerthLearner();
     this.trust = new TrustBook(this.locations);
-    this.trust.onRetire = (key, view) => {
-      try { this.ctx.storage.sql.exec('INSERT OR REPLACE INTO hist (key, d, v) VALUES (?, ?, ?)', key, key.split('@')[1] || '', JSON.stringify(view)); } catch (err) { console.warn('[hub] archiving a train failed:', err.message); }
-    };
     this.tracker = new Tracker(this.locations, {
       staleMinutes: Number(env.TRAKZ_STALE_MINUTES) || 20,
       learner: this.learner,
@@ -68,8 +65,6 @@ export class TrakzHub extends DurableObject {
       // v2: positions learned before plausibility checks were partly contaminated, so start afresh
       sql.exec('DROP TABLE IF EXISTS learned');
       sql.exec('CREATE TABLE IF NOT EXISTS learned2 (key TEXT PRIMARY KEY, lat REAL, lon REAL, n INTEGER, label TEXT)');
-      // Trains that have finished (or gone quiet): their actual times and cancellations, kept for looking back (yesterday and today)
-      sql.exec('CREATE TABLE IF NOT EXISTS hist (key TEXT PRIMARY KEY, d TEXT, v TEXT)');
       const rows = sql.exec('SELECT key, lat, lon, n, label FROM learned2').toArray();
       this.learner.load(rows.map((r) => [r.key, r.lat, r.lon, r.n, r.label]));
       console.log(`[hub] loaded ${rows.length} learned berth positions`);
@@ -202,11 +197,6 @@ export class TrakzHub extends DurableObject {
 
   // A few large values every 5 minutes (not one row per train) keeps storage writes low.
   async persistTrust() {
-    try {
-      // The archive keeps yesterday and today (the timetable's own range)
-      const old = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
-      this.ctx.storage.sql.exec('DELETE FROM hist WHERE d < ?', old);
-    } catch { /* keep going */ }
     try {
       const recs = this.trust.exportRecords();
       const CHUNK = 40; // ~2 KB per record: keeps each value well under the storage size limit
@@ -430,15 +420,7 @@ export class TrakzHub extends DurableObject {
     }
     if (url.pathname === '/api/trust') {
       const keys = (url.searchParams.get('keys') || '').split(',').filter(Boolean).slice(0, 600);
-      const out = this.trust.lookup(keys);
-      // Earlier today (or this week): from the archive
-      const missing = keys.filter((k) => !k.startsWith('id:') && !out[k]);
-      for (let i = 0; i < missing.length; i += 90) {
-        const part = missing.slice(i, i + 90);
-        const rows = this.ctx.storage.sql.exec(`SELECT key, v FROM hist WHERE key IN (${part.map(() => '?').join(',')})`, ...part).toArray();
-        for (const r of rows) { try { out[r.key] = { ...JSON.parse(r.v), past: 1 }; } catch { /* bad row */ } }
-      }
-      return json(out);
+      return json(this.trust.lookup(keys));
     }
     return new Response('Not found', { status: 404 });
   }
