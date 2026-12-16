@@ -36,6 +36,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
+          set +e # keep watching through errors (an erroring hub is what this is for)
           # Capture the feed worker's events (outcome = exceededMemory / exceededCpu / exception ...)
           (timeout $(( ${{ inputs.watch_minutes }} * 60 + 30 )) npx wrangler tail trakz-feed --format json -c cloudflare/feed-worker/wrangler.toml > /tmp/tail.json 2>/tmp/tail.err &)
           sleep 15
@@ -53,7 +54,9 @@ jobs:
           echo "--- tail: outcomes"
           jq -r '.outcome' /tmp/tail.json 2>/dev/null | sort | uniq -c
           echo "--- tail: non-ok events"
-          jq -c 'select(.outcome != "ok") | {t: (.eventTimestamp/1000 | todate), outcome, exceptions: [.exceptions[]? | .message], logs: [.logs[]? | .message | tostring | .[0:200]]}' /tmp/tail.json 2>/dev/null | head -20
+          jq -c 'select(.outcome != "ok") | {t: (.eventTimestamp/1000 | todate), outcome, exceptions: [.exceptions[]? | .message], logs: [.logs[]? | .message | tostring | .[0:300]]}' /tmp/tail.json 2>/dev/null | head -20
+          echo "--- tail: exceptions (any outcome)"
+          jq -r '.exceptions[]? | "\(.name): \(.message)"' /tmp/tail.json 2>/dev/null | sort | uniq -c | head -20
           echo "--- tail: hub log lines"
           jq -r '.logs[]? | "\(.timestamp/1000 | todate) \(.message | tostring | .[0:200])"' /tmp/tail.json 2>/dev/null | grep -E "hub\]|consist\]|restored|loaded|failed|error" | head -40
           tail -5 /tmp/tail.err
