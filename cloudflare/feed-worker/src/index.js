@@ -75,21 +75,33 @@ export class TrakzHub extends DurableObject {
       this.learner.load(rows.map((r) => [r.key, r.lat, r.lon, r.n, r.label]));
       console.log(`[hub] loaded ${rows.length} learned berth positions`);
       // TRUST records saved before a restart (so trains already running keep their details)
-      const saved = await ctx.storage.list({ prefix: 'trust:' });
-      const records = [...saved.values()].flat();
-      this.trust.importRecords(records);
-      console.log(`[hub] restored ${this.trust.trains.size} TRUST records`);
-      // Trains that were on the map a moment ago (restart recovery)
-      const snap = await ctx.storage.list({ prefix: 'snap:' });
-      const n = this.tracker.importState([...snap.values()].flat());
-      console.log(`[hub] restored ${n} trains from the last snapshot`);
-      const cs = await ctx.storage.list({ prefix: 'cs:' }); // one train per key (older saves)
-      for (const r of cs.values()) this.consist.add(r);
-      const csb = await ctx.storage.list({ prefix: 'csb:' }); // many trains per key
-      for (const list of csb.values()) for (const r of list) this.consist.add(r);
-      const off = await ctx.storage.get('cs-offsets');
-      if (off) this.consistOffsets = Object.fromEntries(Object.entries(off).map(([p, o]) => [p, BigInt(o)]));
-      console.log(`[hub] restored ${this.consist.trains.size} train consists`);
+      try {
+        const saved = await ctx.storage.list({ prefix: 'trust:' });
+        const records = [...saved.values()].flat();
+        this.trust.importRecords(records);
+        console.log(`[hub] restored ${this.trust.trains.size} TRUST records`);
+      } catch (err) {
+        console.warn('[hub] restoring TRUST records failed:', err.message);
+      }
+      try {
+        // Trains that were on the map a moment ago (restart recovery)
+        const snap = await ctx.storage.list({ prefix: 'snap:' });
+        const n = this.tracker.importState([...snap.values()].flat());
+        console.log(`[hub] restored ${n} trains from the last snapshot`);
+      } catch (err) {
+        console.warn('[hub] restoring snapshot failed:', err.message);
+      }
+      try {
+        const cs = await ctx.storage.list({ prefix: 'cs:' }); // one train per key (older saves)
+        for (const r of cs.values()) this.consist.add(r);
+        const csb = await ctx.storage.list({ prefix: 'csb:' }); // many trains per key
+        for (const list of csb.values()) for (const r of list) this.consist.add(r);
+        const off = await ctx.storage.get('cs-offsets');
+        if (off) this.consistOffsets = Object.fromEntries(Object.entries(off).map(([p, o]) => [p, BigInt(o)]));
+        console.log(`[hub] restored ${this.consist.trains.size} train consists`);
+      } catch (err) {
+        console.warn('[hub] restoring consists failed:', err.message);
+      }
     });
   }
 
@@ -119,7 +131,8 @@ export class TrakzHub extends DurableObject {
       }
     }
     if (origin) this.origin = origin;
-    origin ??= this.origin ?? await this.ctx.storage.get('origin');
+    if (!origin && !this.origin) this.origin = await this.ctx.storage.get('origin').catch(() => null);
+    origin ??= this.origin;
     if (!origin) return;
     if (this.indexLoadedAt && Date.now() - this.indexLoadedAt < INDEX_REFRESH_MS) return;
     this.indexLoadedAt = Date.now();
@@ -155,7 +168,7 @@ export class TrakzHub extends DurableObject {
   /** Tie running trains whose TRUST activation was missed to the timetable (every 2 minutes). */
   async linkTrust() {
     try {
-      const origin = await this.ctx.storage.get('origin');
+      const origin = this.origin ?? await this.ctx.storage.get('origin');
       if (!origin) return;
       const wall = ukWallNow();
       for (const d of [wall - 86_400_000, wall].map((t) => new Date(t).toISOString().slice(0, 10))) {
