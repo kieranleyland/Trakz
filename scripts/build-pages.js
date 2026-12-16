@@ -35,7 +35,16 @@ await fs.cp(config.publicDir, dist, { recursive: true });
 const ml = path.join(config.root, 'node_modules', 'maplibre-gl', 'dist');
 await fs.mkdir(path.join(dist, 'vendor', 'maplibre-gl'), { recursive: true });
 for (const f of ['maplibre-gl.js', 'maplibre-gl.css']) await fs.copyFile(path.join(ml, f), path.join(dist, 'vendor', 'maplibre-gl', f));
-await fs.writeFile(path.join(dist, 'config.js'), `window.TRAKZ_CONFIG = ${JSON.stringify({})};\n`);
+// Mapbox (as the site used before): its library and the public token, when MAPBOX_TOKEN is set; without it
+// the map stays on MapLibre with OpenFreeMap. Trakz Journeys reads the token from /data/map.json.
+const mb = path.join(config.root, 'node_modules', 'mapbox-gl', 'dist');
+await fs.mkdir(path.join(dist, 'vendor', 'mapbox-gl'), { recursive: true });
+for (const f of ['mapbox-gl.js', 'mapbox-gl.css']) await fs.copyFile(path.join(mb, f), path.join(dist, 'vendor', 'mapbox-gl', f));
+const token = (process.env.MAPBOX_TOKEN || '').trim();
+if (!token) console.warn('[build] MAPBOX_TOKEN is not set: the map uses OpenFreeMap backgrounds.');
+await fs.writeFile(path.join(dist, 'config.js'), `window.TRAKZ_CONFIG = ${JSON.stringify(token ? { mapboxToken: token } : {})};\n`);
+await fs.mkdir(path.join(dist, 'data'), { recursive: true });
+await fs.writeFile(path.join(dist, 'data', 'map.json'), JSON.stringify(token ? { mapboxToken: token } : {}));
 
 let ref;
 try {

@@ -1,11 +1,19 @@
-/* global maplibregl */
+/* global maplibregl, mapboxgl */
 // Mapbox GL map: background style, stations layer, live trains layer (smoothly animated), trail.
 import { state, emit, isApprox, callsAtSelected, trainVisible } from './state.js';
 import { wallNow, storage, esc, punctualityOf, PUNCTUALITY } from './util.js';
 import { route, pathFn, snapPoint, meters } from './rail.js';
 
-export const STYLES = {
-  // OpenFreeMap (OpenStreetMap data): free, no key
+const cfg0 = window.TRAKZ_CONFIG || {};
+// Mapbox when the site has a Mapbox token (and its library loaded); otherwise MapLibre with OpenFreeMap (free, no key)
+const MB = !!(cfg0.mapboxToken && window.mapboxgl);
+const gl = MB ? window.mapboxgl : window.maplibregl;
+export const STYLES = MB ? {
+  streets: { label: 'Streets', url: 'mapbox://styles/mapbox/streets-v12' },
+  light: { label: 'Light', url: 'mapbox://styles/mapbox/light-v11' },
+  dark: { label: 'Dark', url: 'mapbox://styles/mapbox/dark-v11' },
+  satellite: { label: 'Satellite', url: 'mapbox://styles/mapbox/satellite-streets-v12' },
+} : {
   streets: { label: 'Streets', url: 'https://tiles.openfreemap.org/styles/liberty' },
   light: { label: 'Light', url: 'https://tiles.openfreemap.org/styles/positron' },
   dark: { label: 'Dark', url: 'https://tiles.openfreemap.org/styles/dark' },
@@ -24,7 +32,7 @@ export const SIGNAL_TYPES = {
   B: { label: 'Board / other', color: '#495057' },
 };
 const overlayOn = (k) => storage.get(`trakz.overlay.${k}`, false);
-const FONT = ['Noto Sans Bold']; // a font OpenFreeMap's glyph server has
+const FONT = MB ? ['DIN Pro Bold', 'Arial Unicode MS Bold'] : ['Noto Sans Bold']; // fonts each glyph server has
 
 let map = null;
 let ready = false;
@@ -36,24 +44,26 @@ export const getMap = () => map;
 
 let curStyle = 'streets'; // the background shown now (dark ones get light outlines on the icons)
 export function initMap(container, cfg) {
-  if (!window.maplibregl) throw new Error('Map library failed to load');
+  if (!gl) throw new Error('Map library failed to load');
+  if (MB) gl.accessToken = cfg0.mapboxToken;
   const dark = document.documentElement.dataset.theme === 'dark';
   // Inside Trakz Journeys the background follows its light / dark mode, not a style picked here
   const embed = document.documentElement.classList.contains('embed');
   const want = embed ? (dark ? 'dark' : 'streets') : storage.get('trakz.style', dark ? 'dark' : 'streets');
   const styleKey = STYLES[want] ? want : dark ? 'dark' : 'streets';
   curStyle = styleKey;
-  map = new maplibregl.Map({
+  map = new gl.Map({
     container,
     style: cfg.style || (STYLES[styleKey] || STYLES.streets).url,
     bounds: UK_BOUNDS,
     fitBoundsOptions: { padding: 20 },
     minZoom: 4.5,
-    attributionControl: { compact: true },
+    attributionControl: MB ? true : { compact: true },
+    ...(MB ? { projection: 'mercator' } : {}),
   });
   window.__trakzMap = map; // handle for automated screenshots / debugging
-  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
-  map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: false }, showUserHeading: false }), 'bottom-right');
+  map.addControl(new gl.NavigationControl({ showCompass: false }), 'bottom-right');
+  map.addControl(new gl.GeolocateControl({ positionOptions: { enableHighAccuracy: false }, showUserHeading: false }), 'bottom-right');
   map.on('style.load', () => {
     addLayers();
     ready = true;
@@ -284,7 +294,7 @@ function wireInteractions() {
     const td = !sig && map.getLayer('td-signals') && map.queryRenderedFeatures(box, { layers: ['td-signals'] })[0];
     if (td) {
       const p = td.properties;
-      new maplibregl.Popup({ closeButton: true, maxWidth: '260px' })
+      new gl.Popup({ closeButton: true, maxWidth: '260px' })
         .setLngLat(td.geometry.coordinates)
         .setHTML(`<b>Signal ${esc(p.r)}</b><br><small>Train Describer area ${esc(p.area)}, berth ${esc(p.berth)}. Approximate position, worked out from trains passing it; not yet in OpenStreetMap.</small>`)
         .addTo(map);
@@ -294,7 +304,7 @@ function wireInteractions() {
     if (sig) {
       const p = sig.properties;
       const dir = { f: 'facing forward along the line', b: 'facing backward along the line' }[p.d] || '';
-      new maplibregl.Popup({ closeButton: true, maxWidth: '240px' })
+      new gl.Popup({ closeButton: true, maxWidth: '240px' })
         .setLngLat(sig.geometry.coordinates)
         .setHTML(`<b>${p.r ? `Signal ${esc(p.r)}` : 'Signal (no number mapped)'}</b><br>${esc(SIGNAL_TYPES[p.t]?.label || 'Signal')}${dir ? `<br><small>${dir}</small>` : ''}<br><small>Source: OpenStreetMap</small>`)
         .addTo(map);
@@ -413,6 +423,7 @@ function sendTrains(updates) {
   const src = map.getSource('trains');
   if (!src) return;
   try {
+    if (MB) throw new Error('send the whole set'); // Mapbox's updateData works differently
     src.updateData({ remove: updates.map((f) => f.id), add: updates.filter((f) => f.geometry) });
   } catch {
     src.setData({ type: 'FeatureCollection', features: [...feats.values()] });
@@ -604,7 +615,7 @@ export function flyTo(lon, lat, zoom) {
 
 export function fitStations(points) {
   if (!map || points.length < 2) return;
-  const b = new maplibregl.LngLatBounds();
+  const b = new gl.LngLatBounds();
   for (const p of points) b.extend(p);
   const mobile = innerWidth <= 720;
   map.fitBounds(b, { maxZoom: 12, duration: 900, padding: mobile ? { top: 80, bottom: innerHeight * 0.5, left: 30, right: 30 } : { left: 60, top: 60, right: 60, bottom: 100 } });

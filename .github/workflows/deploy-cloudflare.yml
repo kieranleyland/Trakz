@@ -32,6 +32,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       NR_USERNAME: ${{ secrets.NR_USERNAME }}
       NR_PASSWORD: ${{ secrets.NR_PASSWORD }}
+      MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}
       DARWIN_KAFKA_BROKERS: ${{ secrets.DARWIN_KAFKA_BROKERS }}
       DARWIN_KAFKA_TOPIC: ${{ secrets.DARWIN_KAFKA_TOPIC }}
       DARWIN_KAFKA_USERNAME: ${{ secrets.DARWIN_KAFKA_USERNAME }}
