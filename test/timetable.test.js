@@ -204,6 +204,36 @@ test('a sleeper that divides after midnight: the other part runs on the next day
   assert.equal((await read('2026-11-07', 'st/EDB.json')).rows.find((r) => r[0] === 'S2')[3], 'London Euston');
 });
 
+test('a sleeper that divides where it stops only to divide (1S16 at Edinburgh): three destinations', async () => {
+  const zlib = await import('node:zlib');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'trakz-assoch-'));
+  const L = (type, t, arr, dep) => ({ location_type: type, tiploc_code: t, ...(arr ? { arrival: arr, public_arrival: arr } : {}), ...(dep ? { departure: dep, public_departure: dep } : {}) });
+  const W = (t, arr, dep) => ({ location_type: 'LI', tiploc_code: t, arrival: arr, departure: dep, public_arrival: '0000', public_departure: '0000' });
+  const S = (uid, hc, from, locs) => ({ JsonScheduleV1: { CIF_train_uid: uid, CIF_stp_indicator: 'P', train_status: 'P', atoc_code: 'CS', schedule_start_date: from, schedule_end_date: '2026-11-30', schedule_days_runs: '1111111', schedule_segment: { signalling_id: hc, schedule_location: locs } } });
+  const V = (other) => ({ JsonAssociationV1: { transaction_type: 'Create', main_train_uid: 'H1', assoc_train_uid: other, assoc_start_date: '2026-11-01T00:00:00Z', assoc_end_date: '2026-11-30T00:00:00Z', assoc_days: '1111111', category: 'VV', date_indicator: 'N', location: 'EDINBUR', CIF_stp_indicator: 'P' } });
+  const lines = [
+    { TiplocV1: { tiploc_code: 'EUSTON', crs_code: 'EUS', tps_description: 'LONDON EUSTON' } },
+    { TiplocV1: { tiploc_code: 'EDINBUR', crs_code: 'EDB', tps_description: 'EDINBURGH' } },
+    { TiplocV1: { tiploc_code: 'STIRLNG', crs_code: 'STG', tps_description: 'STIRLING' } },
+    { TiplocV1: { tiploc_code: 'IVRNESS', crs_code: 'INV', tps_description: 'INVERNESS' } },
+    { TiplocV1: { tiploc_code: 'ABRDEEN', crs_code: 'ABD', tps_description: 'ABERDEEN' } },
+    { TiplocV1: { tiploc_code: 'FRTWLM', crs_code: 'FTW', tps_description: 'FORT WILLIAM' } },
+    S('H1', '1S16', '2026-11-01', [L('LO', 'EUSTON', null, '2115'), W('EDINBUR', '0400', '0420'), L('LI', 'STIRLNG', '0459', '0500'), L('LT', 'IVRNESS', '0845', null)]),
+    S('H2', '1A14', '2026-11-02', [L('LO', 'EDINBUR', null, '0439'), L('LT', 'ABRDEEN', '0737', null)]),
+    S('H3', '1Y15', '2026-11-02', [L('LO', 'EDINBUR', null, '0450'), L('LT', 'FRTWLM', '0957', null)]),
+    V('H2'), V('H3'),
+  ];
+  const file = path.join(dir, 's.json.gz');
+  await fs.writeFile(file, zlib.gzipSync(lines.map((l) => JSON.stringify(l)).join('\n')));
+  await buildTimetable({ outDir: dir, dates: ['2026-11-06', '2026-11-07'], stations: loadStations(), file });
+  const read = async (date, f) => JSON.parse(await fs.readFile(path.join(dir, 'tt', date, f), 'utf8'));
+  assert.equal((await read('2026-11-06', 'st/EUS.json')).rows[0][4], 'Inverness, Aberdeen and Fort William');
+  assert.equal((await read('2026-11-06', 'st/STG.json')).rows[0][4], 'Inverness');
+  const as = (await read('2026-11-06', 'assoc.json')).H1.map((r) => r.slice(0, 3)).sort();
+  assert.deepEqual(as, [['D', 'H2', 'EDB'], ['D', 'H3', 'EDB']]);
+  assert.equal((await read('2026-11-07', 'assoc.json')).H2[0][0], 'd');
+});
+
 test('pick up only and set down only stops', async () => {
   const zlib = await import('node:zlib');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'trakz-act-'));

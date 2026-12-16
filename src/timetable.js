@@ -41,6 +41,8 @@ function parseTime(t) {
 }
 
 const weekdayIndex = (date) => (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7; // Mon=0
+// "Inverness, Aberdeen and Fort William"
+const andList = (xs) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 const shiftDate = (date, days) => new Date(Date.parse(`${date}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const dayDiff = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
 // The dates to check an association against: the timetable's, and for one whose other train runs the next or
@@ -278,7 +280,10 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     const ms = stopsOf(m);
     const os = stopsOf(o);
     const at = (st) => st.findIndex((c) => c[0] === a.tiploc);
-    if (at(ms) < 0 || at(os) < 0) return [];
+    // The through train may only stop there to divide or join, without passengers (1S16 Euston to Inverness at
+    // Edinburgh, where its Aberdeen and Fort William parts start): any of its calls counts
+    const onRoute = (rec) => rec.calls.some((c) => c[0] === a.tiploc);
+    if (!onRoute(m) || !onRoute(o)) return [];
     const M = [a.main, mainDate, ms];
     const O = [a.other, otherDate, os];
     const pair = (whole, part, kw, kp, wholeEnd, partEnd) => [
@@ -370,12 +375,14 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
       const ed = nameEdit.get(uid);
       let rowDest = dest;
       let rowOrigin = origin;
-      if (ed?.origin && !ed.from) rowOrigin = ed.origin.join(' and ');
-      if (ed?.dest && !ed.upTo) rowDest = ed.dest.join(' and ');
-      if (ed?.upTo) rowDest = [dest, ...ed.dest].join(' and ');
+      if (ed?.origin && !ed.from) rowOrigin = andList(ed.origin);
+      if (ed?.dest && !ed.upTo) rowDest = andList(ed.dest);
+      if (ed?.upTo) rowDest = andList([dest, ...ed.dest]);
       for (const [tiploc, arr, dep, plat, pass, act] of base.calls) {
         const crs = crsOf(tiploc);
-        if (ed?.from && crs === ed.from) { rowOrigin = [origin, ...ed.origin].join(' and '); }
+        if (ed?.from && crs === ed.from) { rowOrigin = andList([origin, ...ed.origin]); }
+        // Divided where it doesn't stop for passengers: the stations after only see this train's own destination
+        if (ed?.upTo && crs === ed.upTo && pass !== null && pass !== undefined) rowDest = dest;
         calls.push([nameOf(tiploc), crs, arr, dep, plat, pass ?? null, tiplocs.get(tiploc)?.stanox ?? null, ...(act ? [act] : [])]);
         if (base.other === 'F') { other(crs, arr, dep, plat, pass); continue; }
         if (pass !== null && pass !== undefined) { if (!seenCrs.has(crs)) other(crs, null, null, plat, pass); continue; } // passing, not calling
