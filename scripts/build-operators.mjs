@@ -5,6 +5,9 @@
 // uploads/southeastern/*.csv|zip  Southeastern passenger counts -> public/data/se-loads.json (as ga-loads.json)
 // uploads/west-midlands/*.xlsx  West Midlands Trains formations and capacities -> public/data/wmt-plan.json
 //   { file, f: [[formation, vehicles, seats, total capacity], ...], l: { "hc|crs|HH:MM": [weekday, Saturday, Sunday formation index or -1] } }
+// uploads/transpennine-formation/*.csv  TransPennine Express planned formation and capacity -> public/data/tp-plan.json
+//   { file, f: [[[unit class, ...], [vehicles, ...], first seats, standard seats, standing, total capacity], ...],
+//     l: { "hc|origin crs|HH:MM": [[day bits mon..sun, from YYYY-MM-DD or "", to YYYY-MM-DD or "", formation index], ...] } }
 // uploads/orr/*.ods  ORR Table 1410, station entries and exits a year -> public/data/orr-usage.json
 //   { year, n: stations ranked, s: { CRS: [entries and exits, rank, interchanges] } }
 // Keys are the exact headcode, station and public departure time: nothing is inferred.
@@ -68,6 +71,41 @@ if (tpFile) {
   writeFileSync('public/data/tp-loads.json', JSON.stringify({ file: tpFile.split('/').pop(), l }));
   console.log(`[tp] ${tpFile}: ${Object.keys(l).length} departures counted`);
 } else console.log('[tp] no passenger counts uploaded');
+
+// ---- TransPennine Express planned formation and capacity (keyed on where and when the train starts)
+const tpfFile = newest('uploads/transpennine-formation', /\.(csv|zip)$/i);
+if (tpfFile) {
+  const rows = readCsv(tpfFile);
+  const head = rows.shift().map((h) => h.trim());
+  const col = (n) => { const i = head.indexOf(n); if (i < 0) throw new Error(`[tp-plan] no column "${n}"`); return i; };
+  const C = { tt: col('Timetable'), days: col('Days'), hc: col('Headcode'), ot: col('Origin Time'), crs: col('Origin CRS'),
+    u: [col('Unit 1'), col('Unit 2'), col('Unit 3')], v: [col('Unit 1 Vehicles'), col('Unit 2 Vehicles'), col('Unit 3 Vehicles')],
+    first: col('First Seated Capacity'), std: col('Standard Seated Capacity'), stand: col('Overall Standing Capacity'), tot: col('Overall Total Capacity') };
+  // Days as written in the file -> Monday..Sunday bits
+  const DAYBITS = { mondays: 1, tuesdays: 2, wednesdays: 4, thursdays: 8, fridays: 16, saturdays: 32, sundays: 64 };
+  const dayBits = (s) => String(s).toLowerCase().split(/[/,&]| and /).map((d) => d.trim().replace(/s?$/, 's'))
+    .reduce((a, d) => a | (DAYBITS[d] || 0), 0);
+  const isoOf = (dmy) => { const m = /(\d\d)\/(\d\d)\/(\d{4})/.exec(dmy); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
+  const f = []; const fIdx = new Map(); const l = {}; let skipped = 0;
+  for (const r of rows) {
+    const hc = String(r[C.hc] || '').trim().slice(0, 4);
+    const crs = String(r[C.crs] || '').trim();
+    const t = String(r[C.ot] || '').trim().slice(0, 5);
+    const bits = dayBits(r[C.days]);
+    const units = C.u.map((i) => String(r[i] || '').trim()).filter(Boolean);
+    const veh = C.v.map((i) => Number(r[i]) || 0).slice(0, units.length);
+    if (!/^\w{4}$/.test(hc) || !/^[A-Z]{3}$/.test(crs) || !/^\d\d:\d\d$/.test(t) || !bits || !units.length || veh.some((v) => !v)) { skipped++; continue; }
+    const tt = String(r[C.tt] || '');
+    const from = /\bfrom\b/i.test(tt) ? isoOf(tt) : '';
+    const to = /\buntil\b/i.test(tt) ? isoOf(tt) : '';
+    const fm = [units, veh, Number(r[C.first]) || 0, Number(r[C.std]) || 0, Number(r[C.stand]) || 0, Number(r[C.tot]) || 0];
+    const fk = JSON.stringify(fm);
+    if (!fIdx.has(fk)) { fIdx.set(fk, f.length); f.push(fm); }
+    (l[`${hc}|${crs}|${t}`] ??= []).push([bits, from, to, fIdx.get(fk)]);
+  }
+  writeFileSync('public/data/tp-plan.json', JSON.stringify({ file: tpfFile.split('/').pop(), f, l }));
+  console.log(`[tp-plan] ${tpfFile}: ${Object.keys(l).length} trains, ${f.length} formations${skipped ? `, ${skipped} rows skipped` : ''}`);
+} else console.log('[tp-plan] no formations uploaded');
 
 // ---- Southeastern passenger counts (the same "Average Passenger Counts" format as Greater Anglia's)
 //   public/data/se-loads.json { from, to, l: { "hc|crs|HH:MM": [[mon..sun people or null], seats, few-observations day bits] } }
