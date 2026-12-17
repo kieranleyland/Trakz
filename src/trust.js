@@ -280,6 +280,7 @@ export class TrustBook {
         v: r.variation ?? null,
         st: r.variationStatus || null,
         x: r.cancelled ? 1 : 0,
+        cr: r.cancelled ? r.cancelReason || null : null, // Network Rail delay reason code (e.g. "TG")
         t: r.terminated ? 1 : 0,
         last: this.#name(r.lastStanox),
         lt: r.lastTime ?? null,
