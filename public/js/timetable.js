@@ -63,7 +63,7 @@ export async function service(uid, date) {
 }
 
 const hcIndexes = new Map(); // date -> Promise({hc: [[uid, start, end]]})
-const hcIndex = (date) => {
+export const hcIndex = (date) => {
   if (!hcIndexes.has(date)) hcIndexes.set(date, getJSON(`/tt/${date}/hc.json`).catch(() => ({})));
   return hcIndexes.get(date);
 };

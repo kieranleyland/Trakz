@@ -1,7 +1,8 @@
 /* global maplibregl, mapboxgl */
 // Mapbox GL map: background style, stations layer, live trains layer (smoothly animated), trail.
 import { state, emit, isApprox, callsAtSelected, trainVisible } from './state.js';
-import { wallNow, storage, esc, punctualityOf, PUNCTUALITY, getJSON } from './util.js';
+import { wallNow, wallDate, dateWallMs, storage, esc, punctualityOf, PUNCTUALITY, getJSON } from './util.js';
+import { hcIndex } from './timetable.js';
 import { route, pathFn, snapPoint, meters } from './rail.js';
 
 const cfg0 = window.TRAKZ_CONFIG || {};
@@ -539,21 +540,59 @@ function featureFor(t, now, nowWall, selId) {
 // Where each train is going, for its label: the timetable's dest.json for each day ("uid" -> "Inverness, Aberdeen
 // and Fort William"), loaded when the map is first zoomed in far enough to show labels
 const destDays = new Map(); // date -> { uid: destination } (null while loading)
-/** Zoomed in: load the destinations for the days of the trains in view, then redraw the trains. */
+const loadDay = (d) => {
+  if (destDays.has(d)) return;
+  destDays.set(d, null);
+  getJSON(`/tt/${d}/dest.json`).then((x) => { destDays.set(d, x || {}); refreshTrains(); }).catch(() => destDays.set(d, {}));
+};
+// Trains the feed hasn't linked to the timetable: by headcode, when exactly one timetabled train with that
+// headcode is running now (yesterday's or today's). Several, or none: no destination, rather than a guess.
+const byHc = new Map(); // train id -> { uid, date } | null
+let hcBusy = false;
+async function matchByHeadcode(ids) {
+  if (hcBusy) return;
+  hcBusy = true;
+  try {
+    const now = wallNow();
+    const days = [wallDate(now - 86_400_000), wallDate(now)];
+    const idx = await Promise.all(days.map((d) => hcIndex(d)));
+    let changed = false;
+    for (const id of ids) {
+      const t = state.trains.get(id);
+      if (!t) continue;
+      const hits = [];
+      days.forEach((d, n) => {
+        const base = dateWallMs(d);
+        for (const [uid, start, end] of idx[n][t.descr] || []) {
+          if (now >= base + (start - 10) * 60_000 && now <= base + (end + 15) * 60_000) hits.push({ uid, date: d });
+        }
+      });
+      const m = hits.length === 1 ? hits[0] : null;
+      if (m) loadDay(m.date);
+      if (JSON.stringify(byHc.get(id) ?? null) !== JSON.stringify(m)) { byHc.set(id, m); changed = true; }
+    }
+    if (changed) refreshTrains();
+  } finally { hcBusy = false; }
+}
+/** Zoomed in: load where the trains in view are going, then redraw them. */
 function loadDests() {
   if (!ready || state.embedFilter?.labels?.size) return;
-  const days = new Set();
-  for (const t of state.trains.values()) if (t.details?.runDate && !destDays.has(t.details.runDate)) days.add(t.details.runDate);
-  for (const d of days) {
-    destDays.set(d, null);
-    getJSON(`/tt/${d}/dest.json`).then((x) => { destDays.set(d, x || {}); refreshTrains(); }).catch(() => destDays.set(d, {}));
+  const b = map.getBounds();
+  const unlinked = [];
+  for (const t of state.trains.values()) {
+    if (t.lat == null || !b.contains([t.lon, t.lat])) continue;
+    if (t.details?.uid && t.details.runDate) loadDay(t.details.runDate);
+    else if (/^[0-9][A-Z][0-9]{2}$/.test(t.descr || '')) unlinked.push(t.id);
   }
+  if (unlinked.length) matchByHeadcode(unlinked);
 }
 /** The train's label card on the map: "1S22 to Glasgow Central", then how late it is and where it is. */
 function mainCard(t) {
-  const d = t.details;
-  if (!d) return {};
-  const to = d.uid ? destDays.get(d.runDate)?.[d.uid] : null;
+  const d = t.details || {};
+  const link = d.uid ? { uid: d.uid, date: d.runDate } : byHc.get(t.id);
+  const to = link ? destDays.get(link.date)?.[link.uid] : null;
+  // Nothing known but the headcode: the plain headcode label
+  if (!t.details && !to) return {};
   const v = d.variation;
   const state1 = d.cancelled ? 'Cancelled' : v > 0 ? `${v} min late` : v < 0 ? `${-v} min early` : v === 0 ? 'On time' : '';
   const where = t.location ? `near ${t.location}` : '';
