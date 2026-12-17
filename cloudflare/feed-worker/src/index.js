@@ -12,6 +12,10 @@ import { TrustBook, ukWallNow } from '../../../src/trust.js';
 import { TrustHistory } from '../../../src/trusthist.js';
 import { KafkaLite } from '../../../src/kafka-lite.js';
 import { ConsistBook, parseConsist } from '../../../src/consist.js';
+import { gate, settle } from '../../../src/fairuse.js';
+
+// c2c Live Train Formation & Capacity allows 750 requests a month: at most one an hour, capped at 700
+const C2C = { ttlMs: 3_600_000, cap: 700, retryMs: 900_000 };
 import { locationIndexFromCompact, emptyLocationIndex } from '../../../src/locations.js';
 
 const BROADCAST_MS = 2_000;
@@ -494,6 +498,18 @@ export class TrakzHub extends DurableObject {
         if (out.length >= 5000) break;
       }
       return json({ berths: out });
+    }
+    if (url.pathname === '/internal/c2c-gate') {
+      // Not under /api (which is proxied publicly): only reachable through the binding. The Pages function asks here before calling c2c, and posts back what it got
+      const st = await this.ctx.storage.get('c2c').catch(() => null);
+      if (request.method === 'POST') {
+        const body = await request.text();
+        await this.ctx.storage.put('c2c', settle(st, Date.now(), body || null, C2C));
+        return json({ ok: true });
+      }
+      const g = gate(st, Date.now(), C2C);
+      if (g.lease) await this.ctx.storage.put('c2c', g.state);
+      return json({ lease: g.lease, at: g.state.at || null, body: g.state.body || null, used: g.state.n, month: g.state.month });
     }
     if (url.pathname === '/api/consist') {
       const keys = (url.searchParams.get('keys') || '').split(',').filter(Boolean).slice(0, 200);
