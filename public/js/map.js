@@ -60,7 +60,7 @@ export function initMap(container, cfg) {
     fitBoundsOptions: { padding: 20 },
     minZoom: 4.5,
     // Darwin's licence asks for attribution to National Rail; positions come from Network Rail's open data
-    attributionControl: MB ? { customAttribution: 'Train data: National Rail, Network Rail' } : { compact: true, customAttribution: 'Train data: National Rail, Network Rail' },
+    attributionControl: MB ? { customAttribution: 'Train data: National Rail, Network Rail. Contains public sector information licensed under the Open Government Licence v3.0' } : { compact: true, customAttribution: 'Train data: National Rail, Network Rail. Contains public sector information licensed under the Open Government Licence v3.0' },
     ...(MB ? { projection: 'mercator' } : {}),
   });
   window.__trakzMap = map; // handle for automated screenshots / debugging
