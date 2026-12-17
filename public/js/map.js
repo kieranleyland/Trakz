@@ -59,7 +59,8 @@ export function initMap(container, cfg) {
     bounds: UK_BOUNDS,
     fitBoundsOptions: { padding: 20 },
     minZoom: 4.5,
-    attributionControl: MB ? true : { compact: true },
+    // Darwin's licence asks for attribution to National Rail; positions come from Network Rail's open data
+    attributionControl: MB ? { customAttribution: 'Train data: National Rail, Network Rail' } : { compact: true, customAttribution: 'Train data: National Rail, Network Rail' },
     ...(MB ? { projection: 'mercator' } : {}),
   });
   window.__trakzMap = map; // handle for automated screenshots / debugging
