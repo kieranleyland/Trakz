@@ -61,7 +61,11 @@ export class TrakzHub extends DurableObject {
     this.lastRotate = 0;
     this.abort = null;
     this.lastPersist = Date.now();
-    this.lastTrustPersist = Date.now();
+    // First save a minute after starting: an object that keeps getting reset must still save
+    this.lastTrustPersist = Date.now() - TRUST_PERSIST_MS + 60_000;
+    this.alarmAt = null;
+    this.alarmChecked = 0;
+    this.alarmResets = 0;
     this.lastSnapshot = Date.now();
 
     ctx.blockConcurrencyWhile(async () => {
@@ -125,7 +129,7 @@ export class TrakzHub extends DurableObject {
       trust: this.feeds.trust,
       consist: { ...this.feeds.consist, trains: this.consist.trains.size, busy: this.consistBusy, last: this.lastConsist || null, skippedSample: this.consistSkipped || null },
       history: this.hist.summary(),
-      alarm: { last: this.lastAlarm || null, rotated: this.lastRotate || null },
+      alarm: { last: this.lastAlarm || null, next: this.alarmAt, resets: this.alarmResets, rotated: this.lastRotate || null },
       tracker: this.tracker.summary(),
       locations: { ...this.locations.stats, builtAt: this.locations.builtAt || null },
       now: Date.now(),
@@ -271,9 +275,18 @@ export class TrakzHub extends DurableObject {
     }
   }
 
+  /** Make sure the watchdog alarm is scheduled. An alarm stuck in the past (e.g. after failed
+   *  runs while storage writes were refused) never fires again, so it is replaced. */
   async setAlarmSafe() {
+    this.alarmChecked = Date.now();
     try {
-      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + WATCHDOG_MS);
+      const at = await this.ctx.storage.getAlarm();
+      if (at === null || at < Date.now() - 2 * WATCHDOG_MS) {
+        if (at !== null) { this.alarmResets++; console.warn(`[hub] watchdog alarm was stuck at ${new Date(at).toISOString()}; resetting`); }
+        const next = Date.now() + WATCHDOG_MS;
+        await this.ctx.storage.setAlarm(next);
+        this.alarmAt = next;
+      } else this.alarmAt = at;
     } catch (err) {
       console.warn('[hub] setting the watchdog alarm failed:', err.message);
     }
@@ -352,6 +365,7 @@ export class TrakzHub extends DurableObject {
   }
 
   broadcast() {
+    if (Date.now() - this.alarmChecked >= 60_000) this.ctx.waitUntil?.(this.setAlarmSafe());
     this.tracker.prune();
     this.persistLearned();
     const { upserts, removes } = this.tracker.drain();
@@ -370,7 +384,9 @@ export class TrakzHub extends DurableObject {
     await this.ensureRunning();
     if (this.running && Date.now() - this.lastRotate >= (Number(this.env.TRAKZ_ROTATE_MS) || ROTATE_MS)) this.rotate();
     try {
-      await this.ctx.storage.setAlarm(Date.now() + WATCHDOG_MS);
+      const next = Date.now() + WATCHDOG_MS;
+      await this.ctx.storage.setAlarm(next);
+      this.alarmAt = next;
     } catch (err) {
       console.warn('[hub] setting the watchdog alarm failed:', err.message);
     }
