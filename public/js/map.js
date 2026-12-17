@@ -1,9 +1,8 @@
 /* global maplibregl, mapboxgl */
 // Mapbox GL map: background style, stations layer, live trains layer (smoothly animated), trail.
 import { state, emit, isApprox, callsAtSelected, trainVisible } from './state.js';
-import { wallNow, storage, esc, punctualityOf, PUNCTUALITY } from './util.js';
+import { wallNow, storage, esc, punctualityOf, PUNCTUALITY, getJSON } from './util.js';
 import { route, pathFn, snapPoint, meters } from './rail.js';
-import { service } from './timetable.js';
 
 const cfg0 = window.TRAKZ_CONFIG || {};
 // Mapbox when the site has a Mapbox token (and its library loaded); otherwise MapLibre with OpenFreeMap (free, no key)
@@ -70,6 +69,7 @@ export function initMap(container, cfg) {
     ready = true;
     refreshStations();
     refreshTrains();
+    if (map.getZoom() >= TRAIN_LABEL_ZOOM - 0.5) loadDests();
     emit('map-ready');
   });
   map.on('error', (e) => console.warn('[map]', e.error?.message || e));
@@ -536,33 +536,24 @@ function featureFor(t, now, nowWall, selId) {
   };
 }
 
-// Where each train is going, for its label: "uid@date" -> "Glasgow Central and Edinburgh Waverley" ('' unknown, null loading)
-const dests = new Map();
-const andList = (xs) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
-/** Zoomed in: look up the destination of each train in view that hasn't one yet, then redraw those trains. */
+// Where each train is going, for its label: the timetable's dest.json for each day ("uid" -> "Inverness, Aberdeen
+// and Fort William"), loaded when the map is first zoomed in far enough to show labels
+const destDays = new Map(); // date -> { uid: destination } (null while loading)
+/** Zoomed in: load the destinations for the days of the trains in view, then redraw the trains. */
 function loadDests() {
   if (!ready || state.embedFilter?.labels?.size) return;
-  const b = map.getBounds();
-  for (const t of state.trains.values()) {
-    const d = t.details;
-    if (!d?.uid || t.lat == null || !b.contains([t.lon, t.lat])) continue;
-    const key = `${d.uid}@${d.runDate}`;
-    if (dests.has(key)) continue;
-    dests.set(key, null);
-    service(d.uid, d.runDate).then((svc) => {
-      const stops = (svc?.calls || []).filter((c) => !c.isPass);
-      // A train that divides: every part's destination ("Inverness, Aberdeen and Fort William")
-      const parts = (svc?.as || []).filter((r) => r[0] === 'D').map((r) => r[3]);
-      dests.set(key, stops.length ? andList([stops.at(-1).name, ...parts]) : '');
-      if (state.trains.has(t.id)) refreshTrains([t.id]);
-    }).catch(() => dests.set(key, ''));
+  const days = new Set();
+  for (const t of state.trains.values()) if (t.details?.runDate && !destDays.has(t.details.runDate)) days.add(t.details.runDate);
+  for (const d of days) {
+    destDays.set(d, null);
+    getJSON(`/tt/${d}/dest.json`).then((x) => { destDays.set(d, x || {}); refreshTrains(); }).catch(() => destDays.set(d, {}));
   }
 }
 /** The train's label card on the map: "1S22 to Glasgow Central", then how late it is and where it is. */
 function mainCard(t) {
   const d = t.details;
   if (!d) return {};
-  const to = d.uid ? dests.get(`${d.uid}@${d.runDate}`) : null;
+  const to = d.uid ? destDays.get(d.runDate)?.[d.uid] : null;
   const v = d.variation;
   const state1 = d.cancelled ? 'Cancelled' : v > 0 ? `${v} min late` : v < 0 ? `${-v} min early` : v === 0 ? 'On time' : '';
   const where = t.location ? `near ${t.location}` : '';
