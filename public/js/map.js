@@ -3,6 +3,7 @@
 import { state, emit, isApprox, callsAtSelected, trainVisible } from './state.js';
 import { wallNow, storage, esc, punctualityOf, PUNCTUALITY } from './util.js';
 import { route, pathFn, snapPoint, meters } from './rail.js';
+import { service } from './timetable.js';
 
 const cfg0 = window.TRAKZ_CONFIG || {};
 // Mapbox when the site has a Mapbox token (and its library loaded); otherwise MapLibre with OpenFreeMap (free, no key)
@@ -74,6 +75,7 @@ export function initMap(container, cfg) {
   map.on('error', (e) => console.warn('[map]', e.error?.message || e));
   map.on('moveend', () => {
     if (map.getZoom() >= ESTIMATE_ZOOM) queueRefresh();
+    if (map.getZoom() >= TRAIN_LABEL_ZOOM - 0.5) loadDests();
     // Signals layer on but nothing mapped here: say so (OpenStreetMap coverage is patchy)
     if (overlayOn('signals') && map.getZoom() >= 12 && map.getLayer('signals')) {
       loadTdSignals();
@@ -268,9 +270,23 @@ function addLayers() {
     },
     paint: { 'text-color': dark ? '#edebe6' : '#1a1c1e', 'text-opacity': ['case', ['get', 'dim'], 0.4, 1], 'icon-opacity': ['case', ['get', 'dim'], 0.4, 1] },
   });
-  // Zoomed in: headcode (and delay) beside each train
+  // Zoomed in: a card beside each train, as Trakz Journeys' maps: where it's going, then how late and where it is
   map.addLayer({
-    id: 'train-labels', type: 'symbol', source: 'trains', minzoom: TRAIN_LABEL_ZOOM, filter: ['!', ['has', 'lt']],
+    id: 'train-mcards', type: 'symbol', source: 'trains', minzoom: TRAIN_LABEL_ZOOM, filter: ['all', ['!', ['has', 'lt']], ['has', 'mt']],
+    layout: {
+      'text-field': ['case', ['!=', ['get', 'ms'], ''],
+        ['format', ['get', 'mt'], { 'font-scale': 1 }, '\n', {}, ['get', 'ms'], { 'font-scale': 0.86,
+          'text-color': ['case', ['==', ['get', 'p'], 'major'], dark ? '#ff7a70' : '#b3261e', ['==', ['get', 'p'], 'minor'], dark ? '#f0b357' : '#8a5300', dark ? '#a3a7ad' : '#5c6066'] }],
+        ['get', 'mt']],
+      'text-font': FONT, 'text-size': 12, 'text-anchor': 'left', 'text-justify': 'left', 'text-offset': [1.6, 0], 'text-line-height': 1.35, 'text-max-width': 18,
+      'icon-image': 'lbl-card', 'icon-text-fit': 'both', 'icon-text-fit-padding': [5, 9, 6, 9], 'icon-anchor': 'left',
+      'symbol-sort-key': ['case', ['get', 'sel'], 0, 1],
+    },
+    paint: { 'text-color': dark ? '#edebe6' : '#1a1c1e', 'text-opacity': ['case', ['get', 'dim'], 0.4, 1], 'icon-opacity': ['case', ['get', 'dim'], 0.4, 1] },
+  });
+  // Trains with nothing known but their headcode: the headcode beside the train
+  map.addLayer({
+    id: 'train-labels', type: 'symbol', source: 'trains', minzoom: TRAIN_LABEL_ZOOM, filter: ['all', ['!', ['has', 'lt']], ['!', ['has', 'mt']]],
     layout: {
       'text-field': ['case',
         ['>=', ['get', 'late'], 2], ['concat', ['get', 'descr'], ' +', ['to-string', ['get', 'late']]],
@@ -302,14 +318,14 @@ function cardImage(dark) {
 
 function wireInteractions() {
   const pointer = (on) => () => { map.getCanvas().style.cursor = on ? 'pointer' : ''; };
-  for (const layer of ['trains', 'train-labels', 'train-cards', 'stations', 'signals']) {
+  for (const layer of ['trains', 'train-labels', 'train-cards', 'train-mcards', 'stations', 'signals']) {
     map.on('mouseenter', layer, pointer(true));
     map.on('mouseleave', layer, pointer(false));
   }
   map.on('click', (e) => {
     const pad = 6;
     const box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
-    const layers = ['trains', 'train-labels', 'train-cards', 'stations'].filter((l) => map.getLayer(l));
+    const layers = ['trains', 'train-labels', 'train-cards', 'train-mcards', 'stations'].filter((l) => map.getLayer(l));
     const hits = map.queryRenderedFeatures(box, { layers });
     const train = hits.find((f) => f.layer.id !== 'stations' && !f.properties.dim) || hits.find((f) => f.layer.id !== 'stations');
     if (train) return emit('select-train', { id: train.properties.id, fly: false });
@@ -514,9 +530,43 @@ function featureFor(t, now, nowWall, selId) {
       id: t.id, descr: t.descr, p: punct, color: PUNCTUALITY[punct].color, approx: isApprox(t),
       sel: t.id === selId, dim: !calls, hd: p.hd ?? -1,
       late: Math.max(0, t.details?.variation ?? 0),
+      ...mainCard(t),
       ...cardOf(t),
     },
   };
+}
+
+// Where each train is going, for its label: "uid@date" -> "Glasgow Central and Edinburgh Waverley" ('' unknown, null loading)
+const dests = new Map();
+const andList = (xs) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+/** Zoomed in: look up the destination of each train in view that hasn't one yet, then redraw those trains. */
+function loadDests() {
+  if (!ready || state.embedFilter?.labels?.size) return;
+  const b = map.getBounds();
+  for (const t of state.trains.values()) {
+    const d = t.details;
+    if (!d?.uid || t.lat == null || !b.contains([t.lon, t.lat])) continue;
+    const key = `${d.uid}@${d.runDate}`;
+    if (dests.has(key)) continue;
+    dests.set(key, null);
+    service(d.uid, d.runDate).then((svc) => {
+      const stops = (svc?.calls || []).filter((c) => !c.isPass);
+      // A train that divides: every part's destination ("Inverness, Aberdeen and Fort William")
+      const parts = (svc?.as || []).filter((r) => r[0] === 'D').map((r) => r[3]);
+      dests.set(key, stops.length ? andList([stops.at(-1).name, ...parts]) : '');
+      if (state.trains.has(t.id)) refreshTrains([t.id]);
+    }).catch(() => dests.set(key, ''));
+  }
+}
+/** The train's label card on the map: "1S22 to Glasgow Central", then how late it is and where it is. */
+function mainCard(t) {
+  const d = t.details;
+  if (!d) return {};
+  const to = d.uid ? dests.get(`${d.uid}@${d.runDate}`) : null;
+  const v = d.variation;
+  const state1 = d.cancelled ? 'Cancelled' : v > 0 ? `${v} min late` : v < 0 ? `${-v} min early` : v === 0 ? 'On time' : '';
+  const where = t.location ? `near ${t.location}` : '';
+  return { mt: to ? `${t.descr} to ${to}` : t.descr, ms: [state1, where].filter(Boolean).join(' · ') };
 }
 
 /** Beside Trakz Journeys' Departures: the board's label for this train (title and its time here), if it sent one. */

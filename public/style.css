@@ -901,3 +901,32 @@ html.embed.embed-layers .panel { display: block; }
 @media (max-width: 380px) { .tj-btn span { display: none; } }
 /* Inside Trakz Journeys (departures map): no Signals or Layers buttons */
 html.embed .map-tools [data-tool="signals"], html.embed .map-tools [data-tool="layers"] { display: none !important; }
+
+/* The same look as Trakz Journeys (Live lists): warm paper, teal accent, Figtree text with Space Grotesk headings */
+:root[data-design="daylight"] {
+  --md-primary: #0F6B63; --md-on-primary: #fff; --accent: #0F6B63; --accent-ink: #fff;
+  --md-surface: #F3F1EC; --band: #FFFFFF; --card: #FFFFFF; --glass: rgba(255, 255, 255, .97);
+  --md-on-surface: #1A1C1E; --md-on-surface-variant: #5C6066;
+  --md-surface-container-lowest: #FFFFFF; --md-surface-container-low: #F7F5F0; --md-surface-container: #F3F1EC;
+  --md-surface-container-high: #FFFFFF; --md-surface-container-highest: #EEEBE4;
+  --md-outline: #9A958B; --md-outline-variant: #E2DED5;
+  --md-primary-container: #D7EEEA; --md-on-primary-container: #0B3F3A;
+  --md-secondary-container: #EEEBE4; --md-on-secondary-container: #1A1C1E;
+  --ok: #1B7A47; --late: #B3261E; --warn: #8A5300; --amber-bg: #FBEFD5; --amber-ink: #6B4A0B;
+  --font: Figtree, system-ui, -apple-system, "Segoe UI", sans-serif; --font-head: "Space Grotesk", Figtree, system-ui, sans-serif;
+  --radius: 16px; --pill: 6px;
+}
+:root[data-design="daylight"][data-theme="dark"] {
+  --md-primary: #7FD3C8; --md-on-primary: #0B2A27; --accent: #7FD3C8; --accent-ink: #0B2A27;
+  --md-surface: #121416; --band: #1E2124; --card: #1E2124; --glass: rgba(30, 33, 36, .97);
+  --md-on-surface: #EDEBE6; --md-on-surface-variant: #A3A7AD;
+  --md-surface-container-lowest: #121416; --md-surface-container-low: #181B1E; --md-surface-container: #181B1E;
+  --md-surface-container-high: #1E2124; --md-surface-container-highest: #2A2E32;
+  --md-outline: #6E737A; --md-outline-variant: #2E3236;
+  --md-primary-container: #0F3F3A; --md-on-primary-container: #D7EEEA;
+  --md-secondary-container: #2A2E32; --md-on-secondary-container: #EDEBE6;
+  --ok: #5BC28A; --late: #FF7A70; --warn: #F0B357; --amber-bg: #3D2E12; --amber-ink: #F5D9A0;
+}
+[data-design="daylight"] .brand { font: 700 20px/1 var(--font-head); letter-spacing: -.01em; }
+[data-design="daylight"] .panel h1, [data-design="daylight"] .panel h2, [data-design="daylight"] .panel-top h2,
+[data-design="daylight"] .panel-title, [data-design="daylight"] #near-title { font-family: var(--font-head); letter-spacing: -.01em; }

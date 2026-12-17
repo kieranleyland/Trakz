@@ -2,6 +2,14 @@ name: Screenshot live site
 
 on:
   workflow_dispatch:
+    inputs:
+      labels:
+        description: Only the map zoomed in (train labels and the look)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
 
 jobs:
   shots:
@@ -14,13 +22,25 @@ jobs:
       # No system packages needed: falls back to the Google Chrome preinstalled on the runner
       - run: npm i --no-save playwright@1.56.1 && (npx playwright install chromium || true)
       - name: Signals check
+        if: ${{ !inputs.labels }}
         continue-on-error: true
         run: node scripts/signals-check.cjs https://trakz.pages.dev
       - name: Loading performance
+        if: ${{ !inputs.labels }}
         run: node scripts/perf-live.cjs https://trakz.pages.dev
-      - run: node scripts/screenshot-live.cjs https://trakz.pages.dev
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: screenshots
-          path: shots/
+      - if: ${{ !inputs.labels }}
+        run: node scripts/screenshot-live.cjs https://trakz.pages.dev
+      - if: ${{ inputs.labels }}
+        run: node scripts/shot-labels.cjs https://trakz.pages.dev
+      # Saved on the screenshots branch (the artifact storage allowance runs out)
+      - name: Save to the screenshots branch
+        if: always()
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd shots
+          git init -q -b screenshots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -qm "Screenshots of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" screenshots
