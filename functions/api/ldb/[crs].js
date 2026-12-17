@@ -38,7 +38,7 @@ export function compact(j) {
       aa: (s.adhocAlerts || []).map((m) => text(m?.Value ?? m?.value ?? m)).filter(Boolean).slice(0, 3),
       // Coaches: [number, class S/F/M, loading % or null, toilet (Standard / Accessible / None) or null,
       // toilet status (InService / NotInService / Unknown) or null]
-      fm: (s.formation?.coaches || []).map((c) => [c.number || null, /^first/i.test(c.coachClass) ? 'F' : /^mixed/i.test(c.coachClass) ? 'M' : 'S', c.loadingSpecified || Number.isFinite(c.loading) ? c.loading ?? null : null, c.toilet?.value || (typeof c.toilet === 'string' ? c.toilet : null), c.toilet?.status || null]),
+      fm: (s.formation?.coaches || []).map((c) => [c.number || null, /^first/i.test(c.coachClass) ? 'F' : /^mixed/i.test(c.coachClass) ? 'M' : 'S', c.loadingSpecified || Number.isFinite(c.loading) ? c.loading ?? null : null, c.toilet?.value || c.toilet?.Value || c.toilet?.type || (typeof c.toilet === 'string' ? c.toilet : null), c.toilet?.status || null]),
       // Later stops: [crs, name, scheduled, expected, actual, cancelled, coaches]
       cp: (s.subsequentCallingPoints?.[0]?.callingPoint || []).map((c) => [c.crs || null, c.locationName, c.st || null, c.et || null, c.at || null, c.isCancelled ? 1 : 0, c.length || null]),
       // Earlier stops, same shape (actual times where the train has been)
