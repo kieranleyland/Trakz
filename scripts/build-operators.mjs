@@ -11,7 +11,7 @@
 // uploads/east-midlands/*.xlsx  East Midlands Railway planned formation and capacity -> public/data/emr-plan.json
 //   { file, plan, from, to, f: [[formation, standard seats, first seats, standing], ...],
 //     l: { "hc|crs|HH:MM": [Monday, Tue-Thu, Friday, Saturday, Sunday formation index or -1] } }
-// uploads/avanti/*.xlsx  Avanti West Coast train plan -> public/data/avt-plan.json
+// uploads/avanti/*.xlsx  Avanti West Coast train plan: NOT built (internal-use licence), see below
 //   { file, plan, from, to, f: [[[unit class, ...], vehicles, standard seats], ...],
 //     l: { "hc|origin crs|HH:MM": [weekday, Saturday, Sunday formation index, -1 none or -2 two different plans] } }
 // uploads/orr/*.ods  ORR Table 1410, station entries and exits a year -> public/data/orr-usage.json
@@ -171,7 +171,9 @@ if (emrFile) {
 } else console.log('[emr] no formations uploaded');
 
 // ---- Avanti West Coast train plan (booked units, vehicles and standard seats, by where and when the train starts)
-const avtFile = newest('uploads/avanti', /\.xlsx$/i);
+// Not built: the Train Plan's Rail Data Marketplace licence is for internal business purposes only, so it isn't
+// published on the site. (Set to the newest file again only with a licence that allows public use.)
+const avtFile = null;
 if (avtFile) {
   const norm = (n) => String(n).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
   const byName = new Map(require('uk-railway-stations').map((x) => [norm(x.stationName), x.crsCode]));
@@ -217,7 +219,7 @@ if (avtFile) {
     from: iso(fromD), to: iso(new Date(nextD.getTime() - 86_400_000)), f, l }));
   console.log(`[avt] ${avtFile}: ${Object.keys(l).length} trains, ${f.length} formations, ${iso(fromD)}..${iso(new Date(nextD.getTime() - 86_400_000))}`
     + (unknown.size ? `; stations not recognised: ${[...unknown.keys()].join(', ')}` : ''));
-} else console.log('[avt] no train plan uploaded');
+} else console.log('[avt] train plan not published (internal-use licence)');
 
 // ---- Southeastern passenger counts (the same "Average Passenger Counts" format as Greater Anglia's)
 //   public/data/se-loads.json { from, to, l: { "hc|crs|HH:MM": [[mon..sun people or null], seats, few-observations day bits] } }
