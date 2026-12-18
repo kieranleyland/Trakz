@@ -119,8 +119,12 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        // The site closes the page on top, then goes to Home; only Back on Home leaves the app
+        web.evaluateJavascript("window.trakzBack ? window.trakzBack() : null", (v) -> {
+            if ("true".equals(v)) return;
+            if ("null".equals(v) && web.canGoBack()) web.goBack(); // a page without it, such as Trakz's map
+            else finish();
+        });
     }
 
     @Override
