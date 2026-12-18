@@ -95,9 +95,9 @@ final class Track {
             long mins = (l.depW - now) / MIN;
             if (mins > 110 || l.arrived) continue; // the board covers 2 hours ahead
             if (now > l.arrW + (l.arrLate + 60) * MIN) continue;
-            int offset = (int) Math.max(-120, Math.min(110, mins - 10));
+            int offset = (int) Math.max(-120, Math.min(110, mins - 3)); // a short window: a busy station's board is cut at 25 trains
             try {
-                JSONArray s = new JSONObject(get(API + "/api/ldb/" + l.from + "?offset=" + offset + "&window=40")).optJSONArray("s");
+                JSONArray s = new JSONObject(get(API + "/api/ldb/" + l.from + "?offset=" + offset + "&window=7")).optJSONArray("s");
                 JSONObject hit = null;
                 String std = hhmm(l.depW);
                 for (int i = 0; s != null && i < s.length(); i++) {
