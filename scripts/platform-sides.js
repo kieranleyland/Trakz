@@ -31,8 +31,12 @@ async function overpass(q) {
     const url = MIRRORS[i % MIRRORS.length];
     try {
       const res = await fetch(url, { method: 'POST', headers: { 'user-agent': USER_AGENT, 'content-type': 'application/x-www-form-urlencoded' }, body: `data=${encodeURIComponent(q)}`, signal: AbortSignal.timeout(330_000) });
-      if (res.ok) return res.json();
-      console.log(`${new URL(url).host} ${res.status}, retrying`);
+      const text = await res.text();
+      let j = null;
+      try { j = JSON.parse(text); } catch {}
+      // Overpass can answer 200 with an XML error, or JSON cut short with a runtime error in remark
+      if (res.ok && j && !/error/i.test(j.remark || '')) return j;
+      console.log(`${new URL(url).host} ${res.status}${j?.remark ? ` ${j.remark.slice(0, 80)}` : j ? '' : ' not JSON'}, retrying`);
     } catch (e) { console.log(`${new URL(url).host} ${e.message}, retrying`); }
     await new Promise((r) => setTimeout(r, 10_000 * (i + 1)));
   }
