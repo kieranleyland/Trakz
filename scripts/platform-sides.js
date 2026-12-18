@@ -6,7 +6,7 @@
 //   node scripts/platform-sides.js [out.json]  ->  { CRS: { platform: [bearingDeg, 'L' | 'R' | 'B'] } }
 import fs from 'node:fs/promises';
 
-const OVERPASS = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter';
+const MIRRORS = process.env.OVERPASS_URL ? [process.env.OVERPASS_URL] : ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const USER_AGENT = 'Trakz/0.1 (UK train times; https://github.com/kieranleyland/trakz)';
 const OUT = process.argv[2] || 'public/data/sides.json';
 const NEAR_STATION_M = 700; // platforms and tracks this close to a station's point belong to it
@@ -27,21 +27,27 @@ function segDist(p, a, b) {
 const refs = (s) => String(s || '').split(/\s*[;,/]\s*|\s+and\s+|\s*&\s*/i).map((x) => x.trim().toUpperCase()).filter(Boolean);
 
 async function overpass(q) {
-  for (let i = 0; i < 4; i++) {
-    const res = await fetch(OVERPASS, { method: 'POST', headers: { 'user-agent': USER_AGENT, 'content-type': 'application/x-www-form-urlencoded' }, body: `data=${encodeURIComponent(q)}` });
-    if (res.ok) return res.json();
-    console.log(`overpass ${res.status}, retrying`);
-    await new Promise((r) => setTimeout(r, 30_000 * (i + 1)));
+  for (let i = 0; i < 6; i++) {
+    const url = MIRRORS[i % MIRRORS.length];
+    try {
+      const res = await fetch(url, { method: 'POST', headers: { 'user-agent': USER_AGENT, 'content-type': 'application/x-www-form-urlencoded' }, body: `data=${encodeURIComponent(q)}`, signal: AbortSignal.timeout(330_000) });
+      if (res.ok) return res.json();
+      console.log(`${new URL(url).host} ${res.status}, retrying`);
+    } catch (e) { console.log(`${new URL(url).host} ${e.message}, retrying`); }
+    await new Promise((r) => setTimeout(r, 10_000 * (i + 1)));
   }
-  throw new Error('overpass failed');
+  return null;
 }
 
 const stations = await (await fetch('https://trakz.pages.dev/data/stations.json')).json();
 // Tiles of half a degree around the stations we want, one Overpass query each (one query for all of Britain times out)
 const want = stations.filter((st) => Number.isFinite(st.la) && (!ONLY.length || ONLY.includes(st.c)));
 const tiles = [...new Set(want.map((st) => `${Math.floor(st.la * 2) / 2},${Math.floor(st.lo * 2) / 2}`))];
+console.log(`${tiles.length} tiles`);
 const t0 = Date.now();
 const seen = new Map();
+const failed = new Set();
+const tileOf = (st) => `${Math.floor(st.la * 2) / 2},${Math.floor(st.lo * 2) / 2}`;
 for (const [n, tile] of tiles.entries()) {
   const [la, lo] = tile.split(',').map(Number);
   const box = `${la - 0.01},${lo - 0.015},${la + 0.51},${lo + 0.515}`;
@@ -54,6 +60,7 @@ for (const [n, tile] of tiles.entries()) {
 .p out geom;
 way(around.p:15)["railway"~"^(rail|light_rail)$"];
 out geom;`);
+  if (!r) { failed.add(tile); console.log(`tile ${tile} failed, keeping last month's data there`); continue; }
   for (const e of r.elements || []) seen.set(e.id, e);
   if (n % 10 === 9) console.log(`${n + 1}/${tiles.length} tiles`);
   await new Promise((res) => setTimeout(res, 1500));
@@ -150,4 +157,10 @@ for (const st of stations) {
 }
 console.log(`${Object.keys(result).length} stations, ${found} platforms (${skipped} unclear, left out)`);
 for (const c of ['NUN', 'CBG', 'BHM', 'EUS']) console.log(c, JSON.stringify(result[c] || null), 'unclear:', (why[c] || []).join(' '));
+// Where a tile couldn't be fetched, keep what we had
+if (failed.size) {
+  const prev = JSON.parse(await fs.readFile(OUT, 'utf8').catch(() => '{}'));
+  for (const st of want) if (failed.has(tileOf(st)) && prev[st.c]) result[st.c] = prev[st.c];
+}
+if (failed.size > tiles.length / 2) throw new Error(`${failed.size} of ${tiles.length} tiles failed`);
 await fs.writeFile(OUT, JSON.stringify(result));
