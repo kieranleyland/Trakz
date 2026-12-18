@@ -72,8 +72,10 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets b = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime() | WindowInsets.Type.displayCutout());
                 v.setPadding(b.left, b.top, b.right, b.bottom);
-            } else v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            return insets;
+                return WindowInsets.CONSUMED; // handled here: the site mustn't add the same space again
+            }
+            v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            return insets.consumeSystemWindowInsets();
         });
         if (Build.VERSION.SDK_INT < 35) { getWindow().setStatusBarColor(Color.parseColor("#121416")); getWindow().setNavigationBarColor(Color.parseColor("#121416")); }
         setContentView(root);
