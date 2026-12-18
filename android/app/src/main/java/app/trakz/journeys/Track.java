@@ -29,6 +29,14 @@ final class Track {
         boolean known, depX, arrX, delayed, departed, arrived;
         int depLate, arrLate;
         String livePlat = "", reason = "";
+        // Which side the doors open at the stop you get off, by platform (worked out by the site from OpenStreetMap)
+        JSONObject doors = new JSONObject();
+
+        /** "Exit on the left" for the platform you're arriving at, or "" when we don't know. */
+        String exit() {
+            String w = doors.optString(arrPlat == null ? "" : arrPlat.trim().toUpperCase(Locale.UK), "");
+            return w.equals("either") ? "Doors may open on either side" : w.isEmpty() ? "" : "Exit on the " + w;
+        }
 
         String train() { return name() + " to " + dest; }
         /** Operator and headcode, as notifications name the train ("East Midlands Railway 1F35"). */
@@ -76,6 +84,8 @@ final class Track {
                     g.line = l.optString("line");
                     g.plat = l.optString("plat");
                     g.arrPlat = l.optString("arrPlat");
+                    JSONObject d = l.optJSONObject("doors");
+                    if (d != null) g.doors = d;
                     g.depW = l.optLong("depW");
                     g.arrW = l.optLong("arrW");
                     trip.legs.add(g);
@@ -215,7 +225,7 @@ final class Track {
             if (l.tube || l.x()) continue;
             if (now >= l.expArr() - 5 * MIN && now < l.expArr()) {
                 boolean last = k == t.legs.size() - 1;
-                String arr = "Arrival at " + hhmm(l.expArr()) + plat(" on platform ", l.arrPlat) + ".";
+                String arr = "Arrival at " + hhmm(l.expArr()) + plat(" on platform ", l.arrPlat) + "." + (l.exit().isEmpty() ? "" : " " + l.exit() + ".");
                 out.add(new String[] { "c" + k, "1", last ? l.name() + ": arriving at " + l.toName : "Change at " + l.toName, last ? arr : arr + " " + next(t, k + 1, l) });
             }
         }
@@ -231,13 +241,25 @@ final class Track {
         return "Next: " + x.train() + " at " + hhmm(x.expDep()) + plat(" from platform ", x.platNow()) + ", " + Math.max(0, (x.expDep() - from.expArr()) / MIN) + " min to change.";
     }
 
-    /** The pinned notification while you travel: {title, text, progress 0-1000}. */
+    /** The leg you're on, or the next one to catch (legs.size() once you've arrived). */
+    static int current(Trip t, long now) {
+        for (int k = 0; k < t.legs.size(); k++) if (now < t.legs.get(k).expArr()) return k;
+        return t.legs.size();
+    }
+
+    /** How far through a leg (0-1000): 0 until it leaves, by its live times. */
+    static int legProgress(Leg l, long now) {
+        long a = l.expDep(), b = Math.max(a + MIN, l.expArr());
+        if (now <= a) return 0;
+        return (int) Math.min(1000, (now - a) * 1000 / (b - a));
+    }
+
+    /** The pinned notification while you travel: {title, text, leg progress 0-1000}. */
     static String[] now(Trip t, long now) {
-        int total = (int) Math.max(1, (t.legs.get(t.legs.size() - 1).expArr() - t.legs.get(0).expDep()) / 1000);
-        int done = (int) Math.max(0, Math.min(total, (now - t.legs.get(0).expDep()) / 1000));
-        String progress = String.valueOf(now < t.legs.get(0).expDep() ? -1 : done * 1000L / total);
-        for (int k = 0; k < t.legs.size(); k++) {
+        int k = current(t, now);
+        if (k < t.legs.size()) {
             Leg l = t.legs.get(k);
+            String progress = String.valueOf(legProgress(l, now));
             if (now < l.expDep()) {
                 if (l.tube) return new String[] { (l.line.isEmpty() ? "Across" : l.line) + " to " + l.toName, "Leave " + l.fromName + " by " + hhmm(l.depW), progress };
                 String status = l.depX ? "Cancelled" : l.delayed ? "Delayed" : l.depLate > 0 ? "Expected " + hhmm(l.expDep()) : l.known ? "On time" : "";
@@ -245,11 +267,11 @@ final class Track {
                 long mins = (l.expDep() - now) / MIN;
                 return new String[] { hhmm(l.depW) + " " + l.train(), where + (mins <= 60 ? " in " + mins + " min" : " at " + hhmm(l.expDep())) + plat(" · Pl. ", l.platNow()) + (status.isEmpty() ? "" : " · " + status), progress };
             }
-            if (now < l.expArr()) {
-                if (l.tube) return new String[] { (l.line.isEmpty() ? "Across" : l.line) + " to " + l.toName, "Arrive by " + hhmm(l.arrW), progress };
-                String late = l.arrLate > 0 ? " (+" + l.arrLate + ")" : "";
-                return new String[] { "On " + l.train(), "Arrive " + l.toName + " " + hhmm(l.expArr()) + late + plat(" · Pl. ", l.arrPlat), progress };
-            }
+            if (l.tube) return new String[] { (l.line.isEmpty() ? "Across" : l.line) + " to " + l.toName, "Arrive by " + hhmm(l.arrW), progress };
+            String late = l.arrLate > 0 ? " (+" + l.arrLate + ")" : "";
+            String exit = l.expArr() - now <= 5 * MIN ? l.exit() : "";
+            if (!exit.isEmpty()) return new String[] { (k == t.legs.size() - 1 ? "Get off at " : "Change at ") + l.toName + " · " + exit, "Arrive " + hhmm(l.expArr()) + late + plat(" · Pl. ", l.arrPlat) + " · On " + l.name(), progress };
+            return new String[] { "On " + l.train(), "Arrive " + l.toName + " " + hhmm(l.expArr()) + late + plat(" · Pl. ", l.arrPlat), progress };
         }
         Leg last = t.legs.get(t.legs.size() - 1);
         return new String[] { "Arrived at " + last.toName, hhmm(last.expArr()), "1000" };

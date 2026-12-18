@@ -10,21 +10,33 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.DashPathEffect;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.widget.RemoteViews;
 
 import org.json.JSONObject;
 
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * Follows your saved journeys with notifications on, from 15 minutes before the first train until you arrive:
- * a pinned notification with where you are and what's next (with a progress bar), and alerts for delays,
+ * a pinned notification with where you are and what's next (with a bar for the current leg), and alerts for delays,
  * platform changes, connections at risk, cancellations, and when to change or get off.
  */
 public class TrackerService extends Service {
@@ -140,14 +152,35 @@ public class TrackerService extends Service {
         NotificationManager nm = getSystemService(NotificationManager.class);
         String[] s = Track.now(t, now);
         int progress = Integer.parseInt(s[2]);
+        int k = Math.min(Track.current(t, now), t.legs.size() - 1);
+        Track.Leg l = t.legs.get(k);
+        boolean done = Track.current(t, now) >= t.legs.size();
+        String leg = done ? "Journey complete" : t.legs.size() == 1 ? "Direct" : "Leg " + (k + 1) + " of " + t.legs.size();
+        int col = done ? FILL : statusColour(l, now);
+        Bitmap bar = legBar(progress, l.tube, now >= l.expDep(), col);
+        CharSequence text = tint(s[1], col);
+        RemoteViews small = new RemoteViews(getPackageName(), R.layout.notif_journey);
+        small.setTextViewText(R.id.nj_title, s[0]);
+        small.setTextViewText(R.id.nj_text, text);
+        small.setImageViewBitmap(R.id.nj_bar, bar);
+        RemoteViews big = new RemoteViews(getPackageName(), R.layout.notif_journey_big);
+        big.setTextViewText(R.id.nj_leg, leg);
+        big.setTextViewText(R.id.nj_title, s[0]);
+        big.setTextViewText(R.id.nj_text, text);
+        big.setImageViewBitmap(R.id.nj_bar, bar);
+        big.setTextViewText(R.id.nj_from, Track.hhmm(l.expDep()) + " " + l.fromName);
+        big.setTextViewText(R.id.nj_to, l.toName + " " + Track.hhmm(l.expArr()));
         Notification.Builder b = builder(this, CH_LIVE)
                 .setContentTitle(s[0])
-                .setContentText(s[1])
-                .setSubText(t.fromName() + " → " + t.toName())
+                .setContentText(text)
+                .setSubText(leg)
+                .setColor(col)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
+                .setStyle(new Notification.DecoratedCustomViewStyle())
+                .setCustomContentView(small)
+                .setCustomBigContentView(big)
                 .setContentIntent(open(this, t.key));
-        if (progress >= 0) b.setProgress(1000, progress, false);
         nm.notify(ONGOING, b.build());
 
         // Alerts: each told once, again only when it changes (a delay by 5 min more, a new platform)
@@ -174,6 +207,60 @@ public class TrackerService extends Service {
             try { sent.put(t.key, mine); } catch (Exception ignored) { }
             p.edit().putString("sent", sent.toString()).apply();
         }
+    }
+
+    /** The current leg as a bar: start and end stops, filled up to where the train is (by its live times). */
+    static final int FILL = 0xFF2F86D6, GREEN = 0xFF1E9E4A, AMBER = 0xFFE8890C, RED = 0xFFD93025;
+
+    /** Green on time, amber late, red cancelled; blue while there's no live word yet. */
+    static int statusColour(Track.Leg l, long now) {
+        if (l.tube) return FILL;
+        if (l.x()) return RED;
+        int late = now < l.expDep() ? l.depLate : l.arrLate;
+        if (l.delayed || late > 0) return AMBER;
+        return l.known ? GREEN : FILL;
+    }
+
+    /** Colours the status words in the line: On time, Delayed, Expected 12:34, (+5), Cancelled. */
+    static CharSequence tint(String s, int col) {
+        if (col == FILL) return s;
+        SpannableString out = new SpannableString(s);
+        Matcher m = Pattern.compile("On time|Delayed|Cancelled|Expected \\d\\d:\\d\\d|\\(\\+\\d+\\)").matcher(s);
+        while (m.find()) {
+            out.setSpan(new ForegroundColorSpan(col), m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            out.setSpan(new StyleSpan(Typeface.BOLD), m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return out;
+    }
+
+    static Bitmap legBar(int progress, boolean tube, boolean moving, int fill) {
+        int w = 1000, h = 44, y = h / 2, r0 = 12, x0 = r0 + 4, x1 = w - r0 - 4;
+        int rest = 0x66909090;
+        Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bm);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(10);
+        p.setColor(rest);
+        if (tube) p.setPathEffect(new DashPathEffect(new float[] { 18, 14 }, 0));
+        c.drawLine(x0, y, x1, y, p);
+        float at = x0 + (x1 - x0) * progress / 1000f;
+        if (progress > 0) { p.setColor(fill); c.drawLine(x0, y, at, y, p); }
+        p.setPathEffect(null);
+        // Stops at each end
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(progress > 0 ? fill : rest);
+        c.drawCircle(x0, y, 9, p);
+        p.setColor(progress >= 1000 ? fill : rest);
+        c.drawCircle(x1, y, 9, p);
+        // Where you are now
+        if (moving && progress < 1000) {
+            p.setColor(0xFFFFFFFF);
+            c.drawCircle(Math.max(x0, at), y, r0 + 4, p);
+            p.setColor(fill);
+            c.drawCircle(Math.max(x0, at), y, r0, p);
+        }
+        return bm;
     }
 
     // ---- Notifications ----
