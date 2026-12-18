@@ -138,6 +138,14 @@ for (const st of stations) {
     out[ref] = [Math.round(b0), sides.size > 1 ? 'B' : [...sides][0]];
     found += 1;
   }
+  // 5, 5A and 5B are one track: if their sides disagree, the mapping is wrong somewhere, so leave them all out
+  const fam = new Map();
+  for (const [ref, v] of Object.entries(out)) { const n = ref.match(/^\d+/)?.[0]; if (n) fam.set(n, [...(fam.get(n) || []), [ref, v]]); }
+  for (const list of fam.values()) {
+    const b0 = list[0][1][0];
+    const ss = new Set(list.filter(([, v]) => v[1] !== 'B').map(([, v]) => (Math.cos(rad(v[0] - b0)) >= 0 ? v[1] : v[1] === 'L' ? 'R' : 'L')));
+    if (ss.size > 1) for (const [ref] of list) { delete out[ref]; found -= 1; skipped += 1; (why[st.c] ??= []).push(ref); }
+  }
   if (Object.keys(out).length) result[st.c] = out;
 }
 console.log(`${Object.keys(result).length} stations, ${found} platforms (${skipped} unclear, left out)`);
