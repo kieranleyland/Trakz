@@ -37,9 +37,15 @@ async function overpass(q) {
 }
 
 const stations = await (await fetch('https://trakz.pages.dev/data/stations.json')).json();
-const box = '49.8,-8.7,60.95,1.9';
+// Tiles of half a degree around the stations we want, one Overpass query each (one query for all of Britain times out)
+const want = stations.filter((st) => Number.isFinite(st.la) && (!ONLY.length || ONLY.includes(st.c)));
+const tiles = [...new Set(want.map((st) => `${Math.floor(st.la * 2) / 2},${Math.floor(st.lo * 2) / 2}`))];
 const t0 = Date.now();
-const raw = await overpass(`[out:json][timeout:900][maxsize:2147483648];
+const seen = new Map();
+for (const [n, tile] of tiles.entries()) {
+  const [la, lo] = tile.split(',').map(Number);
+  const box = `${la - 0.01},${lo - 0.015},${la + 0.51},${lo + 0.515}`;
+  const r = await overpass(`[out:json][timeout:300];
 (
   way["railway"="platform"]["ref"](${box});
   way["public_transport"="platform"]["train"="yes"]["ref"](${box});
@@ -48,6 +54,11 @@ const raw = await overpass(`[out:json][timeout:900][maxsize:2147483648];
 .p out geom;
 way(around.p:15)["railway"~"^(rail|light_rail)$"];
 out geom;`);
+  for (const e of r.elements || []) seen.set(e.id, e);
+  if (n % 10 === 9) console.log(`${n + 1}/${tiles.length} tiles`);
+  await new Promise((res) => setTimeout(res, 1500));
+}
+const raw = { elements: [...seen.values()] };
 const els = raw.elements || [];
 console.log(`overpass: ${els.length} ways in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 const isPlat = (e) => ['platform', 'platform_edge'].includes(e.tags?.railway) || e.tags?.public_transport === 'platform';
