@@ -27,6 +27,8 @@ public class MainActivity extends Activity {
     static final String SITE = "https://trakz-journeys.pages.dev";
     private static final int ASK_NOTIFY = 1, ASK_PLACE = 2;
     private WebView web;
+    private androidx.swiperefreshlayout.widget.SwipeRefreshLayout pull;
+    private volatile boolean refreshBlocked;
     private GeolocationPermissions.Callback placeCallback;
     private String placeOrigin;
 
@@ -45,6 +47,9 @@ public class MainActivity extends Activity {
         s.setUserAgentString(s.getUserAgentString() + " TrakzJourneysApp/1");
         web.addJavascriptInterface(new Bridge(), "TrakzNative");
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView v, String url) { if (pull != null) pull.setRefreshing(false); }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
@@ -67,7 +72,14 @@ public class MainActivity extends Activity {
         // the site clear of the status and navigation bars (and the keyboard)
         android.widget.FrameLayout root = new android.widget.FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#121416"));
-        root.addView(web, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        // Pull down at the top of a page to reload it (not while you're dragging a map)
+        pull = new androidx.swiperefreshlayout.widget.SwipeRefreshLayout(this);
+        pull.addView(web, new android.view.ViewGroup.LayoutParams(-1, -1));
+        pull.setOnChildScrollUpCallback((parent, child) -> refreshBlocked || web.getScrollY() > 0);
+        pull.setOnRefreshListener(() -> web.reload());
+        pull.setColorSchemeColors(Color.parseColor("#4FD1BD"));
+        pull.setProgressBackgroundColorSchemeColor(Color.parseColor("#1C1F22"));
+        root.addView(pull, new android.widget.FrameLayout.LayoutParams(-1, -1));
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets b = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime() | WindowInsets.Type.displayCutout());
@@ -152,6 +164,10 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public int version() { return 1; }
+
+        /** The site says a touch started on something that drags (a map), so pulling down mustn't reload. */
+        @JavascriptInterface
+        public void holdRefresh(boolean hold) { refreshBlocked = hold; }
 
         /** "Check for updates" on the site's My journeys page. */
         @JavascriptInterface
