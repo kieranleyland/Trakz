@@ -1,4 +1,4 @@
-name: Android app (Trakz Journeys APK)
+name: Android and Wear OS apps (Trakz Journeys APKs)
 on:
   workflow_dispatch:
   push:
@@ -15,12 +15,12 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      - name: Build the signed APK
+      - name: Build the signed APKs (phone and watch)
         working-directory: android
         env: { VERSION_CODE: '${{ github.run_number }}' }
-        run: gradle --no-daemon assembleRelease && cp app/build/outputs/apk/release/app-release.apk ../TrakzJourneys.apk
+        run: gradle --no-daemon assembleRelease && cp app/build/outputs/apk/release/app-release.apk ../TrakzJourneys.apk && cp wear/build/outputs/apk/release/wear-release.apk ../TrakzJourneysWatch.apk
       - name: Publish as the android-latest release
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           gh release delete android-latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create android-latest TrakzJourneys.apk --title "Trakz Journeys for Android (build ${{ github.run_number }})" --notes "Install on Android: download TrakzJourneys.apk and open it (allow installing from this source when asked)."
+          gh release create android-latest TrakzJourneys.apk TrakzJourneysWatch.apk --title "Trakz Journeys for Android and Wear OS (build ${{ github.run_number }})" --notes "Phone: download TrakzJourneys.apk and open it (allow installing from this source when asked). Watch (Wear OS): TrakzJourneysWatch.apk, installed from a computer with adb over Wi-Fi debugging: adb connect <watch-ip>:<port>, then adb install TrakzJourneysWatch.apk."

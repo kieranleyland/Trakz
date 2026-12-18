@@ -1,0 +1,26 @@
+plugins { id 'com.android.application' }
+
+// Trakz Journeys for Wear OS: live departures on the watch (Wear OS has no Chrome, so this one is native)
+android {
+    namespace 'app.trakz.journeys.watch'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.trakz.journeys'
+        minSdk 26
+        targetSdk 34
+        versionCode((System.getenv('VERSION_CODE') ?: '1').toInteger())
+        versionName "1.0.${System.getenv('VERSION_CODE') ?: '1'}"
+    }
+    signingConfigs {
+        release {
+            storeFile file('../app/trakz-release.jks')
+            storePassword 'REMOVED'
+            keyAlias 'trakz'
+            keyPassword 'REMOVED'
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.release }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
