@@ -10,7 +10,6 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
@@ -64,17 +63,21 @@ public class MainActivity extends Activity {
                 requestPermissions(new String[] { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }, ASK_PLACE);
             }
         });
-        // Android 15 draws apps edge to edge: keep the site clear of the status and navigation bars
-        web.setOnApplyWindowInsetsListener((v, insets) -> {
+        // Android 15 draws apps edge to edge, and a WebView ignores its own padding: the frame around it keeps
+        // the site clear of the status and navigation bars (and the keyboard)
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#121416"));
+        root.addView(web, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets b = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+                android.graphics.Insets b = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime() | WindowInsets.Type.displayCutout());
                 v.setPadding(b.left, b.top, b.right, b.bottom);
             } else v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
             return insets;
         });
-        View root = web;
-        root.setBackgroundColor(Color.parseColor("#121416"));
+        if (Build.VERSION.SDK_INT < 35) { getWindow().setStatusBarColor(Color.parseColor("#121416")); getWindow().setNavigationBarColor(Color.parseColor("#121416")); }
         setContentView(root);
+        root.requestApplyInsets();
         if (saved != null) web.restoreState(saved);
         else web.loadUrl(urlFrom(getIntent()));
         TrackerService.channels(this);
