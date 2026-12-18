@@ -20,7 +20,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 /**
- * Trakz Journeys for Android. Screens not yet rebuilt natively come from the website inside the app; the app
+ * Trakz for Android. Screens not yet rebuilt natively come from the website inside the app; the app
  * itself follows your saved journeys (TrackerService) and sends the notifications.
  */
 public class MainActivity extends Activity {

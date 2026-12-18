@@ -39,7 +39,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Trakz Journeys on the watch: your stations, and the live departures from each (National Rail's
+ * Trakz on the watch: your stations, and the live departures from each (National Rail's
  * departure board, the same one the website shows). One screen at a time, scrolled with the crown.
  */
 public class MainActivity extends Activity {
@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
         main.removeCallbacks(refresh);
         list.setTag(null);
         list.removeAllViews();
-        list.addView(title("Trakz Journeys"));
+        list.addView(title("Trakz"));
         String token = prefs.getString("token", null);
         if (token == null) {
             TextView link = button("Link to phone");
@@ -348,7 +348,7 @@ public class MainActivity extends Activity {
         list.setTag("link");
         list.removeAllViews();
         list.addView(title("Link to phone"));
-        list.addView(note("On the phone, open Trakz Journeys, go to My journeys and tap Link a watch. Enter the code here."));
+        list.addView(note("On the phone, open Trakz, go to My journeys and tap Link a watch. Enter the code here."));
         EditText q = new EditText(this);
         q.setHint("6-digit code");
         q.setSingleLine(true);
