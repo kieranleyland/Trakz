@@ -3,6 +3,10 @@ name: Platform sides (OpenStreetMap)
 # Which side of the train each platform is on, for "doors open on the left/right". Monthly, or by hand.
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: 'Station codes to check only, e.g. NUN,CBG (no commit)'
+        required: false
   schedule:
     - cron: '17 4 3 * *'
 
@@ -17,8 +21,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Build public/data/sides.json
+        env: { ONLY: '${{ inputs.only }}' }
         run: node scripts/platform-sides.js public/data/sides.json
       - name: Commit if changed
+        if: ${{ !inputs.only }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

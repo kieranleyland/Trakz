@@ -39,17 +39,20 @@ async function overpass(q) {
 const stations = await (await fetch('https://trakz.pages.dev/data/stations.json')).json();
 const box = '49.8,-8.7,60.95,1.9';
 const t0 = Date.now();
-const raw = await overpass(`[out:json][timeout:900][maxsize:1073741824];
+const raw = await overpass(`[out:json][timeout:900][maxsize:2147483648];
 (
   way["railway"="platform"]["ref"](${box});
   way["public_transport"="platform"]["train"="yes"]["ref"](${box});
-  way["railway"~"^(rail|light_rail)$"]["railway:track_ref"](${box});
-);
+  way["railway"="platform_edge"]["ref"](${box});
+)->.p;
+.p out geom;
+way(around.p:15)["railway"~"^(rail|light_rail)$"];
 out geom;`);
 const els = raw.elements || [];
 console.log(`overpass: ${els.length} ways in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
-const plats = els.filter((e) => e.tags?.railway === 'platform' || e.tags?.public_transport === 'platform');
-const tracks = els.filter((e) => e.tags?.['railway:track_ref'] && e.tags?.railway !== 'platform');
+const isPlat = (e) => ['platform', 'platform_edge'].includes(e.tags?.railway) || e.tags?.public_transport === 'platform';
+const plats = els.filter(isPlat);
+const tracks = els.filter((e) => !isPlat(e) && /^(rail|light_rail)$/.test(e.tags?.railway || '') && !/^(siding|yard|spur)$/.test(e.tags?.service || ''));
 const mid = (e) => { const g = e.geometry; const lat = g.reduce((s, p) => s + p.lat, 0) / g.length; const lon = g.reduce((s, p) => s + p.lon, 0) / g.length; return { lat, lon }; };
 // A coarse grid so each station only looks at what's near it
 const grid = new Map();
@@ -57,44 +60,75 @@ const cell = (lat, lon) => `${Math.floor(lat * 50)},${Math.floor(lon * 30)}`;
 for (const e of [...plats, ...tracks]) { const m = mid(e); e.mid = m; const k = cell(m.lat, m.lon); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(e); }
 const near = (lat, lon) => { const out = []; const a = Math.floor(lat * 50), b = Math.floor(lon * 30); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) out.push(...(grid.get(`${a + i},${b + j}`) || [])); return out; };
 
+/** Points every 3 m along a shape's outline. */
+function samples(pts) {
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1], L = dist(a, b), n = Math.max(1, Math.ceil(L / 3));
+    for (let k = 0; k < n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+const MIN_RUN_M = 30; // a platform must run beside the track for this long
+/** Where a platform runs beside a track: which side of the track (by the way's direction) and its bearing there. */
+function beside(p, t) {
+  let l = 0, r = 0, bx = 0, by = 0;
+  for (const q of p.smp) {
+    let best = null;
+    for (let i = 0; i < t.pts.length - 1; i++) { const s = segDist(q, t.pts[i], t.pts[i + 1]); if (!best || s.d < best.d) best = { d: s.d, i, t: s.t }; }
+    if (!best || best.d > TOUCH_M || best.d < 0.5 || best.t <= 0 || best.t >= 1) continue;
+    const a = t.pts[best.i], b = t.pts[best.i + 1];
+    const cross = (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
+    if (cross > 0) l += 1; else r += 1;
+    const L = dist(a, b); bx += (b[0] - a[0]) / L; by += (b[1] - a[1]) / L;
+  }
+  const n = l + r;
+  if (n * 3 < MIN_RUN_M) return null;
+  if (Math.min(l, r) > n * 0.15) return { unclear: true };
+  return { side: l > r ? 'L' : 'R', bearing: ((Math.atan2(bx, by) * 180) / Math.PI + 360) % 360, n };
+}
+
 const result = {};
 let found = 0, skipped = 0;
+const why = {};
 for (const st of stations) {
   if (!Number.isFinite(st.la) || (ONLY.length && !ONLY.includes(st.c))) continue;
   const P = xy(st.la, st.lo);
   const here = near(st.la, st.lo).filter((e) => dist(P(e.mid.lat, e.mid.lon), [0, 0]) <= NEAR_STATION_M);
-  const pf = here.filter((e) => plats.includes(e)).map((e) => ({ refs: refs(e.tags.ref), pts: e.geometry.map((g) => P(g.lat, g.lon)) }));
+  const pf = here.filter((e) => isPlat(e)).map((e) => { const pts = e.geometry.map((g) => P(g.lat, g.lon)); return { refs: refs(e.tags.ref), pts, smp: samples(pts) }; });
   const tr = here.filter((e) => tracks.includes(e)).map((e) => ({ refs: refs(e.tags['railway:track_ref']), pts: e.geometry.map((g) => P(g.lat, g.lon)) }));
   if (!pf.length || !tr.length) continue;
   const out = {};
   for (const ref of new Set(pf.flatMap((p) => p.refs))) {
-    const ts = tr.filter((t) => t.refs.length === 1 && t.refs[0] === ref);
-    const ps = pf.filter((p) => p.refs.includes(ref));
-    // Each platform shape with this number, beside a track with this number: which side, and the track's bearing there
+    const numbered = tr.filter((t) => t.refs.length === 1 && t.refs[0] === ref);
     const hits = [];
-    for (const t of ts) for (const p of ps) {
-      let best = null;
-      for (const q of p.pts) for (let i = 0; i < t.pts.length - 1; i++) {
-        const s = segDist(q, t.pts[i], t.pts[i + 1]);
-        if (!best || s.d < best.d) best = { d: s.d, i };
+    let bad = false;
+    for (const p of pf.filter((x) => x.refs.includes(ref))) {
+      if (numbered.length) {
+        // The track says which platform it serves
+        for (const t of numbered) { const h = beside(p, t); if (h?.unclear) bad = true; else if (h) hits.push(h); }
+      } else if (p.refs.length === 1) {
+        // Tracks not numbered: the platform must run beside just one track, on one side of it
+        const hs = tr.map((t) => beside(p, t)).filter(Boolean);
+        if (hs.some((h) => h.unclear)) { bad = true; continue; }
+        // several touching ways on the same line (way split mid-platform) are fine; tracks on both sides are not
+        const b0 = hs[0]?.bearing;
+        const ss = new Set(hs.map((h) => (Math.cos(rad(h.bearing - b0)) >= 0 ? h.side : h.side === 'L' ? 'R' : 'L')));
+        if (ss.size > 1) { bad = true; continue; }
+        hits.push(...hs);
       }
-      if (!best || best.d > TOUCH_M) continue;
-      const a = t.pts[best.i], b = t.pts[best.i + 1];
-      const c = p.pts.reduce((s, q) => [s[0] + q[0] / p.pts.length, s[1] + q[1] / p.pts.length], [0, 0]);
-      const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-      const bearing = (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI;
-      hits.push({ side: cross > 0 ? 'L' : 'R', bearing: (bearing + 360) % 360 });
     }
     if (!hits.length) continue;
     // All on one side (after lining their bearings up), or both sides; tracks that disagree are left out
     const b0 = hits[0].bearing;
-    const sides = new Set(hits.map((h) => { const same = Math.cos(rad(h.bearing - b0)) >= 0; return same ? h.side : h.side === 'L' ? 'R' : 'L'; }));
-    if (hits.some((h) => Math.abs(Math.cos(rad(h.bearing - b0))) < 0.7)) { skipped += 1; continue; }
+    const sides = new Set(hits.map((h) => (Math.cos(rad(h.bearing - b0)) >= 0 ? h.side : h.side === 'L' ? 'R' : 'L')));
+    if (bad || hits.some((h) => Math.abs(Math.cos(rad(h.bearing - b0))) < 0.7)) { skipped += 1; (why[st.c] ??= []).push(ref); continue; }
     out[ref] = [Math.round(b0), sides.size > 1 ? 'B' : [...sides][0]];
     found += 1;
   }
   if (Object.keys(out).length) result[st.c] = out;
 }
 console.log(`${Object.keys(result).length} stations, ${found} platforms (${skipped} unclear, left out)`);
-for (const c of ['NUN', 'CBG', 'BHM', 'EUS']) console.log(c, JSON.stringify(result[c] || null));
+for (const c of ['NUN', 'CBG', 'BHM', 'EUS']) console.log(c, JSON.stringify(result[c] || null), 'unclear:', (why[c] || []).join(' '));
 await fs.writeFile(OUT, JSON.stringify(result));
