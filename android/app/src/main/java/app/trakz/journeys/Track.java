@@ -30,7 +30,9 @@ final class Track {
         int depLate, arrLate;
         String livePlat = "", reason = "";
 
-        String train() { return hc + " to " + dest; }
+        String train() { return name() + " to " + dest; }
+        /** Operator and headcode, as notifications name the train ("East Midlands Railway 1F35"). */
+        String name() { return op == null || op.isEmpty() ? hc : hc == null || hc.isEmpty() ? op : op + " " + hc; }
         String platNow() { return !livePlat.isEmpty() ? livePlat : plat; }
         boolean x() { return depX || arrX; }
         long expDep() { return tube ? depW : depW + depLate * MIN; }
@@ -193,10 +195,10 @@ final class Track {
             if (l.arrX) out.add(new String[] { "ax" + k, "1", "Trip is not possible", yours + ", the " + hhmm(l.depW) + " " + l.train() + " won't stop at " + l.toName + " today." + why });
             if (l.x()) continue;
             if (now > l.expDep() && now < l.expArr() && l.arrLate >= 5)
-                out.add(new String[] { "a" + k, String.valueOf(l.arrLate / 5), l.hc + ": arrival is delayed by " + l.arrLate + " min.", "Arrival today at " + hhmm(l.expArr()) + " instead of " + hhmm(l.arrW) + " in " + l.toName + "." + why });
+                out.add(new String[] { "a" + k, String.valueOf(l.arrLate / 5), l.name() + ": arrival is delayed by " + l.arrLate + " min.", "Arrival today at " + hhmm(l.expArr()) + " instead of " + hhmm(l.arrW) + " in " + l.toName + "." + why });
             if (now > l.expDep()) continue;
             if (l.depLate >= 5)
-                out.add(new String[] { "d" + k, String.valueOf(l.depLate / 5), l.hc + ": departure is delayed by " + l.depLate + " min.", "Departure today at " + hhmm(l.expDep()) + " instead of " + hhmm(l.depW) + " from " + l.fromName + "." + why });
+                out.add(new String[] { "d" + k, String.valueOf(l.depLate / 5), l.name() + ": departure is delayed by " + l.depLate + " min.", "Departure today at " + hhmm(l.expDep()) + " instead of " + hhmm(l.depW) + " from " + l.fromName + "." + why });
             if (!l.livePlat.isEmpty() && !l.plat.isEmpty() && !l.livePlat.equals(l.plat))
                 out.add(new String[] { "p" + k, l.livePlat, "Your platform has changed", yours + ", the " + l.train() + " leaves " + l.fromName + " today from platform " + l.livePlat + " (instead of " + l.plat + ")." });
             if (missed(t, k))
@@ -214,7 +216,7 @@ final class Track {
             if (now >= l.expArr() - 5 * MIN && now < l.expArr()) {
                 boolean last = k == t.legs.size() - 1;
                 String arr = "Arrival at " + hhmm(l.expArr()) + plat(" on platform ", l.arrPlat) + ".";
-                out.add(new String[] { "c" + k, "1", last ? l.hc + ": arriving at " + l.toName : "Change at " + l.toName, last ? arr : arr + " " + next(t, k + 1, l) });
+                out.add(new String[] { "c" + k, "1", last ? l.name() + ": arriving at " + l.toName : "Change at " + l.toName, last ? arr : arr + " " + next(t, k + 1, l) });
             }
         }
         return out;
