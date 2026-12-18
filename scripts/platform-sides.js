@@ -2,7 +2,8 @@
 // the tracks through stations tagged with the platform they serve (railway:track_ref). For each station and
 // platform we find that track and which side of it the platform lies, against the way's drawing direction.
 // The site turns that into "doors open on the left / right" for the direction the train is going.
-// Only where both are mapped and agree; anything unclear is left out.
+// Only where both are mapped and agree; anything unclear is left out. A third value, when known, says where
+// the ways off the platform are along it: S start, M middle, E end (start to end in the bearing direction).
 //   node scripts/platform-sides.js [out.json]  ->  { CRS: { platform: [bearingDeg, 'L' | 'R' | 'B'] } }
 import fs from 'node:fs/promises';
 
@@ -63,9 +64,13 @@ for (const [n, tile] of tiles.entries()) {
 )->.p;
 .p out geom;
 way(around.p:15)["railway"~"^(rail|light_rail)$"];
-out geom;`);
+out geom;
+way(around.p:4)["highway"~"^(footway|steps|path|pedestrian|corridor|elevator)$"];
+out geom;
+node(around.p:4)["highway"="elevator"];
+out;`);
   if (!r) { failed.add(tile); console.log(`tile ${tile} failed, keeping last month's data there`); continue; }
-  for (const e of r.elements || []) seen.set(e.id, e);
+  for (const e of r.elements || []) seen.set(`${e.type}${e.id}`, e);
   if (n % 10 === 9) console.log(`${n + 1}/${tiles.length} tiles`);
   await new Promise((res) => setTimeout(res, 1500));
 }
@@ -74,12 +79,15 @@ const els = raw.elements || [];
 console.log(`overpass: ${els.length} ways in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 const isPlat = (e) => ['platform', 'platform_edge'].includes(e.tags?.railway) || e.tags?.public_transport === 'platform';
 const plats = els.filter(isPlat);
+// Ways off the platform: footpaths, steps, lifts (to find where the exits are along it)
+const walks = els.filter((e) => e.type === 'way' && /^(footway|steps|path|pedestrian|corridor|elevator)$/.test(e.tags?.highway || '') && e.tags?.railway !== 'platform' && e.tags?.public_transport !== 'platform');
+const lifts = els.filter((e) => e.type === 'node' && e.tags?.highway === 'elevator').map((e) => ({ ...e, geometry: [{ lat: e.lat, lon: e.lon }] }));
 const tracks = els.filter((e) => !isPlat(e) && /^(rail|light_rail)$/.test(e.tags?.railway || '') && !/^(siding|yard|spur)$/.test(e.tags?.service || ''));
 const mid = (e) => { const g = e.geometry; const lat = g.reduce((s, p) => s + p.lat, 0) / g.length; const lon = g.reduce((s, p) => s + p.lon, 0) / g.length; return { lat, lon }; };
 // A coarse grid so each station only looks at what's near it
 const grid = new Map();
 const cell = (lat, lon) => `${Math.floor(lat * 50)},${Math.floor(lon * 30)}`;
-for (const e of [...plats, ...tracks]) { const m = mid(e); e.mid = m; const k = cell(m.lat, m.lon); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(e); }
+for (const e of [...plats, ...tracks, ...walks, ...lifts]) { const m = mid(e); e.mid = m; const k = cell(m.lat, m.lon); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(e); }
 const near = (lat, lon) => { const out = []; const a = Math.floor(lat * 50), b = Math.floor(lon * 30); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) out.push(...(grid.get(`${a + i},${b + j}`) || [])); return out; };
 
 /** Points every 3 m along a shape's outline. */
@@ -111,6 +119,45 @@ function beside(p, t) {
   return { side: l > r ? 'L' : 'R', bearing: ((Math.atan2(bx, by) * 180) / Math.PI + 360) % 360, n };
 }
 
+function inside(q, pts) {
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i], b = pts[j];
+    if ((a[1] > q[1]) !== (b[1] > q[1]) && q[0] < ((b[0] - a[0]) * (q[1] - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+}
+const edgeDist = (q, pts) => { let d = Infinity; for (let i = 0; i < pts.length - 1; i++) d = Math.min(d, segDist(q, pts[i], pts[i + 1]).d); return d; };
+const closed = (pts) => pts.length > 3 && dist(pts[0], pts[pts.length - 1]) < 0.5;
+/** How far a point is from a platform shape (0 inside an area). */
+const offPlat = (q, p) => (closed(p.pts) && inside(q, p.pts) ? 0 : Math.max(0, edgeDist(q, p.pts) - (closed(p.pts) ? 0 : 3)));
+/**
+ * Where the ways off a platform are, along it: S (start), M (middle), E (end), with start and end by the bearing.
+ * Steps and lifts on the platform, and paths that lead off it, are exits. Paths that just run along it are not.
+ */
+function exitsOf(shapes, walksHere, liftsHere, bearing) {
+  const u = [Math.sin(rad(bearing)), Math.cos(rad(bearing))];
+  const zones = new Set();
+  for (const p of shapes) {
+    const pr = p.pts.map((q) => q[0] * u[0] + q[1] * u[1]);
+    const lo = Math.min(...pr), hi = Math.max(...pr);
+    if (hi - lo < 40) continue;
+    const at = (q) => { const f = (q[0] * u[0] + q[1] * u[1] - lo) / (hi - lo); zones.add(f < 1 / 3 ? 'S' : f > 2 / 3 ? 'E' : 'M'); };
+    for (const w of walksHere) {
+      const near = w.pts.map((q) => offPlat(q, p) <= 2);
+      if (!near.some(Boolean)) continue;
+      if (/^(steps|elevator)$/.test(w.kind)) { const q = w.pts.filter((_, i) => near[i]); at([q.reduce((a, b) => a + b[0], 0) / q.length, q.reduce((a, b) => a + b[1], 0) / q.length]); continue; }
+      for (let i = 0; i < w.pts.length; i++) {
+        if (!near[i]) continue;
+        const off = (j) => j >= 0 && j < w.pts.length && !near[j] && offPlat(w.pts[j], p) > 5;
+        if (off(i - 1) || off(i + 1)) at(w.pts[i]);
+      }
+    }
+    for (const q of liftsHere) if (offPlat(q, p) <= 2) at(q);
+  }
+  return ['S', 'M', 'E'].filter((z) => zones.has(z)).join('');
+}
+
 const result = {};
 let found = 0, skipped = 0;
 const why = {};
@@ -119,17 +166,20 @@ for (const st of stations) {
   const P = xy(st.la, st.lo);
   const here = near(st.la, st.lo).filter((e) => dist(P(e.mid.lat, e.mid.lon), [0, 0]) <= NEAR_STATION_M);
   const pf = here.filter((e) => isPlat(e)).map((e) => { const pts = e.geometry.map((g) => P(g.lat, g.lon)); return { refs: refs(e.tags.ref), pts, smp: samples(pts) }; });
+  const wk = here.filter((e) => walks.includes(e)).map((e) => ({ kind: e.tags.highway, pts: e.geometry.map((g) => P(g.lat, g.lon)) }));
+  const lf = here.filter((e) => lifts.includes(e)).map((e) => P(e.lat, e.lon));
   const tr = here.filter((e) => tracks.includes(e)).map((e) => ({ refs: refs(e.tags['railway:track_ref']), pts: e.geometry.map((g) => P(g.lat, g.lon)) }));
   if (!pf.length || !tr.length) continue;
   const out = {};
   for (const ref of new Set(pf.flatMap((p) => p.refs))) {
     const numbered = tr.filter((t) => t.refs.length === 1 && t.refs[0] === ref);
     const hits = [];
+    const used = new Set();
     let bad = false;
     for (const p of pf.filter((x) => x.refs.includes(ref))) {
       if (numbered.length) {
         // The track says which platform it serves
-        for (const t of numbered) { const h = beside(p, t); if (h?.unclear) bad = true; else if (h) hits.push(h); }
+        for (const t of numbered) { const h = beside(p, t); if (h?.unclear) bad = true; else if (h) { hits.push(h); used.add(p); } }
       } else if (p.refs.length === 1) {
         // Tracks not numbered: the platform must run beside just one track, on one side of it
         const hs = tr.map((t) => beside(p, t)).filter(Boolean);
@@ -139,6 +189,7 @@ for (const st of stations) {
         const ss = new Set(hs.map((h) => (Math.cos(rad(h.bearing - b0)) >= 0 ? h.side : h.side === 'L' ? 'R' : 'L')));
         if (ss.size > 1) { bad = true; continue; }
         hits.push(...hs);
+        if (hs.length) used.add(p);
       }
     }
     if (!hits.length) continue;
@@ -147,6 +198,8 @@ for (const st of stations) {
     const sides = new Set(hits.map((h) => (Math.cos(rad(h.bearing - b0)) >= 0 ? h.side : h.side === 'L' ? 'R' : 'L')));
     if (bad || hits.some((h) => Math.abs(Math.cos(rad(h.bearing - b0))) < 0.7)) { skipped += 1; (why[st.c] ??= []).push(ref); continue; }
     out[ref] = [Math.round(b0), sides.size > 1 ? 'B' : [...sides][0]];
+    const ex = exitsOf([...used], wk, lf, b0);
+    if (ex) out[ref].push(ex);
     found += 1;
   }
   // 5, 5A and 5B are one track: if their sides disagree, the mapping is wrong somewhere, so leave them all out
