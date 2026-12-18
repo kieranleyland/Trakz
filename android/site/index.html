@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trakz for Android</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="icon.png">
+<style>
+:root { --bg: #f4f5f6; --card: #fff; --ink: #121416; --soft: #5b6168; --accent: #0f8f7e; --line: #dde0e3; }
+@media (prefers-color-scheme: dark) { :root { --bg: #121416; --card: #1c1f22; --ink: #eef0f1; --soft: #a3a9af; --accent: #4fd1bd; --line: #2c3035; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 560px; margin: 0 auto; padding: 24px 16px 48px; }
+header { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
+header img { width: 56px; height: 56px; border-radius: 50%; }
+h1 { margin: 0; font-size: 24px; line-height: 1.2; }
+header p { margin: 2px 0 0; color: var(--soft); font-size: 14px; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+h2 { margin: 0 0 6px; font-size: 18px; }
+p, li { color: var(--soft); font-size: 15px; }
+ol { padding-left: 20px; margin: 10px 0 0; }
+li { margin-bottom: 8px; }
+li b { color: var(--ink); }
+.btn { display: inline-block; margin-top: 10px; padding: 11px 18px; border-radius: 24px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }
+@media (prefers-color-scheme: dark) { .btn { color: #0b1a18; } }
+small { color: var(--soft); }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="icon.png" alt=""><div><h1>Trakz for Android</h1><p>Build __BUILD__</p></div></header>
+
+  <section>
+    <h2>Phone</h2>
+    <p>Download the app and open it. Android asks you to allow installs from your browser the first time. Once installed, Trakz checks for new builds itself and offers to update.</p>
+    <a class="btn" href="Trakz.apk?b=__BUILD__">Download Trakz.apk</a>
+  </section>
+
+  <section id="watch">
+    <h2>Watch (Wear OS)</h2>
+    <p>Wear OS only installs apps that aren't from the Play Store through debugging. You can do this from your phone; you don't need a computer.</p>
+    <a class="btn" href="TrakzWatch.apk?b=__BUILD__">Download TrakzWatch.apk</a>
+    <ol>
+      <li>Download <b>TrakzWatch.apk</b> on your phone (button above).</li>
+      <li>Install an ADB installer app for watches on your phone from the Play Store, for example <b>Wear Installer 2</b> or <b>Bugjaeger</b>.</li>
+      <li>On the watch: <b>Settings → System → About → Versions</b>, tap <b>Build number</b> seven times to turn on developer options.</li>
+      <li>On the watch: <b>Settings → Developer options</b>, turn on <b>ADB debugging</b> and <b>Wireless debugging</b>. Keep the watch and phone on the same Wi-Fi.</li>
+      <li>Under Wireless debugging, tap <b>Pair new device</b>. Enter the pairing code, IP address and port it shows into the installer app, then connect.</li>
+      <li>In the installer app, choose <b>TrakzWatch.apk</b> from your Downloads and install it.</li>
+      <li>Turn off Wireless debugging on the watch when you're done; it saves battery.</li>
+    </ol>
+    <p>To update the watch app later, repeat steps 1, 5 and 6.</p>
+  </section>
+
+  <small>Built from the Trakz repository on GitHub.</small>
+</main>
+</body>
+</html>

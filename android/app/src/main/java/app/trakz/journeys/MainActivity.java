@@ -102,6 +102,7 @@ public class MainActivity extends Activity {
         super.onResume();
         web.onResume();
         TrackerService.schedule(this); // in the foreground the app may start following a journey that's near
+        Updater.check(this, false);
     }
 
     @Override
@@ -147,5 +148,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public int version() { return 1; }
+
+        /** "Check for updates" on the site's My journeys page. */
+        @JavascriptInterface
+        public void checkUpdate() { runOnUiThread(() -> Updater.check(MainActivity.this, true)); }
     }
 }

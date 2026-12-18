@@ -24,3 +24,16 @@ jobs:
         run: |
           gh release delete android-latest --yes --cleanup-tag 2>/dev/null || true
           gh release create android-latest Trakz.apk TrakzWatch.apk --title "Trakz for Android and Wear OS (build ${{ github.run_number }})" --notes "Phone: download Trakz.apk and open it (allow installing from this source when asked). Watch (Wear OS): TrakzWatch.apk, installed from a computer with adb over Wi-Fi debugging: adb connect <watch-ip>:<port>, then adb install TrakzWatch.apk."
+      - name: Publish to the update page (trakz-app.pages.dev), where the phone app looks for new builds
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          mkdir -p dist && cp android/site/* dist/ && cp Trakz.apk TrakzWatch.apk dist/
+          sed -i "s/__BUILD__/$BUILD/g" dist/index.html
+          printf '{"build":%s,"apk":"Trakz.apk?b=%s","watchApk":"TrakzWatch.apk?b=%s"}' "$BUILD" "$BUILD" "$BUILD" > dist/latest.json
+          cd dist
+          npx -y wrangler@4.148.0 pages project create trakz-app --production-branch main || echo "Pages project already exists"
+          npx -y wrangler@4.148.0 pages deploy . --project-name trakz-app --branch main --commit-dirty=true
+          sleep 20; curl -sS -m 20 https://trakz-app.pages.dev/latest.json; echo
