@@ -32,10 +32,15 @@ final class Track {
         // Which side the doors open at the stop you get off, by platform (worked out by the site from OpenStreetMap)
         JSONObject doors = new JSONObject();
 
-        /** "Exit on the left" for the platform you're arriving at, or "" when we don't know. */
+        JSONObject exits = new JSONObject();
+
+        /** "Exit on the left · way out at the front" for the platform you're arriving at, or "" when we don't know. */
         String exit() {
-            String w = doors.optString(arrPlat == null ? "" : arrPlat.trim().toUpperCase(Locale.UK), "");
-            return w.equals("either") ? "Doors may open on either side" : w.isEmpty() ? "" : "Exit on the " + w;
+            String p = arrPlat == null ? "" : arrPlat.trim().toUpperCase(Locale.UK);
+            String w = doors.optString(p, ""), x = exits.optString(p, "");
+            String d = w.equals("either") ? "Doors may open on either side" : w.isEmpty() ? "" : "Exit on the " + w;
+            if (x.isEmpty()) return d;
+            return d.isEmpty() ? "Way out at the " + x : d + " · way out at the " + x;
         }
 
         String train() { return name() + " to " + dest; }
@@ -86,6 +91,8 @@ final class Track {
                     g.arrPlat = l.optString("arrPlat");
                     JSONObject d = l.optJSONObject("doors");
                     if (d != null) g.doors = d;
+                    JSONObject x = l.optJSONObject("exits");
+                    if (x != null) g.exits = x;
                     g.depW = l.optLong("depW");
                     g.arrW = l.optLong("arrW");
                     trip.legs.add(g);
