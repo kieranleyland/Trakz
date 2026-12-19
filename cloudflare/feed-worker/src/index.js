@@ -343,8 +343,9 @@ export class TrakzHub extends DurableObject {
           passcode: this.env.NR_PASSWORD,
           destination,
           signal,
-          // Alternate client ids so a new connection isn't refused while the old one closes
-          clientId: `trakz-cf-${this.env.NR_USERNAME}-${feed}-${gen % 2}`,
+          // A fresh client id each time: one still held by a connection Network Rail hasn't noticed is gone
+          // (a restarted worker) refuses the new one ("AMQ339009 Exception getting session")
+          clientId: `trakz-cf-${feed}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
           onConnected: () => {
             backoff = 1_000;
             this.setStatus(feed, 'connected', destination);
