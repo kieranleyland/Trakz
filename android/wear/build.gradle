@@ -13,10 +13,10 @@ android {
     }
     signingConfigs {
         release {
-            storeFile file('../app/trakz-release.jks')
-            storePassword 'REMOVED'
+            storeFile file(System.getenv('ANDROID_KEYSTORE') ?: '/nonexistent')
+            storePassword System.getenv('ANDROID_KEY_PASSWORD')
             keyAlias 'trakz'
-            keyPassword 'REMOVED'
+            keyPassword System.getenv('ANDROID_KEY_PASSWORD')
         }
     }
     buildTypes {

@@ -17,8 +17,16 @@ jobs:
         with: { gradle-version: '8.9' }
       - name: Build the signed APKs (phone and watch)
         working-directory: android
-        env: { VERSION_CODE: '${{ github.run_number }}' }
-        run: gradle --no-daemon assembleRelease && cp app/build/outputs/apk/release/app-release.apk ../Trakz.apk && cp wear/build/outputs/apk/release/wear-release.apk ../TrakzWatch.apk
+        env:
+          VERSION_CODE: '${{ github.run_number }}'
+          ANDROID_KEYSTORE_B64: '${{ secrets.ANDROID_KEYSTORE_B64 }}'
+          ANDROID_KEY_PASSWORD: '${{ secrets.ANDROID_KEY_PASSWORD }}'
+          ANDROID_KEYSTORE: '${{ runner.temp }}/trakz-release.jks'
+        run: |
+          # The signing key lives only in the repo's secrets
+          [ -n "$ANDROID_KEYSTORE_B64" ] || { echo "Add the ANDROID_KEYSTORE_B64 and ANDROID_KEY_PASSWORD secrets"; exit 1; }
+          echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$ANDROID_KEYSTORE"
+          gradle --no-daemon assembleRelease && cp app/build/outputs/apk/release/app-release.apk ../Trakz.apk && cp wear/build/outputs/apk/release/wear-release.apk ../TrakzWatch.apk
       - name: Publish as the android-latest release
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
