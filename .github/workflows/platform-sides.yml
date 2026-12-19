@@ -23,10 +23,18 @@ jobs:
       - name: Build public/data/sides.json
         env: { ONLY: '${{ inputs.only }}' }
         run: node scripts/platform-sides.js public/data/sides.json
+      - name: Keep the build
+        if: ${{ !inputs.only }}
+        uses: actions/upload-artifact@v4
+        with: { name: sides, path: public/data/sides.json, retention-days: 7 }
       - name: Commit if changed
         if: ${{ !inputs.only }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add public/data/sides.json
-          git diff --cached --quiet && echo "No change" || (git commit -m "Platform sides from OpenStreetMap" && git push)
+          git diff --cached --quiet && echo "No change" && exit 0
+          git commit -m "Platform sides from OpenStreetMap"
+          # main moves while this runs for hours: put the commit on top of it
+          for i in 1 2 3 4; do git pull --rebase -X theirs origin main && git push && exit 0; sleep $((i * 10)); done
+          exit 1
