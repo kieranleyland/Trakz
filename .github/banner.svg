@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#17142b"/><stop offset="1" stop-color="#0d0c18"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".09"/><stop offset="1" stop-color="#ffffff" stop-opacity=".04"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="520" fill="url(#bg)"/>
+  <!-- tracks across the top -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M-20 150 C 250 150 330 70 600 70 S 950 150 1220 150" stroke="#2c2747" stroke-width="10"/>
+    <path d="M-20 178 C 260 178 360 110 600 110 S 940 178 1220 178" stroke="#2c2747" stroke-width="10"/>
+    <path d="M-20 150 C 250 150 330 70 600 70 S 950 150 1220 150" stroke="#7C5CFF" stroke-width="3" stroke-dasharray="2 22"/>
+  </g>
+  <g>
+    <rect x="300" y="88" width="64" height="20" rx="10" fill="#7C5CFF" transform="rotate(-14 332 98)"/>
+    <rect x="820" y="118" width="64" height="20" rx="10" fill="#ff5a5f" transform="rotate(16 852 128)"/>
+    <circle cx="600" cy="70" r="9" fill="#fff"/><circle cx="600" cy="70" r="4" fill="#17142b"/>
+  </g>
+  <text x="600" y="232" text-anchor="middle" fill="#fff" font-size="64" font-weight="800" letter-spacing="-1">Trakz</text>
+  <text x="600" y="270" text-anchor="middle" fill="#bdb6e6" font-size="22">Live UK trains, on a map and in your journey planner</text>
+
+  <!-- Trakz: live map -->
+  <rect x="60" y="310" width="520" height="170" rx="22" fill="url(#card)" stroke="#ffffff" stroke-opacity=".12"/>
+  <g transform="translate(92 342)">
+    <rect width="64" height="64" rx="16" fill="#7C5CFF"/>
+    <path d="M14 20 l12 -6 12 6 12 -6 v30 l-12 6 -12 -6 -12 6z" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M26 14 v30 M38 20 v30" stroke="#fff" stroke-width="3"/>
+  </g>
+  <text x="180" y="364" fill="#fff" font-size="28" font-weight="700">Trakz</text>
+  <text x="180" y="394" fill="#bdb6e6" font-size="18">Every train on a live map</text>
+  <text x="92" y="438" fill="#e9e6fb" font-size="16">Positions from Network Rail signalling data,</text>
+  <text x="92" y="460" fill="#e9e6fb" font-size="16">plus an Android phone and Wear OS watch app.</text>
+
+  <!-- Trakz Journeys: planner -->
+  <rect x="620" y="310" width="520" height="170" rx="22" fill="url(#card)" stroke="#ffffff" stroke-opacity=".12"/>
+  <g transform="translate(652 342)">
+    <rect width="64" height="64" rx="16" fill="#ff5a5f"/>
+    <circle cx="20" cy="20" r="6" fill="none" stroke="#fff" stroke-width="3"/>
+    <circle cx="44" cy="44" r="6" fill="#fff"/>
+    <path d="M20 26 v6 a6 6 0 0 0 6 6 h12" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <text x="740" y="364" fill="#fff" font-size="28" font-weight="700">Trakz Journeys</text>
+  <text x="740" y="394" fill="#bdb6e6" font-size="18">Plan, save and follow journeys</text>
+  <text x="652" y="438" fill="#e9e6fb" font-size="16">Live times, departures, coach layouts and</text>
+  <text x="652" y="460" fill="#e9e6fb" font-size="16">alerts for trains, Tube, bus and tram.</text>
+</svg>

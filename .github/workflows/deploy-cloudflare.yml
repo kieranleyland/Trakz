@@ -194,10 +194,14 @@ jobs:
             echo "Darwin service not deployed yet: site deploys without it"
           fi
 
-      - name: Greater Anglia formations and passenger counts (files uploaded to uploads/greater-anglia)
+      # Operator files are kept out of the public repo: the built public/data files are committed instead.
+      # To refresh, put the new files in uploads/ locally, run these two scripts and commit public/data.
+      - name: Greater Anglia formations and passenger counts
+        if: hashFiles('uploads/greater-anglia/**') != ''
         run: node scripts/build-ga.mjs uploads/greater-anglia
 
-      - name: Other operators - TransPennine, East Midlands, West Midlands, Southeastern, ORR (uploads/*)
+      - name: Other operators - TransPennine, East Midlands, West Midlands, Southeastern, ORR
+        if: hashFiles('uploads/**') != ''
         run: node scripts/build-operators.mjs
 
       - name: Build site, location index and timetable
