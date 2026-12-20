@@ -4614,11 +4614,11 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     async trainTab(tab) { return (await import('./board.js')).boardApp.trainTab(tab); },
     async trainRefresh() { return (await import('./board.js')).boardApp.trainRefresh(); },
   };
-  const pageEl = (path) => { let e = document.getElementById('page-body'); for (const i of path || []) e = e?.children[i]; return e || null; };
+  const pageEl = (path) => { let e = document.getElementById('page'); for (const i of path || []) e = e?.children[i]; return e || null; };
   const settle = () => new Promise((r) => setTimeout(r, 120));
   let pageObs = null, pageVer = 0;
   const pageWatch = () => {
-    const el = document.getElementById('page-body');
+    const el = document.getElementById('page');
     if (el && !pageObs) { pageObs = new MutationObserver(() => { pageVer += 1; }); pageObs.observe(el, { childList: true, subtree: true, characterData: true, attributes: true }); }
     return pageVer;
   };
@@ -4628,7 +4628,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
    * the top of the page; fixed and sticky parts say where they stay.
    */
   const paint = () => {
-    const root = document.getElementById('page-body');
+    const root = document.getElementById('page');
     if (!root) return null;
     const sy = window.scrollY;
     const n = (v) => Math.round(parseFloat(v) * 100) / 100 || 0;
