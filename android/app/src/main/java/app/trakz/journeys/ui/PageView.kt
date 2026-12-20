@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.PlatformTextStyle
@@ -102,7 +103,7 @@ data class PBox(
     override val x: Float, override val y: Float, override val w: Float, override val h: Float, val path: List<Int>,
     val bg: Color?, val bgi: String?, val bgs: String?, val bgp: String?, val bd: List<Pair<Float, Color>?>?, val rad: Float, val op: Float, val rot: Float = 0f,
     val click: Boolean, val href: String?, val pos: String?, val pt: Float?, val pb: Float?, val vy: Float,
-    val input: PInput?, val sx: Float?, val kids: List<PItem>,
+    val input: PInput?, val sx: Float?, val kids: List<PItem>, val map: Boolean = false,
 ) : PItem
 data class PPage(val bg: Color?, val root: PBox, val h: Float, val w: Float, val sy: Float, val vh: Float, val lay: String)
 
@@ -153,7 +154,7 @@ private fun item(o: JSONObject): PItem? {
         if (bdA == null) null else (0 until bdA.length()).map { i -> bdA.optJSONArray(i)?.let { a -> a.optDouble(0).toFloat() to (color(a.optString(1)) ?: Color.Transparent) } },
         o.f("rad"), o.optDouble("op", 1.0).toFloat(), o.f("rot"), o.optInt("c") == 1, o.optString("hr").takeIf { it.isNotEmpty() },
         o.optString("pos").takeIf { it.isNotEmpty() }, if (o.has("pt") && !o.isNull("pt")) o.f("pt") else null, if (o.has("pb") && !o.isNull("pb")) o.f("pb") else null, o.f("vy"),
-        inp, if (o.has("sx")) o.f("sx") else null, if (k == null) emptyList() else (0 until k.length()).mapNotNull { k.optJSONObject(it)?.let(::item) },
+        inp, if (o.has("sx")) o.f("sx") else null, if (k == null) emptyList() else (0 until k.length()).mapNotNull { k.optJSONObject(it)?.let(::item) }, o.optInt("map") == 1,
     )
 }
 
@@ -262,7 +263,8 @@ private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Arr
         else act("pageTap", arrayOf(JSONArray(b.path)))
     }
     if (b.w > 0f && b.h > 0f && (b.bg != null || b.bgi != null || b.bd != null || b.click)) Box(m)
-    b.input?.let { Input(b, dx, ddy, act) }
+    b.input?.let { Input(b, dx, ddy, act, z) }
+    if (b.map && !LocalInspectionMode.current) { PageMap(b.path.joinToString(), z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((b.y + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, b.h.dp)); return }
     if (b.sx != null) {
         // A sideways list: its own scroll, its contents placed from its left edge
         val hs = rememberScrollState()

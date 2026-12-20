@@ -327,6 +327,11 @@ export function showMap(slot, sp) {
   }
 }
 
+/** A map's lines along the track, for the app to draw natively. */
+export async function mapLines(sp) {
+  return Promise.all(sp.lines.map(async (l) => ({ kind: l.kind, coords: l.kind === 'link' ? l.points : await alongTrack(l.points) })));
+}
+
 /** The map left the page: stop asking where the train is. */
 export function parkMap() {
   clearTimeout(trainTimer);

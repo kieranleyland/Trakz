@@ -12,7 +12,7 @@ import { localTransfer, localRunning, localOptions } from './local.js';
 import { tflStatus, tflJourney, tflArrivals, tflLineId, tflOptions, tflCrowding, crowdAt, crowdLevel } from './tfl.js';
 import { ldbDepartures, departureEntry, matchService, gone, stopEntries, hm, diffMin, patternChange, patternWords, patternLabel, terminates, shortReason, causeOnly, alteration } from './ldb.js';
 import { TRAKZ } from './state.js';
-import { showMap, parkMap } from './trainmap.js';
+import { showMap as showMapWeb, parkMap, mapLines } from './trainmap.js';
 import { openWhen, whenDialog } from './when.js';
 import { tripState as coreTripState, tripEvents, inLiveWindow as coreInLiveWindow, trainNotices } from './alertcore.js';
 import { FEAT_ICON, FEAT_NAME, fleetClass, coachLayout, avantiLetters, avantiFleetFor, gcLetters, htLetters, ga755, unitPlan, operatorFeats, tfwUnitFacts, BIKE_POLICY, isLoco, sheetFacts } from './fleet.js';
@@ -3695,6 +3695,10 @@ function journeySpec(j) {
   };
 }
 
+// The map last put on the page, so the app can draw it natively
+let mapSpec = null;
+function showMap(slot, sp) { mapSpec = sp; showMapWeb(slot, sp); }
+
 function mountMaps(el, j) {
   const slot = el.querySelector('.db-mapslot');
   if (!slot) { parkMap(); return; }
@@ -4608,6 +4612,13 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     async pageKey(path, key) { const e = pageEl(path); if (!e) return null; e.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); await settle(); return api.page(); },
     pageBlur() { document.activeElement?.blur?.(); return true; },
     /** Back inside the page (a journey, a train, Options): true when there was a layer to close. */
+    async pageMap() {
+      const sp = mapSpec;
+      if (!sp) return null;
+      const css = getComputedStyle(document.body); // as the site's own map
+      return { key: sp.key, lines: await mapLines(sp), stops: sp.stops.map((x) => ({ name: x.name, ll: x.ll, role: x.role })),
+        accent: css.getPropertyValue('--accent').trim() || '#0A5BD3', muted: css.getPropertyValue('--line').trim() || '#8A93A3' };
+    },
     pageBack() { if (layerDepth() > 0) { history.back(); return true; } return false; },
     // A train's page (Stops, Coach sequence), drawn natively from the site's own page
     async train(key) { return (await import('./board.js')).boardApp.train(key); },
@@ -4695,6 +4706,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       if (e.tagName.toLowerCase() === 'svg') return r.width ? { ...svgPaint(e, r, base), p: path } : null;
       const o = box(e, cs, r, base);
       o.p = path;
+      if (e.classList.contains('db-mapslot')) { o.map = 1; return o; }
       const tag = e.tagName.toLowerCase();
       if (e.matches(CLICK) || e.onclick || e.onpointerdown) o.c = 1;
       if (tag === 'a' && e.getAttribute('href')) o.hr = e.getAttribute('href');
