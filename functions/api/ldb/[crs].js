@@ -18,9 +18,9 @@ export function compact(j) {
     msgs: (j.nrccMessages || []).map((m) => text(m.Value ?? m.value ?? m)).filter(Boolean).slice(0, 5),
     s: (j.trainServices || []).map((s) => ({
       id: s.serviceID,
-      std: s.std || null,
-      etd: s.etd || null,
-      atd: s.atd || null,
+      std: s.std || s.sta || null,
+      etd: s.etd || s.eta || null,
+      atd: s.atd || s.ata || null,
       plat: s.platform || null,
       x: Boolean(s.isCancelled || s.filterLocationCancelled),
       r: s.cancelReason || s.delayReason || null,
@@ -57,16 +57,18 @@ export async function onRequest({ request, env, params }) {
   const clamp = (v, lo, hi, d) => (Number.isFinite(Number(v)) && v !== null ? Math.min(hi, Math.max(lo, Math.round(Number(v)))) : d);
   const offset = clamp(url.searchParams.get('offset'), -120, 119, 0);
   const window = clamp(url.searchParams.get('window'), 1, 120, 120);
-  const cacheKey = `${crs}/${offset}/${window}`;
+  // ?type=arr: the arrivals board (same shape; times are arrival times)
+  const arr = url.searchParams.get('type') === 'arr';
+  const cacheKey = `${crs}/${offset}/${window}${arr ? '/arr' : ''}`;
   const hit = mem.get(cacheKey);
   if (hit && Date.now() - hit.at < TTL * 1000) return json(hit.body);
 
   // "With details" gives the later stops too; fall back to the URL as configured
   const base = tpl.includes('{crs}') ? tpl : `${tpl.replace(/\/$/, '')}/{crs}`;
-  const detailed = base.replace(/\/GetDepartureBoard\//, '/GetDepBoardWithDetails/');
+  const detailed = base.replace(/\/GetDepartureBoard\//, arr ? '/GetArrBoardWithDetails/' : '/GetDepBoardWithDetails/');
   const query = `?numRows=150&timeOffset=${offset}&timeWindow=${window}`;
   let res;
-  for (const t of detailed === base ? [base] : [detailed, base]) {
+  for (const t of arr ? [detailed, base.replace(/\/GetDepartureBoard\//, '/GetArrivalBoard/')] : detailed === base ? [base] : [detailed, base]) {
     res = await fetch(t.replace('{crs}', crs) + query, { headers: { 'x-apikey': key, accept: 'application/json' } }).catch(() => null);
     if (res?.ok) break;
   }
