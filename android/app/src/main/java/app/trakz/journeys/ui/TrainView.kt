@@ -27,6 +27,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -287,7 +291,8 @@ private fun Calls(ol: WEl) {
                             Text(n.els.firstOrNull { it.tag == "span" && !it.has("db-ic") }?.text ?: n.text, style = text(15, 500, 20), color = if (bad) p.late else p.ink, modifier = Modifier.weight(1f))
                         }
                     }
-                    li.els.filter { it.has("db-divide") || it.has("db-lenstrip") || (it.tag == "div" && it.cls.isEmpty() && it.text.isNotBlank()) }.forEach { d ->
+                    li.els.filter { it.has("db-divide") }.forEach { Divide(it) }
+                    li.els.filter { it.has("db-lenstrip") || (it.tag == "div" && it.cls.isEmpty() && it.text.isNotBlank()) }.forEach { d ->
                         Text(inline(d), style = text(14, 500, 20), color = p.ink, modifier = Modifier.padding(top = 6.dp).fillMaxWidth().background(p.highest).padding(14.dp, 10.dp))
                     }
                 }
@@ -376,3 +381,50 @@ private fun Carriage(e: WEl) {
     }
 }
 
+
+/** Where a train divides or joins, as the site's card: tinted, an accent bar, the other part's stops and its own page. */
+@Composable
+private fun Divide(d: WEl) {
+    val p = P
+    val tint = androidx.compose.ui.graphics.lerp(p.highest, p.accent, 0.16f)
+    Row(Modifier.padding(top = 8.dp).fillMaxWidth().background(tint).height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+        Box(Modifier.width(4.dp).fillMaxHeight().background(p.accent))
+        Column(Modifier.weight(1f).padding(14.dp, 12.dp)) {
+            d.kids.forEachIndexed { i, k ->
+                if (k !is WEl) return@forEachIndexed
+                when {
+                    k.tag == "b" -> Text(k.text, style = text(15, 700, 20), color = p.ink)
+                    k.tag == "p" -> Text(inline(k), style = text(14, 500, 20), color = p.ink, modifier = Modifier.padding(top = 6.dp))
+                    k.has("db-other") -> Column(
+                        if (i == 0) Modifier else Modifier.padding(top = 10.dp).fillMaxWidth().drawBehind { drawLine(p.accent.copy(alpha = 0.3f), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }.padding(top = 10.dp),
+                    ) {
+                        k.els.forEach { o ->
+                            when {
+                                o.has("db-other-h") -> Text(inline(o), style = text(14, 500, 20), color = p.ink, modifier = Modifier.padding(bottom = 6.dp))
+                                o.has("db-other-calls") -> Column(Modifier.drawBehind {
+                                    // The other part's stops, along a dashed accent line
+                                    drawLine(p.accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(9f, 6f)))
+                                }.padding(start = 14.dp)) {
+                                    o.els.forEach { c ->
+                                        val bold = c.has("first") || c.has("last")
+                                        Row(Modifier.padding(vertical = 3.dp)) {
+                                            Text(c.els.getOrNull(0)?.text.orEmpty(), style = text(13, 500, 18), color = p.sub, modifier = Modifier.width(48.dp))
+                                            Text(c.els.getOrNull(1)?.text.orEmpty(), style = text(13, if (bold) 700 else 500, 18), color = p.ink, modifier = Modifier.padding(start = 8.dp))
+                                        }
+                                    }
+                                }
+                                o.has("db-other-open") -> Box(
+                                    Modifier.padding(top = 10.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(p.accent).clickable { openHref(o.href) }.padding(horizontal = 18.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) { Text(o.text, style = text(14, 700, 18), color = p.onAccent) }
+                                else -> Text(inline(o), style = text(14, 500, 20), color = p.ink)
+                            }
+                        }
+                    }
+                    k.has("db-partlink") -> Text(inline(k), style = text(14, 600, 20), color = p.accent, modifier = Modifier.padding(top = 8.dp).clickable { openHref(k.href) })
+                    else -> Text(inline(k), style = text(14, 500, 20), color = p.ink, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+        }
+    }
+}
