@@ -1589,6 +1589,13 @@ const STAR_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5
 const CLOCK_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 const CHEVR_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
 /** Home (the mockup): greeting, Your day, your next saved journey, favourite journeys with their next trains, recent searches. */
+/** The station you use most: boards you open and journeys you plan from it (counted on this device). */
+function mostUsedStation() {
+  const u = { ...storage.get('trakz.stationUse', {}) };
+  for (const r of storage.get('trakz.recentRoutes', [])) if (r.from) u[r.from] = (u[r.from] || 0) + 1;
+  return Object.entries(u).filter(([c]) => knownEnd(c) && !isStop(c)).sort((p, q) => q[1] - p[1])[0]?.[0] || null;
+}
+
 function homeHtml() {
   const now = wallNow();
   const day = yourDayRoutes();
@@ -1623,11 +1630,14 @@ function homeHtml() {
       ${tile('#map', 'Live map', 'Trains running now')}
     </nav>
     ${tripCard ? `<h3 class="hm-h">Your next saved journey</h3>${tripCard}` : ''}
-    ${lead ? `<section class="hm-board" data-homeboard="${esc(`${lead.from}|${lead.to}`)}" aria-label="Next trains">
-      <div class="hm-board-h"><b>${esc(name(lead.from))} <i>→</i> ${esc(name(lead.to))}</b><a href="#board/${esc(lead.from)}/dep">Next trains</a></div>
+    ${(() => {
+      // Departures from the station you use most
+      const st = mostUsedStation() || here;
+      return st ? `<section class="hm-board" data-homestation="${esc(st)}" aria-label="Departures from ${esc(name(st))}">
+      <div class="hm-board-h"><b>Departures from ${esc(name(st))}</b><a href="#board/${esc(st)}/dep">All departures</a></div>
       <ul class="hm-deps"><li class="na">Checking live times…</li></ul>
-      <p class="hm-alert" hidden></p>
-    </section>` : ''}
+    </section>` : '';
+    })()}
     ${tripCard || lead ? '' : `<div class="jp-nosaved"><span class="hm-bigic">${ICON.info}</span><b>You have no saved journeys</b><span>Save a journey from its details page to follow it live here.</span></div>`}
     ${favs.length ? `<h3 class="hm-h">Favourite journeys</h3><ul class="hm-list">${favs.map((r, i) => routeRow(r, 'fav', i, 'Next trains…')).join('')}</ul>` : ''}
     ${recent.length ? `<h3 class="hm-h">Recent searches</h3><ul class="hm-list">${recent.map((r, i) => routeRow(r, 'rec', i, r.via ? `via ${esc(name(r.via))}` : 'Search again')).join('')}</ul>` : ''}
@@ -1637,6 +1647,7 @@ function homeHtml() {
 function wireHome(el) {
   fillDay(el);
   fillBoard(el);
+  fillStation(el);
   const go = (r) => { if (!r) return; location.hash = `#route/${encodeURIComponent(r.from)}/${encodeURIComponent(r.to)}`; };
   const favs = favRoutes().filter((r) => knownEnd(r.from) && knownEnd(r.to));
   const recent = storage.get('trakz.recentRoutes', []).filter((r) => knownEnd(r.from) && knownEnd(r.to));
@@ -1703,6 +1714,30 @@ async function dayStatus(from, to) {
 /** Text of a notice that may hold HTML (parsed in an inert document: nothing in it loads or runs). */
 const plainText = (h) => (new DOMParser().parseFromString(String(h || ''), 'text/html').body.textContent || '').replace(/\s+/g, ' ').trim();
 const hhmm = (m) => { const v = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`; };
+/** Home: the next trains from your most used station, live. */
+function fillStation(el) {
+  const sec = el.querySelector('[data-homestation]');
+  if (!sec) return;
+  const crs = sec.dataset.homestation;
+  const now = wallNow();
+  const nowMin = Math.floor((now % 86_400_000) / 60_000);
+  const rel = (t) => ((hm(t) - nowMin + 1440 + 180) % 1440) - 180;
+  ldbDepartures(crs, now, now + 2 * 3_600_000).then((got) => {
+    if (!sec.isConnected) return;
+    const ul = sec.querySelector('.hm-deps');
+    if (!got) { ul.innerHTML = '<li class="na">Live times are not available right now</li>'; return; }
+    const rows = got.services.filter((x) => /^\d\d:\d\d$/.test(x.std || '') && x.dc?.length && !x.dc.includes(crs) && !departureEntry(x)?.done && !gone(x))
+      // In time order from now (a train after midnight comes after tonight's)
+      .sort((p, q) => rel(p.std) - rel(q.std)).slice(0, 5);
+    if (!rows.length) { ul.innerHTML = '<li class="na">No trains in the next 2 hours</li>'; return; }
+    ul.innerHTML = rows.map((x) => {
+      const e = departureEntry(x);
+      const st = !e ? '' : e.x ? '<span class="lt">Cancelled</span>' : e.delayed ? '<span class="lt">Delayed</span>' : e.late > 0 ? `<span class="${e.late >= 5 ? 'lt' : 'wn'}">Expected ${hhmm(hm(x.std) + e.late)}</span>` : '';
+      return `<li${e?.x ? ' class="x"' : ''}><b>${esc(x.std)}</b><span>${esc(x.d || '')}${st ? `<br>${st}` : ''}</span>${x.plat ? `<span class="lx-pl">Pl. ${esc(x.plat)}</span>` : ''}</li>`;
+    }).join('');
+  }).catch(() => {});
+}
+
 /** Home: the next three trains on the lead route, live, and one line on anything wrong. */
 function fillBoard(el) {
   const sec = el.querySelector('[data-homeboard]');

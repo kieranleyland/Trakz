@@ -158,6 +158,7 @@ export async function openBoard(el, crs, mode, train) {
   const known = (c) => c && (state.stationByCrs.has(c) || (isStop(c) && ensurePlace(c)));
   const code = known(crs) ? crs : known(saved) ? saved : null;
   if (code && code !== saved) storage.set('trakz.boardCrs', code); // the station you last looked at, however you got there
+  if (code && code !== b.crs) { const u = storage.get('trakz.stationUse', {}); u[code] = (u[code] || 0) + 1; storage.set('trakz.stationUse', u); }
   if (code !== b.crs) { b.crs = code; b.at = null; b.span = 2; b.early = 0; b.calls = []; b.ldb = {}; b.ends = new Set(); b.endsChecked = new Set(); b.tt = new Map(); b.trust = {}; b.consist = {}; b.stopRows = []; b.stopName = null; b.msgs = []; b.tflInfo = null; b.filter = { before: null, after: null, op: null }; b.viaAt = { before: null, after: null }; b.panel = null; b.others = []; }
   let key = null;
   try { key = train ? decodeURIComponent(train) : null; } catch { /* bad link */ }
