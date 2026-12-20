@@ -303,6 +303,8 @@ private fun style(f: PFont, col: Color): TextStyle {
 @Composable
 private fun TextAt(t: PText, dx: Float, dy: () -> Float, z: Modifier = Modifier) {
     val one = t.lines <= 1
+    // A single line is measured by its glyphs; the site centres them in the full line height
+    val lift = if (one && t.f.line > t.h) (t.f.line - t.h) / 2f else 0f
     val w = if (t.mw > 0f) t.mw else t.w + if (one) 4f else 1.5f
     Text(
         t.t,
@@ -311,7 +313,7 @@ private fun TextAt(t: PText, dx: Float, dy: () -> Float, z: Modifier = Modifier)
             textAlign = when { one -> TextAlign.Start; t.al == "center" -> TextAlign.Center; t.al == "right" || t.al == "end" -> TextAlign.End; else -> TextAlign.Start },
         ),
         softWrap = !one, maxLines = if (one) 1 else Int.MAX_VALUE, overflow = if (t.mw > 0f) TextOverflow.Ellipsis else TextOverflow.Visible,
-        modifier = z.offset { IntOffset(((t.x + dx) * density).roundToInt(), ((t.y + dy()) * density).roundToInt()) }.requiredWidth(w.dp),
+        modifier = z.offset { IntOffset(((t.x + dx) * density).roundToInt(), ((t.y - lift + dy()) * density).roundToInt()) }.requiredWidth(w.dp),
     )
 }
 
