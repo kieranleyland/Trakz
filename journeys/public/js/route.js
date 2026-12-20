@@ -3124,8 +3124,8 @@ function coachesHtml(l, lv, mine = false) {
   const car = ([num, c, load, toilet, status], i) => `
     <div class="db-coach ${i === 0 ? 'nose' : ''} ${i === coaches.length - 1 ? 'tail' : ''} ${c === 'F' || c === 'M' || (c === '?' && featsAt([num, c, load, toilet]).includes('first')) ? 'first' : ''}" role="listitem">
       <small>${esc(num || String(i + 1))}</small>
-      ${c === 'M' ? '<span class="split" aria-label="First and Standard"><b>1</b><b>2</b></span>' : `<span>${c === '?' && featsAt([num, c, load, toilet]).includes('first') ? '1' : clsShort(c)}</span>`}
-      ${load !== null && load !== undefined ? `<i class="${loadCls(load)}" style="--v:${Math.max(6, Math.min(100, load))}%"></i>` : ''}
+      <span class="db-cword">${c === 'M' ? 'First &amp; Std' : c === 'F' || (c === '?' && featsAt([num, c, load, toilet]).includes('first')) ? 'First' : c === '?' ? '' : 'Standard'}</span>
+      <i class="${load !== null && load !== undefined ? loadCls(load) : ''}" style="--v:${load !== null && load !== undefined ? Math.max(6, Math.min(100, load)) : 0}%"${load !== null && load !== undefined ? ` title="${loadText(load)}"` : ''}></i>
       <em class="db-cfeat">${[...featsAt([num, c, load, toilet]), ...(hasToilet(toilet, status) && !/access/i.test(toilet || '') ? ['toilet'] : [])].filter((k) => k !== 'first' && k !== 'premium').map((k) => `<b title="${k === 'toilet' ? 'Toilet' : FEAT_NAME[k]}">${FEAT_ICON[k]}</b>`).join('')}</em>
     </div>`;
   // Group the coaches by unit (front first), with each unit's number underneath
@@ -4011,7 +4011,11 @@ export function suggest(inp, pick, { railOnly = false, trains = null } = {}) {
     const code = x.stop ? stopCode(x) : x.c;
     if (x.stop) ensurePlace(code);
     inp.value = x.stop ? state.stationByCrs.get(code).n : x.n;
+    // Chosen: typing is done, so the cursor goes (and the phone's keyboard closes)
+    inp.blur();
     pick(code);
+    if (document.activeElement?.matches?.('input[data-end]') && !document.activeElement.value) return;
+    if (document.activeElement?.matches?.('input[data-end]')) document.activeElement.blur();
   };
   const update = () => {
     const q = inp.value.trim();
@@ -4351,6 +4355,67 @@ window.addEventListener('themechange', () => render());
  * Journey information for a train picked from a departures or arrivals board.
  * `x` is the board's call at `crs`; `lv` its live Darwin entry ({...entry, s}) when known.
  */
+/**
+ * A page's markup as plain data for the Android app, which draws it natively: elements as {t, c, h, d, l, k},
+ * text as strings, icons as their paths ({t: 'svg', v: viewBox, p: [{d, f, s, w}]}).
+ */
+export function domTree(el) {
+  const num = (e, a) => Number(e.getAttribute(a) || 0);
+  const pathOf = (e) => {
+    switch (e.tagName.toLowerCase()) {
+      case 'path': return e.getAttribute('d') || '';
+      case 'circle': { const cx = num(e, 'cx'), cy = num(e, 'cy'), r = num(e, 'r'); return `M${cx - r},${cy}a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 ${-2 * r},0`; }
+      case 'ellipse': { const cx = num(e, 'cx'), cy = num(e, 'cy'), rx = num(e, 'rx'), ry = num(e, 'ry'); return `M${cx - rx},${cy}a${rx},${ry} 0 1,0 ${2 * rx},0a${rx},${ry} 0 1,0 ${-2 * rx},0`; }
+      case 'rect': {
+        const x = num(e, 'x'), y = num(e, 'y'), w = num(e, 'width'), h = num(e, 'height'), r = Math.min(num(e, 'rx') || num(e, 'ry'), w / 2, h / 2);
+        return r ? `M${x + r},${y}h${w - 2 * r}a${r},${r} 0 0 1 ${r},${r}v${h - 2 * r}a${r},${r} 0 0 1 ${-r},${r}h${-(w - 2 * r)}a${r},${r} 0 0 1 ${-r},${-r}v${-(h - 2 * r)}a${r},${r} 0 0 1 ${r},${-r}z` : `M${x},${y}h${w}v${h}h${-w}z`;
+      }
+      case 'line': return `M${num(e, 'x1')},${num(e, 'y1')}L${num(e, 'x2')},${num(e, 'y2')}`;
+      case 'polyline': case 'polygon': {
+        const pts = (e.getAttribute('points') || '').trim().split(/[\s,]+/).map(Number);
+        let d = '';
+        for (let i = 0; i + 1 < pts.length; i += 2) d += `${i ? 'L' : 'M'}${pts[i]},${pts[i + 1]}`;
+        return e.tagName.toLowerCase() === 'polygon' ? `${d}z` : d;
+      }
+      default: return '';
+    }
+  };
+  const icon = (svg) => {
+    const p = [];
+    const walk = (e, f, st, w) => {
+      for (const c of e.children) {
+        const cf = c.getAttribute('fill') ?? f, cs = c.getAttribute('stroke') ?? st, cw = c.getAttribute('stroke-width') ?? w;
+        if (c.tagName.toLowerCase() === 'g') walk(c, cf, cs, cw);
+        else { const d = pathOf(c); if (d) p.push({ d, f: cf, s: cs, w: cw }); }
+      }
+    };
+    walk(svg, svg.getAttribute('fill'), svg.getAttribute('stroke'), svg.getAttribute('stroke-width'));
+    return { t: 'svg', c: svg.getAttribute('class') || '', v: svg.getAttribute('viewBox') || '0 0 24 24', p };
+  };
+  const node = (e) => {
+    if (e.nodeType === 3) { const t = e.textContent.replace(/\s+/g, ' '); return t.trim() ? t : null; }
+    if (e.nodeType !== 1) return null;
+    const tag = e.tagName.toLowerCase();
+    if (tag === 'svg') return icon(e);
+    if (tag === 'script' || tag === 'style' || e.hidden) return null;
+    const o = { t: tag };
+    const c = (e.getAttribute('class') || '').trim().replace(/\s+/g, ' ');
+    if (c) o.c = c;
+    if (e.getAttribute('href')) o.h = e.getAttribute('href');
+    const d = { ...e.dataset };
+    if (Object.keys(d).length) o.d = d;
+    const l = e.getAttribute('aria-label') || e.getAttribute('title');
+    if (l) o.l = l;
+    if (e.getAttribute('aria-selected')) o.sel = e.getAttribute('aria-selected') === 'true';
+    const st = e.getAttribute('style');
+    if (st) o.s = st;
+    const k = [...e.childNodes].map(node).filter((x) => x !== null);
+    if (k.length) o.k = k;
+    return o;
+  };
+  return node(el);
+}
+
 export async function openTrainInfo(el, x, { crs, mode, lv, trust, onBack, quiet = false, noMap = false }) {
   const leg = (svc) => {
     // Where the train starts and ends (freight often starts or ends at a yard with no station code)
@@ -4516,6 +4581,10 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     async boardModel() { return (await import('./board.js')).boardApp.model(); },
     async boardAct(name, arg) { return (await import('./board.js')).boardApp.act(name, arg); },
     async boardFilter() { return (await import('./board.js')).boardApp.filterState(); },
+    // A train's page (Stops, Coach sequence), drawn natively from the site's own page
+    async train(key) { return (await import('./board.js')).boardApp.train(key); },
+    async trainTab(tab) { return (await import('./board.js')).boardApp.trainTab(tab); },
+    async trainRefresh() { return (await import('./board.js')).boardApp.trainRefresh(); },
   };
   window.trakzApp = {
     run(id, fn, args) {

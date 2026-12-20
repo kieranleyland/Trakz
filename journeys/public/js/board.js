@@ -9,7 +9,7 @@ import { LINE_COLOURS, tflStatus } from './tfl.js';
 import { loadUsual, usualLoad } from './ops.js';
 import { stationCalls, stationOthers, ttIndex, service, trainsByHeadcode } from './timetable.js';
 import { ldbDepartures, matchService, departureEntry, terminates, patternChange, patternWords, patternLabel, shortReason, causeOnly, alteration } from './ldb.js';
-import { suggest, trainCat, endsHtml, ICON, PERSON, openTrainInfo, kindHeader, modeBtn, svcIcon, svcName, destHtml, shorterThanPlanned, segFor, loadC2c, c2cShort, isExpress, isShip, modesPageHtml, wireModesPage, MODE_NAMES } from './route.js';
+import { suggest, trainCat, endsHtml, ICON, PERSON, openTrainInfo, domTree, kindHeader, modeBtn, svcIcon, svcName, destHtml, shorterThanPlanned, segFor, loadC2c, c2cShort, isExpress, isShip, modesPageHtml, wireModesPage, MODE_NAMES } from './route.js';
 import { parkMap } from './trainmap.js';
 import { trustReason } from './reasons.js';
 import { openWhen, whenDialog } from './when.js';
@@ -1164,6 +1164,28 @@ export const boardApp = {
     } else if (name === 'filter') await boardApp.setFilter(arg);
     else if (name === 'refresh') await refresh();
     return boardApp.model();
+  },
+  /** A train's page as data (route.js domTree): opened on a hidden element so the site's own page logic runs. */
+  async train(key) {
+    const x = [...b.calls, ...b.others].find((y) => y.key === key);
+    if (!x) return null;
+    let host = boardApp.trainHost;
+    if (!host) { host = boardApp.trainHost = document.createElement('div'); host.style.display = 'none'; document.body.append(host); }
+    boardApp.trainKey = key;
+    await openTrainInfo(host, x, { crs: b.crs, mode: rowMode(x), lv: rowMode(x) === 'dep' ? b.ldb[x.key] : null, trust: b.trust[x.key], onBack: () => {} });
+    return domTree(host);
+  },
+  trainTab(tab) {
+    const host = boardApp.trainHost;
+    host?.querySelector(`.db-tabs [data-tab="${tab}"]`)?.click();
+    return host ? domTree(host) : null;
+  },
+  async trainRefresh() {
+    const x = [...b.calls, ...b.others].find((y) => y.key === boardApp.trainKey);
+    if (!x || !boardApp.trainHost) return null;
+    await refresh();
+    await openTrainInfo(boardApp.trainHost, x, { crs: b.crs, mode: rowMode(x), lv: rowMode(x) === 'dep' ? b.ldb[x.key] : null, trust: b.trust[x.key], quiet: true, onBack: () => {} });
+    return domTree(boardApp.trainHost);
   },
   /** What the Filter page shows. */
   filterState() {
