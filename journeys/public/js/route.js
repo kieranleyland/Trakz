@@ -4691,7 +4691,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       o.p = path;
       const tag = e.tagName.toLowerCase();
       if (e.matches(CLICK) || e.onclick || e.onpointerdown) o.c = 1;
-      if (tag === 'a' && e.getAttribute('href')) o.h = e.getAttribute('href');
+      if (tag === 'a' && e.getAttribute('href')) o.hr = e.getAttribute('href');
       if (bgiOk(cs)) { o.bgs = cs.backgroundSize; o.bgp = cs.backgroundPosition; o.bgr = cs.backgroundRepeat; }
       if (cs.position === 'fixed' || cs.position === 'sticky') { o.pos = cs.position; o.pt = cs.top === 'auto' ? null : n(cs.top); o.pb = cs.bottom === 'auto' ? null : n(cs.bottom); o.vy = n(r.top); }
       if (tag === 'input' || tag === 'select' || tag === 'textarea') {

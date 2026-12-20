@@ -151,7 +151,7 @@ private fun item(o: JSONObject): PItem? {
         o.f("x"), o.f("y"), o.f("w"), o.f("h"), path, color(o.optString("bg")), o.optString("bgi").takeIf { it.isNotEmpty() },
         o.optString("bgs").takeIf { it.isNotEmpty() }, o.optString("bgp").takeIf { it.isNotEmpty() },
         if (bdA == null) null else (0 until bdA.length()).map { i -> bdA.optJSONArray(i)?.let { a -> a.optDouble(0).toFloat() to (color(a.optString(1)) ?: Color.Transparent) } },
-        o.f("rad"), o.optDouble("op", 1.0).toFloat(), o.f("rot"), o.optInt("c") == 1, o.optString("h").takeIf { it.isNotEmpty() },
+        o.f("rad"), o.optDouble("op", 1.0).toFloat(), o.f("rot"), o.optInt("c") == 1, o.optString("hr").takeIf { it.isNotEmpty() },
         o.optString("pos").takeIf { it.isNotEmpty() }, if (o.has("pt") && !o.isNull("pt")) o.f("pt") else null, if (o.has("pb") && !o.isNull("pb")) o.f("pb") else null, o.f("vy"),
         inp, if (o.has("sx")) o.f("sx") else null, if (k == null) emptyList() else (0 until k.length()).mapNotNull { k.optJSONObject(it)?.let(::item) },
     )
