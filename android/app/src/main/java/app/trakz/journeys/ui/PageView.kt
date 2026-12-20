@@ -168,11 +168,17 @@ fun parsePage(json: String?): PPage? {
 
 /** The site's page `hash` (#route, #trips), drawn natively and kept up to date. */
 @Composable
-fun PageView(hash: String) {
+fun PageView(hash: String, onLeave: (() -> Unit)? = null) {
     val p = P
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf<PPage?>(PageCache.pages[hash]) }
-    fun took(json: String?) { parsePage(json)?.let { page = it; PageCache.pages[hash] = it } }
+    var seen by remember { mutableStateOf(false) }
+    fun took(json: String?) {
+        val pg = parsePage(json) ?: return
+        // A page shown on its own (Settings) closes when the site leaves it (its back button)
+        if (onLeave != null) { if (!pg.lay.startsWith(hash)) { if (seen) onLeave(); return }; seen = true }
+        page = pg; PageCache.pages[hash] = pg
+    }
     LaunchedEffect(hash) {
         Nav.web?.evaluateJavascript("if(!location.hash.startsWith('$hash'))location.hash='$hash'", null)
         var last = -1
@@ -184,7 +190,8 @@ fun PageView(hash: String) {
     }
     val act: (String, Array<Any?>) -> Unit = { fn, args -> scope.launch { took(runCatching { WebCalls.call(fn, *args) }.getOrNull()) } }
     // Back closes what the site has open (a journey, a train, Options); else home
-    BackHandler(enabled = page?.lay?.split('|')?.drop(1)?.any { it.isNotEmpty() && it != "0" && it != "journey" } == true) {
+    if (onLeave != null) BackHandler { onLeave() }
+    BackHandler(enabled = onLeave == null && page?.lay?.split('|')?.drop(1)?.any { it.isNotEmpty() && it != "0" && it != "journey" } == true) {
         scope.launch { if (runCatching { WebCalls.call("pageBack") }.getOrNull() != "true") Nav.goHome() }
     }
     Box(Modifier.fillMaxSize().background(p.bg)) {

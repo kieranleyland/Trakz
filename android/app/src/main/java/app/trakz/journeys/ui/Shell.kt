@@ -176,7 +176,7 @@ private fun App(a: ComponentActivity, webRoot: View, web: WebView) {
                 visible = native && Nav.settings,
                 enter = androidx.compose.animation.slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
                 exit = androidx.compose.animation.slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(200)),
-            ) { Settings(onBack = { Nav.settings = false }) }
+            ) { PageView("#settings", onLeave = { Nav.settings = false }) }
         }
         // No menu on the home page, as the website
         androidx.compose.animation.AnimatedVisibility(!Nav.atHome, enter = androidx.compose.animation.expandVertically(), exit = androidx.compose.animation.shrinkVertically()) { BottomBar() }
