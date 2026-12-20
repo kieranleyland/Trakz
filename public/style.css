@@ -936,7 +936,7 @@ html.embed .maplibregl-ctrl-group, html.embed .mapboxgl-ctrl-group,
 html.embed .maplibregl-ctrl-attrib, html.embed .mapboxgl-ctrl-attrib,
 html.embed .maplibregl-ctrl button, html.embed .mapboxgl-ctrl button,
 html.embed .maplibregl-ctrl-attrib-button, html.embed .mapboxgl-ctrl-attrib-button { border-radius: 0 !important; }
-html.embed .maplibregl-ctrl-group, html.embed .mapboxgl-ctrl-group { border: 1px solid var(--md-outline-variant) !important; box-shadow: var(--elev-1) !important; }
+html.embed .maplibregl-ctrl-group, html.embed .mapboxgl-ctrl-group { border: 0 !important; box-shadow: var(--elev-2) !important; background: var(--card) !important; overflow: hidden; }
 
 /* The map on its own page: just a back button and "Live map" (the rest of the site has its own menu) */
 .appbar .search, .appbar .search-open, .appbar .statuspill, .appbar .mode-btn, .appbar .brand, .appbar .tj-btn { display: none !important; }

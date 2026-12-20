@@ -64,8 +64,12 @@ export function initMap(container, cfg) {
     ...(MB ? { projection: 'mercator' } : {}),
   });
   window.__trakzMap = map; // handle for automated screenshots / debugging
-  map.addControl(new gl.NavigationControl({ showCompass: false }), 'bottom-right');
-  map.addControl(new gl.GeolocateControl({ positionOptions: { enableHighAccuracy: false }, showUserHeading: false }), 'bottom-right');
+  // Inside the site's pages: zoom and your location as on a train's map there (top right, following you)
+  const at = embed ? 'top-right' : 'bottom-right';
+  map.addControl(new gl.NavigationControl({ showCompass: false }), at);
+  map.addControl(new gl.GeolocateControl(embed
+    ? { positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showAccuracyCircle: true, fitBoundsOptions: { maxZoom: 12 } }
+    : { positionOptions: { enableHighAccuracy: false }, showUserHeading: false }), at);
   map.on('style.load', () => {
     addLayers();
     ready = true;

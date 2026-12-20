@@ -1,7 +1,7 @@
 // The live map as a page of the site: the map (the same one shown beside Departures) fills the page, with the
 // site's own panel over it. Tapping a train opens its page (live times, coaches) from the departures of its next
 // stop; tapping a station opens its departures.
-import { state } from './state.js';
+import { state, emit } from './state.js';
 import { service } from './timetable.js';
 import { esc, wallNow } from './util.js';
 
@@ -11,16 +11,6 @@ let ready = false;
 let focus = null; // { key, hc }: one train to show and follow, or null for every train
 const theme = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
 
-function counts() {
-  const out = el?.querySelector('[data-lm-count]');
-  if (!out) return;
-  fetch('/api/status', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((s) => {
-    const n = s?.tracker?.placed;
-    const down = s?.feed?.state === 'error';
-    out.textContent = down ? 'Live positions are unavailable at the moment.' : Number.isFinite(n) ? `${n.toLocaleString('en-GB')} trains on the map now, from Network Rail signalling.` : '';
-  }).catch(() => {});
-}
-
 /** The live map page; with a train (uid@date), only that train, centred on it. */
 export function openLiveMap(train = null) {
   focus = train;
@@ -29,24 +19,20 @@ export function openLiveMap(train = null) {
     el = document.createElement('section');
     el.className = 'lm-page';
     el.setAttribute('aria-label', 'Live map');
-    el.innerHTML = `<iframe class="lm-frame" title="Trakz live map" src="/map/?embed=1&theme=${theme()}#map"></iframe>
-      <div class="lm-panel">
-        <h1 class="lm-h">Live map</h1>
-        <p class="lm-sub" data-lm-count></p>
-        <p class="lm-hint">Tap a train for its live times and coaches, or a station for its departures.</p>
-        <p class="lm-msg" data-lm-msg hidden></p>
-        <button type="button" class="bd-btn lm-all" data-lm-all hidden>Show every train</button>
-      </div>`;
+    // The page's top bar as every other page (back, title), then the map
+    el.innerHTML = `<header class="db-head lm-head"><a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a>
+        <div class="db-titles"><h2>Live map</h2><p data-lm-sub hidden>Only this train</p></div>
+        <button type="button" class="bd-btn lm-all" data-lm-all hidden>Show every train</button></header>
+      <iframe class="lm-frame" title="Trakz live map" src="/map/?embed=1&theme=${theme()}#map"></iframe>`;
     document.body.append(el);
     frame = el.querySelector('iframe');
     el.querySelector('[data-lm-all]').onclick = () => { location.hash = '#map'; };
   }
   el.hidden = false;
   el.querySelector('[data-lm-all]').hidden = !focus;
-  el.querySelector('.lm-hint').textContent = focus ? 'Only this train is shown. Tap it for its live times and coaches.' : 'Tap a train for its live times and coaches, or a station for its departures.';
+  el.querySelector('[data-lm-sub]').hidden = !focus;
   send();
   fit();
-  counts();
 }
 /** Between the site's menu and the screen edge: the menu is at the bottom on phones and at the top on wide screens. */
 function fit() {
@@ -68,7 +54,7 @@ function send() {
   if (!ready || !frame) return;
   frame.contentWindow?.postMessage(focus ? { trakz: 'train', key: focus, hc: null, crs: null } : { trakz: 'board', crs: null, keys: null }, location.origin);
 }
-const say = (t) => { const m = el?.querySelector('[data-lm-msg]'); if (m) { m.textContent = t; m.hidden = !t; } };
+const say = (t) => { if (t) emit('toast', t); };
 
 /** A train on the map: its page from the departures of the stop it calls at next (or where it ended). */
 async function openTrain(key) {
