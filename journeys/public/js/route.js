@@ -4401,6 +4401,17 @@ export function domTree(el) {
     if (tag === 'svg') return icon(e);
     if (tag === 'script' || tag === 'style' || e.hidden) return null;
     const o = { t: tag };
+    if (e.parentElement) o.i = [...e.parentElement.children].indexOf(e);
+    if (tag === 'input' || tag === 'select' || tag === 'textarea') {
+      o.v = e.value; o.ty = e.type || ''; if (e.placeholder) o.ph = e.placeholder;
+      if (e.type === 'checkbox' || e.type === 'radio') o.on = e.checked;
+      if (tag === 'select') o.opts = [...e.options].map((x) => [x.value, x.text]);
+      if (e === document.activeElement) o.f = true;
+    }
+    if (e.disabled) o.dis = true;
+    if (e.getAttribute('aria-pressed')) o.pr = e.getAttribute('aria-pressed') === 'true';
+    if (e.getAttribute('aria-expanded')) o.ex = e.getAttribute('aria-expanded') === 'true';
+    if (tag === 'details') o.open = e.open;
     const c = (e.getAttribute('class') || '').trim().replace(/\s+/g, ' ');
     if (c) o.c = c;
     if (e.getAttribute('href')) o.h = e.getAttribute('href');
@@ -4583,10 +4594,147 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     async boardModel() { return (await import('./board.js')).boardApp.model(); },
     async boardAct(name, arg) { return (await import('./board.js')).boardApp.act(name, arg); },
     async boardFilter() { return (await import('./board.js')).boardApp.filterState(); },
+    // The site's page (planner, results, journeys, saved): drawn natively from its markup, taps and typing sent back
+    pageVersion() { return pageWatch(); },
+    page() { pageWatch(); return paint(); },
+    async pageTap(path) { const e = pageEl(path); if (!e) return null; e.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })); e.click(); await settle(); return api.page(); },
+    async pageInput(path, v) { const e = pageEl(path); if (!e) return null; e.focus(); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); await settle(); return api.page(); },
+    async pageChange(path, v) {
+      const e = pageEl(path); if (!e) return null;
+      if (e.type === 'checkbox' || e.type === 'radio') e.checked = !!v; else e.value = v;
+      e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle(); return api.page();
+    },
+    async pageKey(path, key) { const e = pageEl(path); if (!e) return null; e.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); await settle(); return api.page(); },
+    pageBlur() { document.activeElement?.blur?.(); return true; },
+    /** Back inside the page (a journey, a train, Options): true when there was a layer to close. */
+    pageBack() { if (layerDepth() > 0) { history.back(); return true; } return false; },
     // A train's page (Stops, Coach sequence), drawn natively from the site's own page
     async train(key) { return (await import('./board.js')).boardApp.train(key); },
     async trainTab(tab) { return (await import('./board.js')).boardApp.trainTab(tab); },
     async trainRefresh() { return (await import('./board.js')).boardApp.trainRefresh(); },
+  };
+  const pageEl = (path) => { let e = document.getElementById('page-body'); for (const i of path || []) e = e?.children[i]; return e || null; };
+  const settle = () => new Promise((r) => setTimeout(r, 120));
+  let pageObs = null, pageVer = 0;
+  const pageWatch = () => {
+    const el = document.getElementById('page-body');
+    if (el && !pageObs) { pageObs = new MutationObserver(() => { pageVer += 1; }); pageObs.observe(el, { childList: true, subtree: true, characterData: true, attributes: true }); }
+    return pageVer;
+  };
+  /**
+   * The page as the browser laid it out, for the app to draw natively: every box (its place, colours, borders),
+   * every run of text (its place and font) and every icon (its paths in their colours). Positions are CSS px from
+   * the top of the page; fixed and sticky parts say where they stay.
+   */
+  const paint = () => {
+    const root = document.getElementById('page-body');
+    if (!root) return null;
+    const sy = window.scrollY;
+    const n = (v) => Math.round(parseFloat(v) * 100) / 100 || 0;
+    const col = (c) => (!c || c === 'transparent' || /rgba\([^)]*,\s*0\)$/.test(c) ? null : c);
+    const CLICK = 'a[href],button,label,input,select,textarea,summary,[data-act],[data-row],[role="tab"],[role="button"],li.conn,[data-trip],[data-fav],[data-j],[data-stay],[data-change],[data-optpage],[data-optdirect],[data-modepreset],[data-more],[data-info],[data-tab],[data-whendlg],[data-filterdlg],[data-qi],[data-help],[data-delvia],[data-swipe]';
+    const bgiOk = (cs) => cs.backgroundImage && cs.backgroundImage !== 'none' && !/url\(/.test(cs.backgroundImage);
+    const font = (cs) => [cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(), n(cs.fontSize), Number(cs.fontWeight) || 400, cs.lineHeight === 'normal' ? 0 : n(cs.lineHeight), cs.fontStyle === 'italic' ? 1 : 0, cs.letterSpacing === 'normal' ? 0 : n(cs.letterSpacing)];
+    const box = (e, cs, r, base) => {
+      const o = { x: n(r.left - base.x), y: n(r.top - base.y), w: n(r.width), h: n(r.height) };
+      const bg = col(cs.backgroundColor); if (bg) o.bg = bg;
+      if (cs.backgroundImage && cs.backgroundImage !== 'none' && !/url\(/.test(cs.backgroundImage)) o.bgi = cs.backgroundImage;
+      const b = ['Top', 'Right', 'Bottom', 'Left'].map((k) => (cs[`border${k}Style`] === 'none' ? [0, null] : [n(cs[`border${k}Width`]), col(cs[`border${k}Color`])]));
+      if (b.some(([w, c]) => w && c)) o.bd = b.map(([w, c]) => (w && c ? [w, c] : 0));
+      // A rotated part (carets): its own size, turned about its centre
+      const tf = cs.transform;
+      if (tf && tf !== 'none' && e.offsetWidth !== undefined) {
+        const m = tf.match(/matrix\(([^)]+)\)/);
+        if (m) {
+          const [a, bb] = m[1].split(',').map(Number);
+          const deg = Math.round(Math.atan2(bb, a) * 180 / Math.PI);
+          if (deg) { const cx = r.left + r.width / 2, cy = r.top + r.height / 2; const w = e.offsetWidth, h = e.offsetHeight; Object.assign(o, { x: n(cx - w / 2 - base.x), y: n(cy - h / 2 - base.y), w, h, rot: deg }); }
+        }
+      }
+      const rad = n(cs.borderTopLeftRadius); if (rad) o.rad = cs.borderTopLeftRadius.endsWith('%') ? -1 : rad;
+      if (Number(cs.opacity) < 1) o.op = Number(cs.opacity);
+      const sh = cs.boxShadow; if (sh && sh !== 'none') o.sh = 1;
+      return o;
+    };
+    const pseudo = (e, which, r, base) => {
+      const cs = getComputedStyle(e, which);
+      if (!cs.content || cs.content === 'none' || cs.content === 'normal' || cs.display === 'none') return null;
+      const bg = col(cs.backgroundColor);
+      const bw = n(cs.borderTopWidth) || n(cs.borderLeftWidth) || n(cs.borderRightWidth) || n(cs.borderBottomWidth);
+      if (!bg && !bw && (cs.backgroundImage === 'none')) return null;
+      if (cs.position !== 'absolute') return null;
+      const w = n(cs.width), h = n(cs.height);
+      const left = cs.left !== 'auto' ? r.left + n(cs.left) : r.right - n(cs.right) - w;
+      const top = cs.top !== 'auto' ? r.top + n(cs.top) : r.bottom - n(cs.bottom) - h;
+      return box(e, cs, { left, top, width: w || r.width - n(cs.left) - n(cs.right), height: h || r.height - n(cs.top) - n(cs.bottom) }, base);
+    };
+    const svgPaint = (svg, r, base) => {
+      const ic = domTree(svg);
+      const kids = [];
+      const walk = (e) => { for (const c of e.children) { if (c.tagName.toLowerCase() === 'g') walk(c); else kids.push(c); } };
+      walk(svg);
+      ic.p.forEach((p, i) => {
+        const c = kids[i]; if (!c) return;
+        const cs = getComputedStyle(c);
+        p.f = cs.fill === 'none' ? 'none' : cs.fill; p.s = cs.stroke === 'none' ? 'none' : cs.stroke; p.w = n(cs.strokeWidth) || 1;
+        if (Number(cs.opacity) < 1) p.o = Number(cs.opacity);
+      });
+      return { svg: ic.p, v: ic.v, x: n(r.left - base.x), y: n(r.top - base.y), w: n(r.width), h: n(r.height), par: svg.getAttribute('preserveAspectRatio') || '' };
+    };
+    const walk = (e, path, base) => {
+      const cs = getComputedStyle(e);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || e.hidden) return null;
+      const r = e.getBoundingClientRect();
+      if (e.tagName.toLowerCase() === 'svg') return r.width ? { ...svgPaint(e, r, base), p: path } : null;
+      const o = box(e, cs, r, base);
+      o.p = path;
+      const tag = e.tagName.toLowerCase();
+      if (e.matches(CLICK) || e.onclick || e.onpointerdown) o.c = 1;
+      if (tag === 'a' && e.getAttribute('href')) o.h = e.getAttribute('href');
+      if (bgiOk(cs)) { o.bgs = cs.backgroundSize; o.bgp = cs.backgroundPosition; o.bgr = cs.backgroundRepeat; }
+      if (cs.position === 'fixed' || cs.position === 'sticky') { o.pos = cs.position; o.pt = cs.top === 'auto' ? null : n(cs.top); o.pb = cs.bottom === 'auto' ? null : n(cs.bottom); o.vy = n(r.top); }
+      if (tag === 'input' || tag === 'select' || tag === 'textarea') {
+        o.in = { t: tag === 'input' ? (e.type || 'text') : tag, v: e.value, ph: e.placeholder || '', f: font(cs), col: cs.color, al: cs.textAlign, pl: n(cs.paddingLeft), pr: n(cs.paddingRight), on: e.checked || false, foc: e === document.activeElement };
+        if (tag === 'select') o.in.opts = [...e.options].map((x) => [x.value, x.text]);
+        if (e.disabled) o.in.dis = 1;
+      }
+      const sx = (cs.overflowX === 'auto' || cs.overflowX === 'scroll') && e.scrollWidth > e.clientWidth + 1;
+      const clip = cs.overflow === 'hidden' || cs.overflowX === 'hidden' || sx;
+      if (clip) o.clip = 1;
+      // Inside a sideways list, the children are placed from its own left edge (unscrolled)
+      const nb = sx ? { x: r.left - e.scrollLeft, y: r.top } : base;
+      if (sx) { o.sx = n(e.scrollWidth); o.x0 = n(r.left - base.x); }
+      const k = [];
+      for (const ps of ['::before']) { const b = pseudo(e, ps, r, nb); if (b) k.push(b); }
+      [...e.childNodes].forEach((c) => {
+        if (c.nodeType === 3) {
+          const t = c.textContent;
+          if (!t.trim() || tag === 'select' || tag === 'textarea') return;
+          const rg = document.createRange(); rg.selectNodeContents(c);
+          const rects = [...rg.getClientRects()].filter((q) => q.width > 0);
+          if (!rects.length) return;
+          const x1 = Math.min(...rects.map((q) => q.left)), y1 = Math.min(...rects.map((q) => q.top));
+          const x2 = Math.max(...rects.map((q) => q.right)), y2 = Math.max(...rects.map((q) => q.bottom));
+          const txt = cs.whiteSpace.startsWith('pre') ? t : t.replace(/\s+/g, ' ');
+          const tt = cs.textTransform === 'uppercase' ? txt.toUpperCase() : txt;
+          const ell = cs.textOverflow === 'ellipsis' ? n(r.right - n(cs.paddingRight) - x1) : 0;
+          k.push({ mw: ell, t: tt.trim(), x: n(x1 - nb.x), y: n(y1 - nb.y), w: n(x2 - x1), h: n(y2 - y1), l: rects.length, f: font(cs), col: cs.color, dec: cs.textDecorationLine !== 'none' ? cs.textDecorationLine : null, al: cs.textAlign });
+        } else if (c.nodeType === 1) {
+          const ch = walk(c, [...path, [...e.children].indexOf(c)], nb);
+          if (ch) k.push(ch);
+        }
+      });
+      for (const ps of ['::after']) { const b = pseudo(e, ps, r, nb); if (b) k.push(b); }
+      if (k.length) o.k = k;
+      return o;
+    };
+    const rr = root.getBoundingClientRect();
+    const base = { x: rr.left, y: rr.top + sy - sy - (rr.top + sy) + rr.top };
+    const out = walk(root, [], { x: rr.left, y: rr.top });
+    const lay = `${location.hash.split('/')[0]}|${route.detail || ''}|${route.info ?? ''}|${route.infoTab || ''}|${route.optPage || ''}|${route.jmap ? 1 : 0}|${route.staySheet || ''}`;
+    void base;
+    return { bg: getComputedStyle(document.body).backgroundColor, root: out, h: n(root.scrollHeight), w: n(rr.width), sy: n(sy), vh: window.innerHeight, lay, dark: document.documentElement.dataset.theme === 'dark' };
   };
   window.trakzApp = {
     run(id, fn, args) {

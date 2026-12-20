@@ -165,8 +165,8 @@ private fun App(a: ComponentActivity, webRoot: View, web: WebView) {
                     label = "tab",
                 ) { t ->
                     when (t) {
-                        Tab.PLANNER -> Planner()
-                        Tab.SAVED -> Saved()
+                        Tab.PLANNER -> PageView("#route")
+                        Tab.SAVED -> PageView("#trips")
                         Tab.MAP -> LiveMap()
                         else -> Departures()
                     }

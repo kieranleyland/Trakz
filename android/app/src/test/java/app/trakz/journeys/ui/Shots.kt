@@ -14,7 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class Shots {
-    @get:Rule val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenHeight = 3000))
+    @get:Rule val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5)
     private fun row(t: String, op: String, dest: String, busy: Int = 0, word: String = "", plat: String = "4", past: Boolean = false, x: Boolean = false, live: String? = t, cls: String = "ok", bands: List<BoardBand> = emptyList(), tag: String? = null) =
         BoardRow(t + dest, "dep", t, x, if (x) null else live, cls, "train", op, "", tag, null, listOf(dest), null, null, null, null, busy, word, false, plat, false, if (x) 0 else 10, past, x, false, bands)
     private fun board(dark: Boolean) = paparazzi.snapshot {
@@ -39,6 +39,15 @@ class Shots {
         val tree = parseTree(javaClass.classLoader!!.getResource(file)!!.readText())!!
         TrakzTheme { TrainView(tree, {}, {}) }
     }
+    private fun page(file: String) = paparazzi.snapshot {
+        Look.mode = "light"
+        val pg = parsePage(javaClass.classLoader!!.getResource(file)!!.readText())!!
+        TrakzTheme { PageBody(pg) { _, _ -> } }
+    }
+    @Test fun pageStart() = page("page-start.json")
+    @Test fun pageResults() = page("page-results.json")
+    @Test fun pageDetail() = page("page-detail.json")
+    @Test fun pageLeginfo() = page("page-leginfo.json")
     @Test fun trainStops() = train("train-stops.json", false)
     @Test fun trainCoaches() = train("train-coaches.json", false)
     @Test fun trainCoachesDark() = train("train-coaches.json", true)
