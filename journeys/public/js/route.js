@@ -3984,6 +3984,7 @@ function suggBox() {
 
 /** A field that suggests rail stations at once, and metro, tram and bus stops after a short pause. */
 export function suggest(inp, pick, { railOnly = false, trains = null } = {}) {
+  inp._pick = pick; // the app's own station search picks through this
   const box = suggBox();
   let items = [];
   let active = -1;
@@ -4620,9 +4621,11 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       const sp = mapSpec;
       if (!sp) return null;
       const css = getComputedStyle(document.body); // as the site's own map
-      return { key: sp.key, lines: await mapLines(sp), stops: sp.stops.map((x) => ({ name: x.name, ll: x.ll, role: x.role })),
+      return { key: sp.key, lines: await mapLines(sp), stops: sp.stops.map((x) => ({ name: x.name, ll: x.ll, role: x.role, label: !!x.label, rows: (x.rows || []).filter((r) => typeof r === 'string') })),
         accent: css.getPropertyValue('--accent').trim() || '#0A5BD3', muted: css.getPropertyValue('--line').trim() || '#8A93A3' };
     },
+    /** A station chosen in the app's own search, for a From / To / Via box. */
+    async pagePick(path, code) { const e = pageEl(path); if (!e?._pick) return paint(); e._pick(code); await settle(); return paint(); },
     async pageTrain() {
       const now = await trainNow(mapSpec);
       if (!now) return null;
@@ -4724,7 +4727,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       if (bgiOk(cs)) { o.bgs = cs.backgroundSize; o.bgp = cs.backgroundPosition; o.bgr = cs.backgroundRepeat; }
       if (cs.position === 'fixed' || cs.position === 'sticky') { o.pos = cs.position; o.pt = cs.top === 'auto' ? null : n(cs.top); o.pb = cs.bottom === 'auto' ? null : n(cs.bottom); o.vy = n(r.top); }
       if (tag === 'input' || tag === 'select' || tag === 'textarea') {
-        o.in = { t: tag === 'input' ? (e.type || 'text') : tag, v: e.value, ph: e.placeholder || '', f: font(cs), col: cs.color, al: cs.textAlign, pl: n(cs.paddingLeft), pr: n(cs.paddingRight), on: e.checked || false, foc: e === document.activeElement };
+        o.in = { end: e.dataset?.end || undefined, t: tag === 'input' ? (e.type || 'text') : tag, v: e.value, ph: e.placeholder || '', f: font(cs), col: cs.color, al: cs.textAlign, pl: n(cs.paddingLeft), pr: n(cs.paddingRight), on: e.checked || false, foc: e === document.activeElement };
         if (tag === 'select') o.in.opts = [...e.options].map((x) => [x.value, x.text]);
         if (e.disabled) o.in.dis = 1;
       }

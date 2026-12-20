@@ -107,7 +107,7 @@ fun TrainView(tree: WEl, onBack: () -> Unit, onTab: (String) -> Unit) {
                 head?.byClass("jd-sum")?.let { Text(it.text, style = text(14, 600, 20), color = p.sub2) }
             }
             val mapLink = tree.first { it.tag == "a" && it.href?.startsWith("#map/") == true }?.href
-            if (mapLink != null) Box(Modifier.size(44.dp).background(p.card).border(1.dp, p.chipBd).clickable { openHref(mapLink) }, contentAlignment = Alignment.Center) {
+            if (mapLink != null || tree.first { it.has("jd-map") } != null) Box(Modifier.size(44.dp).background(p.card).border(1.dp, p.chipBd).clickable { onTab("map") }, contentAlignment = Alignment.Center) {
                 Icon(Icons.map, "Show on map", tint = p.ink, modifier = Modifier.size(20.dp))
             }
         }

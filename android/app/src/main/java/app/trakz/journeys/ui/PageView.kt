@@ -100,7 +100,7 @@ data class PText(
     val t: String, val lines: Int, val f: PFont, val col: Color, val dec: String?, val al: String, val mw: Float,
 ) : PItem
 data class PIcon(override val x: Float, override val y: Float, override val w: Float, override val h: Float, val v: ImageVector, val stretch: Boolean) : PItem
-data class PInput(val type: String, val value: String, val ph: String, val f: PFont, val col: Color, val al: String, val pl: Float, val pr: Float, val on: Boolean, val focus: Boolean, val opts: List<Pair<String, String>>, val disabled: Boolean)
+data class PInput(val type: String, val value: String, val ph: String, val f: PFont, val col: Color, val al: String, val pl: Float, val pr: Float, val on: Boolean, val focus: Boolean, val opts: List<Pair<String, String>>, val disabled: Boolean, val end: String? = null)
 data class PBox(
     override val x: Float, override val y: Float, override val w: Float, override val h: Float, val path: List<Int>,
     val bg: Color?, val bgi: String?, val bgs: String?, val bgp: String?, val bd: List<Pair<Float, Color>?>?, val rad: Float, val op: Float, val rot: Float = 0f,
@@ -147,7 +147,7 @@ private fun item(o: JSONObject): PItem? {
         val opts = i.optJSONArray("opts")
         PInput(i.optString("t"), i.optString("v"), i.optString("ph"), font(i.optJSONArray("f")), color(i.optString("col")) ?: Color.Black, i.optString("al"),
             i.f("pl"), i.f("pr"), i.optBoolean("on"), i.optBoolean("foc"),
-            if (opts == null) emptyList() else (0 until opts.length()).map { opts.getJSONArray(it).let { a -> a.optString(0) to a.optString(1) } }, i.optInt("dis") == 1)
+            if (opts == null) emptyList() else (0 until opts.length()).map { opts.getJSONArray(it).let { a -> a.optString(0) to a.optString(1) } }, i.optInt("dis") == 1, i.optString("end").takeIf { it.isNotEmpty() })
     }
     val k = o.optJSONArray("k")
     return PBox(
@@ -205,6 +205,10 @@ fun PageView(hash: String, onLeave: (() -> Unit)? = null) {
         ) { cur ->
             PageBody(cur, act)
         }
+        StationAsk.path?.let { at ->
+            androidx.activity.compose.BackHandler { StationAsk.path = null }
+            StationSearch(onPick = { code -> StationAsk.path = null; act("pagePick", arrayOf(JSONArray(at), code)) }, onClose = { StationAsk.path = null }, placeholder = StationAsk.ph.ifEmpty { "Station name" })
+        }
     }
 }
 
@@ -228,6 +232,9 @@ fun PageBody(cur: PPage, act: (String, Array<Any?>) -> Unit) {
 }
 
 object PageCache { val pages = HashMap<String, PPage>() }
+
+/** Which station box asked for the station search (its page path), while the search is open. */
+object StationAsk { var path by mutableStateOf<List<Int>?>(null); var ph = "" }
 
 
 private fun fixedOf(b: PBox): List<PBox> = b.kids.filterIsInstance<PBox>().flatMap { if (it.pos == "fixed") listOf(it) else fixedOf(it) }
@@ -345,6 +352,13 @@ private fun BoxScope.Input(b: PBox, dx: Float, dy: () -> Float, act: (String, Ar
     val ctx = LocalContext.current
     val at = z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((b.y + dy()) * density).roundToInt()) }.requiredSize(b.w.dp, b.h.dp)
     val path = JSONArray(b.path)
+    if (i.end != null) {
+        // From / To / Via: the app's own station search, as on Departures
+        Box(at.clickable { StationAsk.path = b.path; StationAsk.ph = i.ph }.padding(start = i.pl.dp, end = i.pr.dp)) {
+            Text(i.value.ifEmpty { i.ph }, style = style(i.f, if (i.value.isEmpty()) i.col.copy(alpha = 0.55f) else i.col), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.align(androidx.compose.ui.Alignment.CenterStart))
+        }
+        return
+    }
     when (i.type) {
         "select" -> {
             var open by remember { mutableStateOf(false) }

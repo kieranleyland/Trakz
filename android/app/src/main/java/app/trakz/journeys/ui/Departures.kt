@@ -136,7 +136,9 @@ fun Departures() {
     }
     androidx.activity.compose.BackHandler(enabled = searching && crs != null) { searching = false }
     androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
-    androidx.activity.compose.BackHandler(enabled = train != null) { train = null }
+    var trainMap by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = train != null && !trainMap) { train = null }
+    androidx.activity.compose.BackHandler(enabled = trainMap) { trainMap = false; scope.launch { runCatching { WebCalls.call("trainTab", "journey") } } }
 
     Box(Modifier.fillMaxSize().background(p.bg)) {
         AnimatedContent(
@@ -149,7 +151,14 @@ fun Departures() {
             },
             label = "train",
         ) { svc ->
-            if (svc != null) TrainView(svc, onBack = { train = null }, onTab = { t -> scope.launch { parseTree(runCatching { WebCalls.call("trainTab", t) }.getOrNull())?.let { train = it } } })
+            if (svc != null && trainMap) Box(Modifier.fillMaxSize()) {
+                // The train's own map: its journey along the line and where it is now (not the live map)
+                PageMap("train", Modifier.fillMaxSize())
+                Box(Modifier.padding(12.dp).size(44.dp).background(p.card).border(1.dp, p.chipBd).clickable { trainMap = false; scope.launch { runCatching { WebCalls.call("trainTab", "journey") } } }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.back, "Back to the train", tint = p.ink, modifier = Modifier.size(20.dp))
+                }
+            }
+            else if (svc != null) TrainView(svc, onBack = { train = null }, onTab = { t -> scope.launch { parseTree(runCatching { WebCalls.call("trainTab", t) }.getOrNull())?.let { train = it }; if (t == "map") trainMap = true } })
             else PullToRefreshBox(
                 isRefreshing = refreshing,
                 onRefresh = { scope.launch { refreshing = true; ask("boardAct", "refresh", null); refreshing = false } },

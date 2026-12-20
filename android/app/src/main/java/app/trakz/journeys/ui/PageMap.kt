@@ -103,7 +103,12 @@ private fun draw(style: Style, sp: JSONObject, dark: Boolean, view: MapView) {
         val s = stops.optJSONObject(i) ?: return@mapNotNull null
         val at = pt(s.optJSONArray("ll")) ?: return@mapNotNull null
         all += at
-        Feature.fromGeometry(at).also { it.addStringProperty("role", s.optString("role")); it.addStringProperty("name", s.optString("name")) }
+        Feature.fromGeometry(at).also {
+            it.addStringProperty("role", s.optString("role"))
+            // Connections labelled as on the site: the station, then times, platform, train and the change
+            val rows = s.optJSONArray("rows")?.let { r -> (0 until r.length()).map { r.optString(it) } }.orEmpty()
+            it.addStringProperty("name", (listOf(s.optString("name")) + rows).joinToString("\n"))
+        }
     }
     val accent = runCatching { AColor.parseColor(sp.optString("accent")) }.getOrDefault(AColor.parseColor("#0F6B63"))
     val muted = runCatching { AColor.parseColor(sp.optString("muted")) }.getOrDefault(AColor.parseColor("#8A93A3"))
@@ -123,7 +128,7 @@ private fun draw(style: Style, sp: JSONObject, dark: Boolean, view: MapView) {
     })
     style.addLayer(symbolLayer("pm-names", "pm-stops") {
         filter(Expression.neq(Expression.get("role"), Expression.literal("stop")))
-        textField(Expression.get("name")); textSize(12.0); textAnchor(TextAnchor.TOP); textOffset(listOf(0.0, 0.9))
+        textField(Expression.get("name")); textSize(12.0); textJustify(com.mapbox.maps.extension.style.layers.properties.generated.TextJustify.CENTER); textMaxWidth(14.0); textAnchor(TextAnchor.TOP); textOffset(listOf(0.0, 0.9))
         textColor(if (dark) AColor.WHITE else AColor.parseColor("#1A1C1E")); textHaloColor(casing); textHaloWidth(1.5)
     })
     if (all.isNotEmpty()) {

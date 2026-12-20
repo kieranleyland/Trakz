@@ -1177,7 +1177,7 @@ export const boardApp = {
   },
   trainTab(tab) {
     const host = boardApp.trainHost;
-    host?.querySelector(`.db-tabs [data-tab="${tab}"]`)?.click();
+    (host?.querySelector(`.db-tabs [data-tab="${tab}"]`) || host?.querySelector(`[data-tab="${tab}"]`))?.click();
     return host ? domTree(host) : null;
   },
   async trainRefresh() {
