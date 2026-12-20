@@ -25,18 +25,19 @@ import java.net.URL;
  */
 public final class Updater {
     static final String HOST = "https://trakz-app.pages.dev";
-    private static final long EVERY = 60 * 60 * 1000L, SNOOZE = 24 * 60 * 60 * 1000L;
+    private static final long EVERY = 2 * 60 * 1000L, SNOOZE = 24 * 60 * 60 * 1000L;
 
     /** Looks for a newer build at most once an hour (always when asked from the site). */
     public static void check(Activity a, boolean asked) {
         if (a.getPackageName().endsWith(".preview")) return; // the preview build is installed by hand, not updated
         SharedPreferences p = a.getSharedPreferences("update", Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
+        // Each time the app comes to the front (not more than every couple of minutes); a failed check doesn't count
         if (!asked && now - p.getLong("checked", 0) < EVERY) return;
-        p.edit().putLong("checked", now).apply();
         new Thread(() -> {
             try {
                 JSONObject j = new JSONObject(new String(get(HOST + "/latest.json?t=" + now), "UTF-8"));
+                p.edit().putLong("checked", now).apply();
                 int build = j.getInt("build");
                 String apk = HOST + "/" + j.getString("apk");
                 long mine = current(a);
