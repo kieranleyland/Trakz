@@ -4663,8 +4663,14 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       const bg = col(cs.backgroundColor);
       const bw = n(cs.borderTopWidth) || n(cs.borderLeftWidth) || n(cs.borderRightWidth) || n(cs.borderBottomWidth);
       if (!bg && !bw && (cs.backgroundImage === 'none')) return null;
-      if (cs.position !== 'absolute') return null;
       const w = n(cs.width), h = n(cs.height);
+      if (cs.position !== 'absolute') {
+        // A drawn mark in an otherwise empty box (the last stop's ring): centred, below the box's top padding
+        const pcs = getComputedStyle(e);
+        if (!w || !h || [...e.children].some((c) => getComputedStyle(c).display !== 'none')) return null;
+        const left = pcs.justifyItems === 'center' || pcs.textAlign === 'center' ? r.left + (r.width - w) / 2 : r.left + n(pcs.paddingLeft);
+        return box(e, cs, { left, top: r.top + n(pcs.paddingTop), width: w, height: h }, base);
+      }
       const left = cs.left !== 'auto' ? r.left + n(cs.left) : r.right - n(cs.right) - w;
       const top = cs.top !== 'auto' ? r.top + n(cs.top) : r.bottom - n(cs.bottom) - h;
       return box(e, cs, { left, top, width: w || r.width - n(cs.left) - n(cs.right), height: h || r.height - n(cs.top) - n(cs.bottom) }, base);
