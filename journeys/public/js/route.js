@@ -4781,3 +4781,21 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     },
   };
 }
+
+// Tabs under a page's header (Stops / Coach sequence) stick right below it, however tall the header is
+(() => {
+  let queued = false;
+  const fit = () => {
+    queued = false;
+    document.querySelectorAll('.db-tabs').forEach((t) => {
+      const head = t.parentElement?.querySelector(':scope > .db-head');
+      if (!head || getComputedStyle(head).position !== 'sticky') { t.style.top = ''; return; }
+      const top = (parseFloat(getComputedStyle(head).top) || 0) + head.offsetHeight;
+      if (t.style.top !== `${top}px`) t.style.top = `${top}px`;
+    });
+  };
+  const later = () => { if (!queued) { queued = true; requestAnimationFrame(fit); } };
+  const start = () => { const p = document.getElementById('page'); if (p) new MutationObserver(later).observe(p, { childList: true, subtree: true }); later(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  window.addEventListener('resize', later);
+})();
