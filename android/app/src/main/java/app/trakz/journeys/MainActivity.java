@@ -24,7 +24,7 @@ import android.webkit.WebViewClient;
  * itself follows your saved journeys (TrackerService) and sends the notifications.
  */
 public class MainActivity extends Activity {
-    static final String SITE = "https://trakz-journeys.pages.dev";
+    static final String SITE = "https://trakz.pages.dev";
     private static final int ASK_NOTIFY = 1, ASK_PLACE = 2;
     private WebView web;
     private androidx.swiperefreshlayout.widget.SwipeRefreshLayout pull;
@@ -99,7 +99,7 @@ public class MainActivity extends Activity {
 
     private static String urlFrom(Intent i) {
         Uri d = i == null ? null : i.getData();
-        if (d != null && "https".equals(d.getScheme()) && "trakz-journeys.pages.dev".equals(d.getHost())) return d.toString();
+        if (d != null && "https".equals(d.getScheme()) && ("trakz.pages.dev".equals(d.getHost()) || "trakz-journeys.pages.dev".equals(d.getHost()))) return d.toString();
         return SITE + "/#home";
     }
 

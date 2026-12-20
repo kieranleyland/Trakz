@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy · Trakz Journeys</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style>
+    :root { color-scheme: light dark; --bg: #F4F6F9; --card: #fff; --ink: #13161C; --muted: #5A6372; --accent: #0B5FD9; --line: #DCE1E8; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0F1217; --card: #171B22; --ink: #EEF1F5; --muted: #A3ACBA; --accent: #7FB0FF; --line: #2A303A; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    header { display: flex; align-items: center; height: 60px; padding: 0 24px; background: var(--card); border-bottom: 1px solid var(--line); }
+    header a { color: var(--ink); text-decoration: none; font-weight: 800; font-size: 19px; }
+    header a span { color: var(--accent); margin-left: 6px; }
+    main { max-width: 760px; margin: 24px auto 48px; padding: 24px; background: var(--card); border-radius: 0; }
+    @media (max-width: 800px) { main { margin: 16px; padding: 16px; } }
+    h1 { margin: 0 0 4px; font-size: 26px; line-height: 1.25; }
+    h2 { margin: 28px 0 6px; font-size: 18px; }
+    p, li { margin: 6px 0; }
+    ul { padding-left: 20px; }
+    .muted { color: var(--muted); font-size: 14px; }
+    a { color: var(--accent); }
+    code { font-size: 14px; }
+  </style>
+</head>
+<body>
+  <header><a href="/">Trakz<span>Journeys</span></a></header>
+  <main>
+    <h1>Privacy</h1>
+    <p class="muted">Covers Trakz Journeys (trakz-journeys.pages.dev) and the Trakz live map (trakz.pages.dev). Last updated 14 December 2026.</p>
+
+    <p>Trakz is a free, non-commercial hobby project. There are no accounts, no adverts, no analytics and no tracking cookies.</p>
+
+    <h2>What stays on your device</h2>
+    <p>Your saved journeys, recent and favourite searches, the last station you looked at, your search options and light or dark mode are kept in your browser's local storage (names starting <code>trakz.</code>). They never leave your device unless you turn on notifications or link a watch (below). Clearing your browser's site data removes them.</p>
+
+    <h2>Your location on the map</h2>
+    <p>When you tap the location button on a map, your browser or the Trakz app asks for your location and shows it as a dot. It stays on your device: Trakz never sends it anywhere or stores it.</p>
+    <h2>Your profile</h2>
+    <p>If you create a profile (Settings, Your profile), we keep a copy of your saved journeys, favourite and recent searches, which journeys have notifications on and your settings on Cloudflare, so your other devices can sync them. There's no name, email address or password: the profile is stored under a random key that only your devices hold, and another device joins with a 6-digit code that works once, for 10 minutes. The copy is deleted 180 days after it was last used, or straight away when you tap Delete profile.</p>
+    <h2>Saved journeys on your watch</h2>
+    <p>If you link a watch (My journeys, Link a watch), we keep a copy of your saved journeys on Cloudflare for the Trakz watch app to read: for each train, the stations, times, platforms, headcode, destination and operator. It is stored under a random key that only your phone and your linked watch know; the 6-digit code you type on the watch works once, for 10 minutes. Nothing else about you is stored. The copy is replaced whenever your saved journeys change, and deleted 30 days after it was last used. Unlinking stops the phone sending it.</p>
+    <h2>Notifications for saved journeys</h2>
+    <p>If you turn on notifications for a saved journey, your browser gives us a push address for this device. We keep, on Cloudflare:</p>
+    <ul>
+      <li>that push address (only to wake your device; your browser's push service, for example Google or Apple, delivers it),</li>
+      <li>the trains and stations of the journeys you're watching (up to 20), and your connection time setting,</li>
+      <li>which alerts have already been sent, so you don't get the same one twice.</li>
+    </ul>
+    <p>Nothing else about you is stored: no name, email address or location. The record is deleted when you turn notifications off or remove the journeys, and in any case it expires 3 days after it was last updated. Messages waiting for your device are deleted once it has fetched them.</p>
+
+    <h2>Who else sees your requests</h2>
+    <ul>
+      <li><b>Cloudflare</b> hosts both sites and handles every request, which includes your IP address. We don't keep visitor logs; Cloudflare may keep short technical logs under its own privacy policy.</li>
+      <li><b>Google Fonts</b> supplies the typeface, so your browser asks Google's servers for it.</li>
+      <li><b>Maps</b>: map tiles come from OpenFreeMap; on Trakz Journeys the map code comes from unpkg.</li>
+      <li>Live train, Tube and bus data are fetched by our servers from National Rail, Network Rail, TfL and Transitous. Your IP address isn't passed on to them, only the station or journey being looked up.</li>
+    </ul>
+
+    <h2>Your rights</h2>
+    <p>Because we don't know who you are, the simplest way to remove your data is to turn notifications off and clear the site's data in your browser. For anything else, open an issue on <a href="https://github.com/kieranleyland/trakz-journeys/issues" rel="noopener">GitHub</a>.</p>
+
+    <h2 id="sources">Data sources</h2>
+    <ul>
+      <li>Train times, platforms and departure boards: National Rail (Darwin, non-commercial use, and the Live Departure Board service), via Trakz. Attribution: National Rail.</li>
+      <li>Train movements (TRUST) and unit allocations (Passenger Train Allocation and Consist): Network Rail. Contains public sector information licensed under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" rel="noopener">Open Government Licence v3.0</a>.</li>
+      <li>Greater Anglia: planned formations and capacity, and automated passenger counts (Rail Data Marketplace). Attribution: Greater Anglia.</li>
+      <li>East Midlands Railway: planned capacity and formation (Rail Data Marketplace). Attribution: Transport UK East Midlands Limited.</li>
+      <li>West Midlands Trains: train formations and capacities, and fleet accessibility data (Rail Data Marketplace).</li>
+      <li>TransPennine Express: train capacity and planned formation, and passenger counts (Rail Data Marketplace).</li>
+      <li>Fleet accessibility data from GWR, South Western Railway and GTR (Thameslink, Southern, Great Northern, Gatwick Express) (Rail Data Marketplace).</li>
+      <li>Northern: fleet accessibility data (Rail Data Marketplace). Contains public sector information licensed under the Open Government Licence v3.0.</li>
+      <li>Merseyrail: fleet accessibility data (Rail Data Marketplace). Attribution: Merseyrail.</li>
+      <li>c2c: live train formation and capacity (Rail Data Marketplace).</li>
+      <li>Southeastern: passenger loadings (Rail Data Marketplace).</li>
+      <li>Coach layouts: the operators' own published seating plans and accessibility guides.</li>
+      <li>Tube: Powered by TfL Open Data. Buses and trams: <a href="https://transitous.org/sources/" rel="noopener">Transitous</a>. Maps: OpenFreeMap, © OpenStreetMap contributors.</li>
+    </ul>
+
+    <p class="muted"><a href="/">Back to Trakz Journeys</a></p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-design="lists">
+<head>
+  <meta charset="utf-8">
+  <script>
+    // Moved from trakz-journeys.pages.dev: that page sends its saved journeys and settings here once, in the
+    // address after # (never sent to a server). Keep them, then show the page that was asked for.
+    (function () {
+      var m = /^#import=([A-Za-z0-9_-]*)(?:&to=(.*))?$/.exec(location.hash);
+      if (!m) return;
+      try {
+        var d = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')))));
+        for (var k in d) if (typeof d[k] === 'string') localStorage.setItem(k, d[k]);
+      } catch (e) { /* nothing to keep */ }
+      history.replaceState(null, '', location.pathname + location.search + (m[2] ? decodeURIComponent(m[2]) : ''));
+    })();
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Trakz Journeys</title>
+  <meta name="description" content="Plan UK train journeys with live times, platforms and Tube, bus and tram connections">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="theme-color" content="#FFFFFF">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <script>
+    // Apply the chosen design before the page draws (see js/designs.js)
+    try {
+      var d = JSON.parse(localStorage.getItem('trakz.design') || '"lists"');
+      if (!localStorage.getItem('trakz.d3') && d === 'daylight') d = 'lists';
+      var m = JSON.parse(localStorage.getItem('trakz.mode') || '"auto"');
+      var t = { paper: 'light', midnight: 'dark', signal: 'dark', platform: 'dark' }[d];
+      if (!t) t = m === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : m;
+      document.documentElement.dataset.design = d;
+      document.documentElement.dataset.theme = t;
+    } catch (e) { document.documentElement.dataset.design = 'lists'; document.documentElement.dataset.theme = 'light'; }
+  </script>
+  <link id="design-font" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="jp-site">
+  <main id="page" class="page"><div id="page-body" class="page-body"></div>
+    <footer class="site-foot">
+      Trakz Journeys. <a href="/privacy.html#sources">Data sources</a>. <a href="/privacy.html">Privacy</a>.
+    </footer>
+  </main>
+  <nav class="db-tabbar" aria-label="Main">
+    <a class="db-brand" href="#home" aria-label="Trakz Journeys home">Trakz <span class="brand-sub">Journeys</span></a>
+    <a href="#route" data-page="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><path d="M8.5 6H15a3.5 3.5 0 0 1 0 7H9a3.5 3.5 0 0 0 0 7h9M15 17l3 3-3 3"/></svg><span>Planner</span></a>
+    <a href="#trips" data-page="trips"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg><span>Saved</span></a>
+    <a href="#board" data-page="board"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg><span>Departures</span></a>
+    <span class="db-tabmode wide-only" id="tabmode"></span>
+  </nav>
+  <div id="designs" class="db-sheet" hidden></div>
+  <div id="banner" class="banner" role="status" hidden></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

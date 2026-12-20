@@ -245,6 +245,21 @@ jobs:
         if: steps.check.outputs.ok == 'true'
         run: npx wrangler pages project create trakz --production-branch main || echo "Pages project already exists"
 
+      # Trakz Journeys' closed-app notifications and accounts: the KV store it already had ("trakz-journeys-push"),
+      # bound to this site, and the push worker (cron, every minute). Needs the token to allow Workers KV Storage
+      # and Workers Scripts (Edit); without them the site still deploys and notifications work while it's open.
+      - name: Notifications and accounts store (KV) and push worker
+        if: steps.check.outputs.ok == 'true'
+        continue-on-error: true
+        run: |
+          find() { npx wrangler kv namespace list 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s.slice(s.indexOf("[")));const n=a.find(x=>x.title==="trakz-journeys-push"||x.title.endsWith("-trakz-journeys-push"));process.stdout.write(n?n.id:"")}catch{}})'; }
+          id=$(find)
+          if [ -z "$id" ]; then npx wrangler kv namespace create trakz-journeys-push; id=$(find); fi
+          if [ -z "$id" ]; then echo "::warning::Couldn't find or create the KV store (check the token's permissions)"; exit 1; fi
+          printf '\n[[kv_namespaces]]\nbinding = "PUSH"\nid = "%s"\n' "$id" >> wrangler.toml
+          printf 'name = "trakz-journeys-push"\nmain = "index.js"\ncompatibility_date = "2025-01-01"\nworkers_dev = false\n\n[triggers]\ncrons = ["* * * * *"]\n\n[[kv_namespaces]]\nbinding = "PUSH"\nid = "%s"\n' "$id" > journeys/push-worker/wrangler.toml
+          (cd journeys/push-worker && npx wrangler deploy) || echo "::warning::Push worker didn't deploy"
+
       - name: Deploy Pages site
         if: steps.check.outputs.ok == 'true'
         run: npx wrangler pages deploy --branch main --commit-dirty=true

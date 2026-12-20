@@ -36,8 +36,8 @@ function setSheet(name) {
 
 // ---------- Navigation ----------
 // Trakz is the live map. Departures, journey planning and saved journeys are in Trakz Journeys.
-const JOURNEYS = 'https://trakz-journeys.pages.dev/';
-const JOURNEYS_ORIGIN = 'https://trakz-journeys.pages.dev';
+const JOURNEYS = `${location.origin}/`;
+const JOURNEYS_ORIGIN = location.origin;
 // Beside Trakz Journeys' Departures (desktop): the board says which station and which trains to show,
 // a station tapped here changes the board, and links to Journeys open in that page
 const EMBED = document.documentElement.classList.contains('embed');
@@ -92,7 +92,7 @@ if (EMBED) {
     refreshTrains();
   };
   document.addEventListener('click', (e) => {
-    const a = e.target.closest?.('a[href^="https://trakz-journeys.pages.dev"]');
+    const a = e.target.closest?.('a[href^="/"]:not([href^="/map"]), a[href^="https://trakz-journeys.pages.dev"]');
     if (!a) return;
     e.preventDefault();
     parent.postMessage({ trakz: 'open', href: a.href }, JOURNEYS_ORIGIN);
@@ -523,7 +523,7 @@ if (!EMBED) {
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => { if (storage.get('trakz.mode', 'auto') === 'auto') setTheme(e.matches ? 'dark' : 'light', false); });
   // Links to Trakz Journeys carry the light / dark choice
   document.addEventListener('click', (e) => {
-    const a = e.target.closest('a[href^="https://trakz-journeys.pages.dev"]');
+    const a = e.target.closest('a[href^="/"]:not([href^="/map"]), a[href^="https://trakz-journeys.pages.dev"]');
     if (!a) return;
     const u = new URL(a.href);
     u.searchParams.set('mode', storage.get('trakz.mode', 'auto'));

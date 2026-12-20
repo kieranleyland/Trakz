@@ -44,7 +44,7 @@ import java.util.concurrent.Executors;
  */
 public class MainActivity extends Activity {
     private static final String API = "https://trakz.pages.dev";
-    private static final String SITE = "https://trakz-journeys.pages.dev";
+    private static final String SITE = "https://trakz.pages.dev";
     private static final int BG = Color.parseColor("#121416");
     private static final int CARD = Color.parseColor("#22262A");
     private static final int TEXT = Color.parseColor("#F2F0EB");

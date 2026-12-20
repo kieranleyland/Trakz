@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "app.trakz.journeys",
+    "sha256_cert_fingerprints": ["8E:85:0C:6A:26:EE:01:21:1F:6F:BE:CD:1D:3C:47:CB:C8:AD:3E:D3:75:07:1F:3C:13:39:5F:FF:5C:33:48:98"]
+  }
+}]

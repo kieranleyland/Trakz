@@ -12,7 +12,7 @@
     "dev": "node --watch --env-file-if-exists=.env src/server.js",
     "refdata": "node --env-file-if-exists=.env src/refdata.js --refresh",
     "test": "node --test",
-    "build:pages": "node --env-file-if-exists=.env scripts/build-pages.js",
+    "build:pages": "node --env-file-if-exists=.env scripts/build-pages.js && node scripts/merge-site.mjs",
     "deploy:feed": "wrangler deploy -c cloudflare/feed-worker/wrangler.toml",
     "deploy:pages": "npm run build:pages && wrangler pages deploy",
     "deploy": "npm run deploy:feed && npm run deploy:pages"
