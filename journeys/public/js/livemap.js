@@ -31,7 +31,7 @@ export function openLiveMap(train = null) {
     el.setAttribute('aria-label', 'Live map');
     // The page's top bar as every other page (back, title), then the map
     el.innerHTML = `<header class="db-head lm-head"><a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a>
-        <div class="db-titles"><h2>Live map</h2><p data-lm-sub hidden>Only this train</p></div>
+        <div class="db-titles"><h2>Live map</h2></div>
         <button type="button" class="bd-btn lm-all" data-lm-all hidden>Show every train</button></header>
       <div class="lm-body"><iframe class="lm-frame" title="Trakz live map" src="/map/?embed=1&theme=${theme()}#map"></iframe>
       <div class="lm-card" data-lm-card hidden></div></div>`;
@@ -41,7 +41,6 @@ export function openLiveMap(train = null) {
   }
   el.hidden = false;
   el.querySelector('[data-lm-all]').hidden = !focus;
-  el.querySelector('[data-lm-sub]').hidden = !focus;
   send();
   fit();
 }

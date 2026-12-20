@@ -2852,15 +2852,15 @@ html.live-map .page, html.live-map .site-foot { display: none; }
 .lm-page .lm-cb .bd-btn { flex: 1; height: 40px; justify-content: center; }
 .lm-page .lm-cb .bd-btn.primary { background: var(--on-bd, #0F6B63); border-color: var(--on-bd, #0F6B63); color: var(--paper, #fff); }
 
-/* Every page's top bar: the back button and title sit in exactly the same place on every page (a subtitle hangs below) */
-.jp-site .db-head { padding: calc(12px + env(safe-area-inset-top)) 16px 10px; min-height: 66px; align-items: flex-start; }
-.jp-site .db-head > .pg-home + .db-titles { padding: 9px 0 0; }
-.jp-site .db-head > .lm-all { align-self: center; }
+/* Every page's top bar: the back button and a one-line title, centred on the same line as Departures' station name */
+.jp-site .db-head { padding: calc(12px + env(safe-area-inset-top)) 16px 10px; min-height: 66px; align-items: center; }
+.jp-site .db-head > .pg-home + .db-titles { padding: 0; }
+.jp-site .db-head + .pg-sub { margin: -4px 0 8px; padding: 0 16px; font: 500 13px/18px var(--font); color: var(--md-on-surface-variant); }
 @media (max-width: 999px) { html[data-design="lists"] .jp-site .bd-stack .bd-titlebar { padding-top: calc(12px + env(safe-area-inset-top)); } }
 @media (min-width: 1000px) {
   .jp-site .db-head { padding-top: 14px; min-height: 68px; }
-  .jp-site .db-head > .pg-home + .db-titles { padding-top: 6px; }
   .jp-site .page-body > .db-head { margin-left: -24px; }
+  .jp-site .page-body > .db-head + .pg-sub { padding-left: 0; }
   .jp-site .bd-top2 > .bd-titlebar:first-child { margin-top: -9px; }
 }
 /* Map zoom and location icons follow the site's light/dark choice */

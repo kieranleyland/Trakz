@@ -1792,7 +1792,7 @@ function tripsHtml() {
   const trips = savedTrips();
   const now = wallNow();
   return `
-    <header class="db-head"><a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><div class="db-titles"><h2>Saved journeys</h2><p>${profileOn() ? 'Synced with your profile' : 'Saved on this device'}</p></div></header>
+    <header class="db-head"><a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><div class="db-titles"><h2>Saved journeys</h2></div></header><p class="pg-sub">${profileOn() ? 'Synced with your profile' : 'Saved on this device'}</p>
     ${trips.length ? savedGroups(trips, now) : '<p class="jp-empty">No saved journeys yet. Open a connection and tap the bookmark to save it here.</p>'}
     ${route.undoTrip ? '<div class="jp-undo" role="status"><span>Journey removed</span><button type="button" data-act="undo-unsave">Undo</button></div>' : ''}`;
 }
@@ -1871,7 +1871,7 @@ const GEAR_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="
 function settingsHtml() {
   const mode = currentMode();
   return `
-    <header class="db-head"><a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><div class="db-titles"><h2>Settings</h2><p>Saved on this device</p></div></header>
+    <header class="db-head"><a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><div class="db-titles"><h2>Settings</h2></div></header><p class="pg-sub">Saved on this device</p>
     ${profileHtml()}
     <div class="jp-watch"><b>Appearance</b><span>Auto follows your phone's light or dark setting.</span>
       <div class="st-modes" role="radiogroup" aria-label="Appearance">${LOOKS.map(([m, label]) => `<button type="button" role="radio" aria-checked="${mode === m}" data-mode-pick="${m}">${label}</button>`).join('')}</div></div>
