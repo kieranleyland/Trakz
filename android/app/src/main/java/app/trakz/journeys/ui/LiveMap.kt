@@ -72,22 +72,42 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
-import org.maplibre.android.MapLibre
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.camera.CameraUpdateFactory
-import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.maps.MapLibreMap
-import org.maplibre.android.maps.MapView
-import org.maplibre.android.maps.Style
-import org.maplibre.android.style.expressions.Expression
-import org.maplibre.android.style.layers.CircleLayer
-import org.maplibre.android.style.layers.Property
-import org.maplibre.android.style.layers.PropertyFactory
-import org.maplibre.android.style.layers.SymbolLayer
-import org.maplibre.android.style.sources.GeoJsonSource
-import org.maplibre.geojson.Feature
-import org.maplibre.geojson.FeatureCollection
-import org.maplibre.geojson.Point
+import com.mapbox.common.MapboxOptions
+import com.mapbox.geojson.Feature
+import com.mapbox.geojson.FeatureCollection
+import com.mapbox.geojson.Point
+import com.mapbox.maps.CameraOptions
+import com.mapbox.maps.MapView
+import com.mapbox.maps.MapboxMap
+import com.mapbox.maps.RenderedQueryGeometry
+import com.mapbox.maps.RenderedQueryOptions
+import com.mapbox.maps.ScreenBox
+import com.mapbox.maps.ScreenCoordinate
+import com.mapbox.maps.Style
+import com.mapbox.maps.extension.style.expressions.generated.Expression
+import com.mapbox.maps.extension.style.layers.addLayer
+import com.mapbox.maps.extension.style.layers.generated.circleLayer
+import com.mapbox.maps.extension.style.layers.generated.symbolLayer
+import com.mapbox.maps.extension.style.layers.getLayerAs
+import com.mapbox.maps.extension.style.layers.generated.CircleLayer
+import com.mapbox.maps.extension.style.layers.generated.SymbolLayer
+import com.mapbox.maps.extension.style.layers.properties.generated.IconAnchor
+import com.mapbox.maps.extension.style.layers.properties.generated.IconRotationAlignment
+import com.mapbox.maps.extension.style.layers.properties.generated.IconTextFit
+import com.mapbox.maps.extension.style.layers.properties.generated.TextAnchor
+import com.mapbox.maps.extension.style.layers.properties.generated.TextJustify
+import com.mapbox.maps.extension.style.sources.addSource
+import com.mapbox.maps.extension.style.sources.generated.GeoJsonSource
+import com.mapbox.maps.extension.style.sources.generated.geoJsonSource
+import com.mapbox.maps.extension.style.sources.getSourceAs
+import com.mapbox.maps.plugin.animation.MapAnimationOptions
+import com.mapbox.maps.plugin.animation.easeTo
+import com.mapbox.maps.plugin.compass.compass
+import com.mapbox.maps.plugin.gestures.OnMoveListener
+import com.mapbox.maps.plugin.gestures.addOnMapClickListener
+import com.mapbox.maps.plugin.gestures.gestures
+import com.mapbox.maps.plugin.scalebar.scalebar
+import com.mapbox.android.gestures.MoveGestureDetector
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -185,7 +205,7 @@ private fun tagBitmap(colour: Int): Bitmap {
 }
 
 private class MapState {
-    var map: MapLibreMap? = null
+    var map: MapboxMap? = null
     var style: Style? = null
     var selected by mutableStateOf<String?>(null)
     var follow by mutableStateOf(false)
@@ -202,63 +222,62 @@ fun LiveMap() {
     val owner = LocalLifecycleOwner.current
     val st = remember { MapState() }
     var tick by remember { mutableIntStateOf(0) }
-    val view = remember {
-        MapLibre.getInstance(ctx)
-        MapView(ctx).apply { onCreate(null) }
+    // Mapbox, as the website's maps, with the site's public access token
+    var token by remember { mutableStateOf(MapToken.cached(ctx)) }
+    LaunchedEffect(Unit) { MapToken.fetch(ctx)?.let { if (it != token) token = it } }
+    val view = remember(token) {
+        token?.let { MapboxOptions.accessToken = it; MapView(ctx) }
     }
-    // The map view follows the screen's lifecycle; the live feed runs while the map is showing
-    DisposableEffect(owner) {
-        val obs = LifecycleEventObserver { _, e ->
-            when (e) {
-                Lifecycle.Event.ON_START -> view.onStart()
-                Lifecycle.Event.ON_RESUME -> view.onResume()
-                Lifecycle.Event.ON_PAUSE -> view.onPause()
-                Lifecycle.Event.ON_STOP -> view.onStop()
-                else -> {}
-            }
-        }
-        owner.lifecycle.addObserver(obs)
-        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) { view.onStart(); view.onResume() }
+    // The live feed runs while the map is showing (the map view follows the screen's lifecycle itself)
+    DisposableEffect(view) {
         LiveFeed.start()
-        onDispose { owner.lifecycle.removeObserver(obs); LiveFeed.stop(); view.onPause(); view.onStop(); view.onDestroy() }
+        onDispose { LiveFeed.stop(); view?.onDestroy() }
     }
-    val styleUrl = if (p.dark) "https://tiles.openfreemap.org/styles/dark" else "https://tiles.openfreemap.org/styles/positron"
-    LaunchedEffect(styleUrl) {
-        view.getMapAsync { map ->
-            st.map = map
-            map.uiSettings.isCompassEnabled = false
-            map.uiSettings.isRotateGesturesEnabled = false
-            map.uiSettings.isTiltGesturesEnabled = false
-            map.uiSettings.setAttributionMargins(16, 0, 0, 16)
-            map.uiSettings.setLogoMargins(16, 0, 0, 16)
-            if (map.cameraPosition.zoom < 1) map.cameraPosition = CameraPosition.Builder().target(LatLng(53.8, -2.4)).zoom(5.0).build()
-            map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
-                st.style = style
-                setUp(style, p, ctx)
-                tick++
-            }
-            map.addOnMapClickListener { ll ->
-                val pt = map.projection.toScreenLocation(ll)
-                val r = 28f
-                val hit = map.queryRenderedFeatures(RectF(pt.x - r, pt.y - r, pt.x + r, pt.y + r), "trains", "tags").firstOrNull()
+    val styleUrl = if (p.dark) Style.DARK else Style.LIGHT
+    LaunchedEffect(styleUrl, view) {
+        val v = view ?: return@LaunchedEffect
+        val map = v.mapboxMap
+        st.map = map
+        v.compass.enabled = false
+        v.scalebar.enabled = false
+        v.gestures.rotateEnabled = false
+        v.gestures.pitchEnabled = false
+        if (map.cameraState.zoom < 1) map.setCamera(CameraOptions.Builder().center(Point.fromLngLat(-2.4, 53.8)).zoom(5.0).build())
+        map.loadStyle(styleUrl) { style ->
+            st.style = style
+            setUp(style, p)
+            tick++
+        }
+        map.addOnMapClickListener { pt ->
+            val sc = map.pixelForCoordinate(pt)
+            val r = 28.0
+            val box = RenderedQueryGeometry(ScreenBox(ScreenCoordinate(sc.x - r, sc.y - r), ScreenCoordinate(sc.x + r, sc.y + r)))
+            map.queryRenderedFeatures(box, RenderedQueryOptions(listOf("trains", "tags"), null)) { res ->
+                val hit = res.value?.firstOrNull()?.queriedFeature?.feature
                 if (hit != null) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     st.selected = hit.getStringProperty("id"); st.follow = false; tick++
-                    return@addOnMapClickListener true
+                    return@queryRenderedFeatures
                 }
-                val stn = map.queryRenderedFeatures(RectF(pt.x - r, pt.y - r, pt.x + r, pt.y + r), "stations", "station-names").firstOrNull()
-                if (stn != null) { Nav.crs = stn.getStringProperty("crs"); Nav.go(Tab.DEPARTURES); return@addOnMapClickListener true }
-                if (st.selected != null) { st.selected = null; st.follow = false; tick++ }
-                false
+                map.queryRenderedFeatures(box, RenderedQueryOptions(listOf("stations", "station-names"), null)) { r2 ->
+                    val stn = r2.value?.firstOrNull()?.queriedFeature?.feature
+                    if (stn != null) { Nav.crs = stn.getStringProperty("crs"); Nav.go(Tab.DEPARTURES) }
+                    else if (st.selected != null) { st.selected = null; st.follow = false; tick++ }
+                }
             }
-            map.addOnCameraMoveStartedListener { reason -> if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) st.follow = false }
+            true
         }
+        v.gestures.addOnMoveListener(object : OnMoveListener {
+            override fun onMoveBegin(detector: MoveGestureDetector) { st.follow = false }
+            override fun onMove(detector: MoveGestureDetector) = false
+            override fun onMoveEnd(detector: MoveGestureDetector) {}
+        })
     }
     // Stations from the site's list (tap one for its departures)
     LaunchedEffect(tick > 0) {
         if (tick == 0) return@LaunchedEffect
         val list = Api.stations(ctx).filter { !it.lat.isNaN() }
-        (st.style?.getSource("stations") as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(list.map {
+        st.style?.getSourceAs<GeoJsonSource>("stations")?.featureCollection(FeatureCollection.fromFeatures(list.map {
             Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)).apply { addStringProperty("crs", it.crs); addStringProperty("name", it.name) }
         }))
     }
@@ -274,7 +293,7 @@ fun LiveMap() {
         while (true) {
             if (LiveFeed.version != seen || tick != seenTick) {
                 seen = LiveFeed.version; seenTick = tick
-                val src = st.style?.getSource("trains") as? GeoJsonSource
+                val src = st.style?.getSourceAs<GeoJsonSource>("trains")
                 if (src != null) {
                     val feats = withContext(Dispatchers.Default) {
                         LiveFeed.trains.values.filter { it.lat != null && it.lon != null && it.precision != "none" }.map { t ->
@@ -284,10 +303,10 @@ fun LiveMap() {
                             }
                         }
                     }
-                    src.setGeoJson(FeatureCollection.fromFeatures(feats))
-                    st.style?.getLayer("sel")?.let { (it as CircleLayer).setFilter(Expression.eq(Expression.get("id"), Expression.literal(st.selected ?: ""))) }
-                    st.style?.getLayer("trains")?.setProperties(trainSize(st.selected ?: ""))
-                    if (st.follow) LiveFeed.trains[st.selected]?.let { t -> if (t.lat != null && t.lon != null) st.map?.easeCamera(CameraUpdateFactory.newLatLng(LatLng(t.lat, t.lon)), 900) }
+                    src.featureCollection(FeatureCollection.fromFeatures(feats))
+                    st.style?.getLayerAs<CircleLayer>("sel")?.filter(Expression.eq(Expression.get("id"), Expression.literal(st.selected ?: "")))
+                    st.style?.getLayerAs<SymbolLayer>("trains")?.iconSize(trainSize(st.selected ?: ""))
+                    if (st.follow) LiveFeed.trains[st.selected]?.let { t -> if (t.lat != null && t.lon != null) st.map?.ease(Point.fromLngLat(t.lon, t.lat), null, 900) }
                 }
             }
             delay(1000)
@@ -304,13 +323,13 @@ fun LiveMap() {
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+            view?.let { v -> AndroidView(factory = { (v.parent as? android.view.ViewGroup)?.removeView(v); v }, modifier = Modifier.fillMaxSize()) }
             // Zoom and your location: square buttons as the site's maps
             Column(Modifier.align(Alignment.TopEnd).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.background(p.card)) {
-                    CtrlBtn("+", "Zoom in") { st.map?.animateCamera(CameraUpdateFactory.zoomIn(), 250) }
+                    CtrlBtn("+", "Zoom in") { st.map?.let { m -> m.ease(null, m.cameraState.zoom + 1, 250) } }
                     Box(Modifier.width(40.dp).height(1.dp).background(p.line))
-                    CtrlBtn("−", "Zoom out") { st.map?.animateCamera(CameraUpdateFactory.zoomOut(), 250) }
+                    CtrlBtn("−", "Zoom out") { st.map?.let { m -> m.ease(null, m.cameraState.zoom - 1, 250) } }
                 }
                 Box(Modifier.background(p.card)) {
                     CtrlBtn("◎", "Your location") {
@@ -340,56 +359,71 @@ private fun CtrlBtn(t: String, label: String, onClick: () -> Unit) {
 }
 
 /** Arrow size by zoom, as the website's: the selected train larger. */
-private fun trainSize(sel: String): org.maplibre.android.style.layers.PropertyValue<Expression> {
-    fun pick(on: Float, off: Float) = Expression.switchCase(Expression.eq(Expression.get("id"), Expression.literal(sel)), Expression.literal(on), Expression.literal(off))
-    return PropertyFactory.iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(),
-        Expression.stop(5, pick(1f, .62f)), Expression.stop(9, pick(1.3f, .9f)), Expression.stop(13, pick(1.5f, 1.15f))))
+private fun trainSize(sel: String): Expression {
+    fun pick(on: Double, off: Double) = Expression.switchCase(Expression.eq(Expression.get("id"), Expression.literal(sel)), Expression.literal(on), Expression.literal(off))
+    return Expression.interpolate(Expression.linear(), Expression.zoom(),
+        Expression.literal(5.0), pick(1.0, .62), Expression.literal(9.0), pick(1.3, .9), Expression.literal(13.0), pick(1.5, 1.15))
 }
 
-private fun setUp(style: Style, p: Palette, ctx: Context) {
+private fun MapboxMap.ease(to: Point?, zoom: Double?, ms: Long) =
+    easeTo(CameraOptions.Builder().apply { to?.let(::center); zoom?.let(::zoom) }.build(), MapAnimationOptions.mapAnimationOptions { duration(ms) })
+
+/** The website's map layers (public/js/map.js), on Mapbox's light or dark style. */
+private fun setUp(style: Style, p: Palette) {
+    val ink = if (p.dark) "#f1f3f5" else "#1d1b20"
+    val paper = if (p.dark) "#1b1f27" else "#ffffff"
     style.addImage("arrow", arrowBitmap(), true)
     style.addImage("dot", dotBitmap(), true)
-    style.addImage("tag", tagBitmap(p.card.toArgb()))
-    style.addSource(GeoJsonSource("stations"))
-    style.addSource(GeoJsonSource("trains"))
-    style.addSource(GeoJsonSource("me"))
-    val font = arrayOf("Noto Sans Bold")
-    style.addLayer(CircleLayer("stations", "stations").withProperties(
-        PropertyFactory.circleRadius(4f), PropertyFactory.circleColor(p.card.toArgb()),
-        PropertyFactory.circleStrokeColor(p.sub.toArgb()), PropertyFactory.circleStrokeWidth(2f),
-    ).apply { minZoom = 10f })
-    style.addLayer(SymbolLayer("station-names", "stations").withProperties(
-        PropertyFactory.textField(Expression.get("name")), PropertyFactory.textFont(font), PropertyFactory.textSize(12f),
-        PropertyFactory.textColor(p.ink.toArgb()), PropertyFactory.textHaloColor(p.bg.toArgb()), PropertyFactory.textHaloWidth(1.5f),
-        PropertyFactory.textOffset(arrayOf(0f, 1.1f)), PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
-    ).apply { minZoom = 12f })
+    style.addImage("tag", tagBitmap(android.graphics.Color.parseColor(if (p.dark) "#1e2124" else "#ffffff")))
+    style.addSource(geoJsonSource("stations") {})
+    style.addSource(geoJsonSource("trains") {})
+    style.addSource(geoJsonSource("me") {})
+    val font = listOf("DIN Pro Bold", "Arial Unicode MS Bold")
+    style.addLayer(circleLayer("stations", "stations") {
+        minZoom(9.0)
+        circleRadius(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.literal(9.0), Expression.literal(2.5), Expression.literal(13.0), Expression.literal(5.0), Expression.literal(16.0), Expression.literal(7.0)))
+        circleColor(paper); circleStrokeColor(ink)
+        circleStrokeWidth(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.literal(9.0), Expression.literal(1.0), Expression.literal(13.0), Expression.literal(1.6)))
+    })
+    style.addLayer(symbolLayer("station-names", "stations") {
+        minZoom(11.5)
+        textField(Expression.get("name")); textFont(font); textSize(12.0); textOffset(listOf(0.0, 1.1)); textAnchor(TextAnchor.TOP); textOptional(true)
+        textColor(ink); textHaloColor(paper); textHaloWidth(1.5)
+    })
     // The selected train: a ring under it
-    style.addLayer(CircleLayer("sel", "trains").withProperties(
-        PropertyFactory.circleRadius(16f), PropertyFactory.circleColor(p.accent.copy(alpha = .2f).toArgb()),
-        PropertyFactory.circleStrokeColor(p.accent.toArgb()), PropertyFactory.circleStrokeWidth(2f),
-    ).withFilter(Expression.eq(Expression.get("id"), Expression.literal(""))))
+    style.addLayer(circleLayer("sel", "trains") {
+        filter(Expression.eq(Expression.get("id"), Expression.literal("")))
+        circleRadius(15.0); circleColor("rgba(0,97,164,0.18)"); circleStrokeColor("#0061a4"); circleStrokeWidth(2.0)
+    })
     // Trains: arrows the way they're going, coloured by punctuality (a dot when the direction isn't known)
-    style.addLayer(SymbolLayer("trains", "trains").withProperties(
-        PropertyFactory.iconImage(Expression.switchCase(Expression.gte(Expression.get("hd"), Expression.literal(0)), Expression.literal("arrow"), Expression.literal("dot"))),
-        PropertyFactory.iconRotate(Expression.max(Expression.get("hd"), Expression.literal(0))),
-        PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
-        PropertyFactory.iconColor(Expression.toColor(Expression.get("color"))),
-        PropertyFactory.iconHaloColor(android.graphics.Color.parseColor(if (p.dark) "#f1f3f5" else "#1d1b20")), PropertyFactory.iconHaloWidth(1.6f),
-        trainSize(""),
-        PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
-    ))
+    style.addLayer(symbolLayer("trains", "trains") {
+        iconImage(Expression.switchCase(Expression.gte(Expression.get("hd"), Expression.literal(0.0)), Expression.literal("arrow"), Expression.literal("dot")))
+        iconRotate(Expression.max(Expression.get("hd"), Expression.literal(0.0)))
+        iconRotationAlignment(IconRotationAlignment.MAP)
+        iconSize(trainSize(""))
+        iconAllowOverlap(true); iconIgnorePlacement(true)
+        iconColor(Expression.toColor(Expression.get("color"))); iconHaloColor(ink); iconHaloWidth(1.6); iconHaloBlur(0.0)
+    })
     // Zoomed in: each train's headcode on a square tag beside it
-    style.addLayer(SymbolLayer("tags", "trains").withProperties(
-        PropertyFactory.textField(Expression.get("descr")), PropertyFactory.textFont(font), PropertyFactory.textSize(12f),
-        PropertyFactory.textColor(android.graphics.Color.parseColor(if (p.dark) "#edebe6" else "#1a1c1e")), PropertyFactory.textAnchor(Property.TEXT_ANCHOR_LEFT),
-        PropertyFactory.textJustify(Property.TEXT_JUSTIFY_LEFT), PropertyFactory.textOffset(arrayOf(1.6f, 0f)),
-        PropertyFactory.iconImage("tag"), PropertyFactory.iconAnchor(Property.ICON_ANCHOR_LEFT), PropertyFactory.iconTextFit(Property.ICON_TEXT_FIT_BOTH),
-        PropertyFactory.iconTextFitPadding(arrayOf(5f, 9f, 6f, 9f)),
-    ).apply { minZoom = 9f })
-    style.addLayer(CircleLayer("me", "me").withProperties(
-        PropertyFactory.circleRadius(7f), PropertyFactory.circleColor(android.graphics.Color.parseColor("#1a73e8")),
-        PropertyFactory.circleStrokeColor(android.graphics.Color.WHITE), PropertyFactory.circleStrokeWidth(2.5f),
-    ))
+    style.addLayer(symbolLayer("tags", "trains") {
+        minZoom(9.0)
+        textField(Expression.get("descr")); textFont(font); textSize(12.0)
+        textAnchor(TextAnchor.LEFT); textJustify(TextJustify.LEFT); textOffset(listOf(1.6, 0.0)); textLineHeight(1.35)
+        iconImage("tag"); iconAnchor(IconAnchor.LEFT); iconTextFit(IconTextFit.BOTH); iconTextFitPadding(listOf(5.0, 9.0, 6.0, 9.0))
+        textColor(if (p.dark) "#edebe6" else "#1a1c1e")
+    })
+    style.addLayer(circleLayer("me", "me") {
+        circleRadius(7.0); circleColor("#1a73e8"); circleStrokeColor("#ffffff"); circleStrokeWidth(2.5)
+    })
+}
+
+/** The website's public Mapbox token (/data/map.json), kept on the phone. */
+object MapToken {
+    fun cached(ctx: Context): String? = ctx.getSharedPreferences("native", 0).getString("mapbox", null)
+    suspend fun fetch(ctx: Context): String? = withContext(Dispatchers.IO) {
+        runCatching { JSONObject(java.net.URL("$SITE/data/map.json").readText()).optString("mapboxToken").takeIf { it.startsWith("pk.") } }.getOrNull()
+            ?.also { ctx.getSharedPreferences("native", 0).edit().putString("mapbox", it).apply() } ?: cached(ctx)
+    }
 }
 
 @SuppressLint("MissingPermission")
@@ -397,8 +431,8 @@ private fun findMe(ctx: Context, st: MapState) {
     val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     fun show(l: Location) {
         st.me = l
-        (st.style?.getSource("me") as? GeoJsonSource)?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(l.longitude, l.latitude)))
-        st.map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(l.latitude, l.longitude), 12.0), 700)
+        st.style?.getSourceAs<GeoJsonSource>("me")?.feature(Feature.fromGeometry(Point.fromLngLat(l.longitude, l.latitude)))
+        st.map?.ease(Point.fromLngLat(l.longitude, l.latitude), 12.0, 700)
     }
     val providers = lm.getProviders(true)
     providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }?.let(::show)
@@ -463,7 +497,7 @@ private fun TrainCard(t: LiveTrain, st: MapState) {
             }, contentAlignment = Alignment.Center) { Text("Times and coaches", style = text(14, 800), color = p.onAccent) }
             Box(Modifier.weight(1f).height(40.dp).border(1.dp, if (st.follow) p.accent else p.line).clickable {
                 st.follow = !st.follow
-                if (st.follow) LiveFeed.trains[t.id]?.let { x -> if (x.lat != null && x.lon != null) st.map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(x.lat, x.lon), 12.0), 700) }
+                if (st.follow) LiveFeed.trains[t.id]?.let { x -> if (x.lat != null && x.lon != null) st.map?.ease(Point.fromLngLat(x.lon, x.lat), 12.0, 700) }
             }, contentAlignment = Alignment.Center) { Text(if (st.follow) "Following" else "Follow", style = text(14, 800), color = if (st.follow) p.accent else p.ink) }
         }
     }
