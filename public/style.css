@@ -937,3 +937,15 @@ html.embed .maplibregl-ctrl-attrib, html.embed .mapboxgl-ctrl-attrib,
 html.embed .maplibregl-ctrl button, html.embed .mapboxgl-ctrl button,
 html.embed .maplibregl-ctrl-attrib-button, html.embed .mapboxgl-ctrl-attrib-button { border-radius: 0 !important; }
 html.embed .maplibregl-ctrl-group, html.embed .mapboxgl-ctrl-group { border: 1px solid var(--md-outline-variant) !important; box-shadow: var(--elev-1) !important; }
+
+/* The map on its own page: just a back button and "Live map" (the rest of the site has its own menu) */
+.appbar .search, .appbar .search-open, .appbar .statuspill, .appbar .mode-btn, .appbar .brand, .appbar .tj-btn { display: none !important; }
+.appbar { justify-content: flex-start; gap: 4px; }
+.lm-back { display: inline-grid; place-items: center; width: 44px; height: 44px; margin-left: -8px; color: var(--md-on-surface); }
+.lm-back svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.lm-title { margin: 0; font: 800 20px/26px var(--font); letter-spacing: -.01em; color: var(--md-on-surface); }
+
+/* Uniform with the rest of the site: square and flat (round dots and markers stay round) */
+body *:not(i):not(.ico):not(.dot):not(.livedot):not(.tl-dot):not(.handle span):not(.maplibregl-marker):not(.mapboxgl-marker) { border-radius: 0 !important; }
+.panel, .sheet-peek { box-shadow: var(--elev-1) !important; border: 1px solid var(--md-outline-variant); }
+.map-tools button { border: 1px solid var(--md-outline-variant) !important; box-shadow: var(--elev-1) !important; }

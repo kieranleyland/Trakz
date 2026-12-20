@@ -29,8 +29,8 @@
 </head>
 <body>
   <header class="appbar">
-    <a class="brand" href="#map" aria-label="Trakz live map">Trakz <span class="brand-sub">Live map</span></a>
-    <a class="tj-btn" href="/#route"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><path d="M8.5 6H15a3.5 3.5 0 0 1 0 7H9a3.5 3.5 0 0 0 0 7h9M15 17l3 3-3 3"/></svg><span>Trakz Journeys</span></a>
+    <a class="lm-back" href="/#map" aria-label="Back" onclick="if (history.length > 1 && document.referrer.startsWith(location.origin)) { event.preventDefault(); history.back(); }"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <h1 class="lm-title">Live map</h1>
     <div id="search" class="search">
       <svg class="search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
       <input type="search" placeholder="Find a train or station on the map" aria-label="Search stations, train headcodes or unit numbers"

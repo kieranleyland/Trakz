@@ -344,7 +344,7 @@ function renderHome() {
     </header>
     <h3 class="section near-title" id="near-title" hidden></h3>
     <ul class="near-list" id="near-list"></ul>
-    <p class="map-hint">Tap a train for its details, or a station for its departures in Trakz Journeys.</p>
+    <p class="map-hint">Tap a train for its details, or a station for its departures.</p>
     <details class="more settings" ${storage.get('trakz.settingsOpen', false) ? 'open' : ''}>
     <summary>Map settings</summary>
     <h3 class="section">Map style</h3>
