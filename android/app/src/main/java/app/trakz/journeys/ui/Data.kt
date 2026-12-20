@@ -83,7 +83,7 @@ private fun get(path: String): String {
 }
 
 object Api {
-    suspend fun board(crs: String): Board = withContext(Dispatchers.IO) { parseBoard(JSONObject(get("/api/ldb/$crs"))) }
+    suspend fun board(crs: String, arr: Boolean = false): Board = withContext(Dispatchers.IO) { parseBoard(JSONObject(get("/api/ldb/$crs" + if (arr) "?type=arr" else ""))) }
 
     @Volatile private var stations: List<Station>? = null
     /** Every station (name and code), kept on the phone after the first download. */

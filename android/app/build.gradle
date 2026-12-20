@@ -13,7 +13,7 @@ android {
         targetSdk 35
         versionCode((System.getenv('VERSION_CODE') ?: '1').toInteger())
         versionName "1.0.${System.getenv('VERSION_CODE') ?: '1'}"
-        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } // phones only (keeps the map library small)
+        ndk { abiFilters 'arm64-v8a' } // 64-bit phones only (keeps the map library small)
     }
     signingConfigs {
         release {
@@ -24,7 +24,12 @@ android {
         }
     }
     buildTypes {
-        release { minifyEnabled false; signingConfig signingConfigs.release }
+        release {
+            // Smaller app: unused code and resources removed
+            minifyEnabled true; shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.release
+        }
         // A preview to try before release: installs beside the released app
         debug { applicationIdSuffix '.preview'; versionNameSuffix '-preview' }
     }

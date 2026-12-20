@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
 
 /** A train from the board: its stops and its coaches, with Back (and the back gesture) to the board. */
 @Composable
-fun TrainPage(s: Service, here: String, loadedAt: Long, now: Long, onBack: () -> Unit) {
+fun TrainPage(s: Service, here: String, loadedAt: Long, now: Long, arr: Boolean, onBack: () -> Unit) {
     val p = P
     // The back gesture shrinks the page as you swipe, then lets go of it (Android's predictive back)
     var drag by remember { mutableFloatStateOf(0f) }
@@ -69,7 +69,7 @@ fun TrainPage(s: Service, here: String, loadedAt: Long, now: Long, onBack: () ->
             Spacer(Modifier.width(4.dp))
             Column(Modifier.weight(1f).padding(top = 1.dp)) {
                 Text(operatorName(s.op), style = text(14, 600), color = p.sub)
-                Text("${s.std ?: ""} to ${s.dest}", style = text(22, 800, 28), color = p.ink)
+                Text(if (arr) "${s.std ?: ""} from ${s.origin}" else "${s.std ?: ""} to ${s.dest}", style = text(22, 800, 28), color = p.ink)
                 Text(listOfNotNull(s.coaches?.takeIf { it > 0 }?.let { "$it coaches" }, ago(loadedAt, now)).joinToString(" · "),
                     style = text(14), color = p.sub, modifier = Modifier.padding(top = 2.dp))
             }

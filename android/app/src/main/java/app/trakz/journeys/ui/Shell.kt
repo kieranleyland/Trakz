@@ -64,6 +64,10 @@ object Nav {
     var tab by mutableStateOf(Tab.PLANNER)
     /** Departures' station (CRS), shown natively. */
     var crs by mutableStateOf<String?>(null)
+    /** Departures shows arrivals instead. */
+    var arr by mutableStateOf(false)
+    /** The native Settings screen, over the tabs. */
+    var settings by mutableStateOf(false)
     /** A page from the website shown over the current tab (arrivals, settings: not native yet). */
     var webPage by mutableStateOf<String?>(null)
     /** A train to open once the board loads: its departure time here (HH:MM). */
@@ -78,7 +82,7 @@ object Nav {
 
     fun go(t: Tab) {
         if (t == tab && webPage == null) return
-        webPage = null
+        webPage = null; settings = false
         if (tab != Tab.DEPARTURES) lastTab = tab
         tab = t
         if (t.hash != null) web?.evaluateJavascript("location.hash=${q(t.hash)}", null)
@@ -92,7 +96,7 @@ object Nav {
                 val c = arg?.substringBefore('@')
                 if (c != null && c.length == 3) crs = c.uppercase()
                 wantStd = arg?.substringAfter('@', "")?.takeIf { Regex("^\\d{2}:\\d{2}$").matches(it) }
-                webPage = null; tab = Tab.DEPARTURES
+                arr = false; webPage = null; tab = Tab.DEPARTURES
             }
             "board-web" -> { if (webPage == null) webPage = "#board"; tab = Tab.DEPARTURES }
             "trips" -> { webPage = null; tab = Tab.SAVED }
@@ -106,7 +110,7 @@ object Nav {
             else -> if (webPage == null) webPage = "#$kind"
         }
     }
-    /** Arrivals at a station: the website's board, inside Departures. */
+    /** Arrivals at a station: the website's board (the live feed's key covers departures only), inside Departures. */
     fun webArrivals(c: String) { crs = c; tab = Tab.DEPARTURES; openWeb("#board/$c/arr") }
     fun leaveDepartures() = go(lastTab.takeIf { it != Tab.DEPARTURES } ?: Tab.PLANNER)
     private fun q(s: String) = "'" + s.replace("'", "") + "'"
@@ -118,6 +122,7 @@ object NativeShell {
     fun install(a: ComponentActivity, webRoot: View, web: WebView) {
         a.enableEdgeToEdge()
         Nav.web = web
+        Look.load(a)
         a.setContent { TrakzTheme { App(a, webRoot, web) } }
     }
     @JvmStatic fun fromWeb(kind: String, arg: String?) = Nav.fromWeb(kind, arg)
@@ -161,6 +166,11 @@ private fun App(a: ComponentActivity, webRoot: View, web: WebView) {
                     }
                 }
             }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = native && Nav.settings,
+                enter = androidx.compose.animation.slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
+                exit = androidx.compose.animation.slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(200)),
+            ) { Settings(onBack = { Nav.settings = false }) }
         }
         BottomBar()
     }

@@ -4484,6 +4484,14 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       return a < 0 || b < 0 ? [] : calls.slice(a, b + 1).map((c) => ({ crs: c.crs, name: c.name || name(c.crs), arrW: c.arrW, depW: c.depW, plat: c.plat || '' }));
     },
     stations() { return [...state.stationByCrs.values()].map((s) => [s.c, s.n]); },
+    settings() { return { mode: currentMode(), exit: exitOn(), repay: repayOn(), profile: profileOn() }; },
+    setSetting(k, v) {
+      if (k === 'mode' && ['auto', 'light', 'dark'].includes(v)) setMode(v);
+      else if (k === 'exit') { storage.set('trakz.exitInfo', !!v); syncNative(); syncWatch(); }
+      else if (k === 'repay') storage.set('trakz.delayRepay', !!v);
+      render();
+      return api.settings();
+    },
     /** A train on the live map: where it's going, who runs it, its next stop and how many coaches. */
     async trainCard(uid, date, nowW) {
       const svc = await service(uid, date).catch(() => null);

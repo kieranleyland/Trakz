@@ -56,7 +56,7 @@ fun text(size: Int, weight: Int = 500, line: Int = (size * 1.35).toInt()) =
 
 @Composable
 fun TrakzTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+    val dark = when (Look.mode) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
     val p = if (dark) DarkPalette else LightPalette
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = p.accent, onPrimary = p.onAccent, background = p.bg, surface = p.card, onSurface = p.ink, onBackground = p.ink,

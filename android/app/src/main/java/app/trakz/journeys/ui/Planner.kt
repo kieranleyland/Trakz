@@ -193,7 +193,7 @@ fun Planner() {
                         Box(Modifier.height(44.dp).weight(1f), contentAlignment = Alignment.CenterStart) {
                             Text("Plan a journey", style = text(20, 800), color = p.ink, modifier = Modifier.padding(start = 4.dp))
                         }
-                        IconBtn(Icons.settings, "Settings") { Nav.openWeb("#settings") }
+                        IconBtn(Icons.settings, "Settings") { Nav.settings = true }
                     }
                 }
                 item(key = "form") {

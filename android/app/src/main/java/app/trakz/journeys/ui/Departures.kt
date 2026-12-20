@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
@@ -88,24 +90,25 @@ fun Departures() {
     val scope = rememberCoroutineScope()
     if (Nav.crs == null) Nav.crs = Recents.get(ctx).firstOrNull()
     val crs = Nav.crs
+    val arr = Nav.arr
     var searching by rememberSaveable { mutableStateOf(crs == null) }
-    var board by remember(crs) { mutableStateOf<Board?>(null) }
-    var failed by remember(crs) { mutableStateOf<String?>(null) }
+    var board by remember(crs, arr) { mutableStateOf<Board?>(null) }
+    var failed by remember(crs, arr) { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
-    var loadedAt by remember(crs) { mutableLongStateOf(0L) }
+    var loadedAt by remember(crs, arr) { mutableLongStateOf(0L) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var openId by rememberSaveable(crs) { mutableStateOf<String?>(null) }
+    var openId by rememberSaveable(crs, arr) { mutableStateOf<String?>(null) }
     var names by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     LaunchedEffect(Unit) { names = Api.stations(ctx).associate { it.crs to it.name } }
 
     suspend fun load() {
         val c = crs ?: return
-        runCatching { Api.board(c) }
+        runCatching { Api.board(c, arr) }
             .onSuccess { board = it; failed = null; loadedAt = System.currentTimeMillis() }
-            .onFailure { if (board == null) failed = "Live departures couldn't be loaded. Pull down to try again." }
+            .onFailure { if (board == null) failed = "Live ${if (arr) "arrivals" else "departures"} couldn't be loaded. Pull down to try again." }
     }
     // Live: refreshed every 30 seconds while it's on screen
-    LaunchedEffect(crs) { if (crs != null) { Recents.add(ctx, crs); while (true) { load(); delay(30_000) } } }
+    LaunchedEffect(crs, arr) { if (crs != null) { Recents.add(ctx, crs); while (true) { load(); delay(30_000) } } }
     LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
 
     // Opened for one train (from the live map or a journey): its page, once the board has it
@@ -126,10 +129,10 @@ fun Departures() {
             },
             label = "train",
         ) { svc ->
-            if (svc != null) TrainPage(svc, names[crs] ?: crs ?: "", loadedAt, now, onBack = { openId = null })
+            if (svc != null) TrainPage(svc, names[crs] ?: crs ?: "", loadedAt, now, arr, onBack = { openId = null })
             else Column(Modifier.fillMaxSize()) {
                 Header(names[crs] ?: crs, onBack = { Nav.leaveDepartures() }, onSearch = { searching = true })
-                if (crs != null) ModeSwitch(onArrivals = { Nav.webArrivals(crs) })
+                if (crs != null) ModeSwitch(arr) { if (it) Nav.webArrivals(crs) else Nav.arr = false }
                 PullToRefreshBox(
                     isRefreshing = refreshing,
                     onRefresh = { scope.launch { refreshing = true; load(); refreshing = false } },
@@ -139,15 +142,15 @@ fun Departures() {
                     when {
                         crs == null -> Hint("Choose a station to see its departures.")
                         failed != null -> Hint(failed!!)
-                        b == null -> Hint("Loading departures…")
+                        b == null -> Hint(if (arr) "Loading arrivals…" else "Loading departures…")
                         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                             item(key = "updated") {
                                 Text(ago(loadedAt, now), style = text(13), color = p.sub, modifier = Modifier.padding(16.dp, 10.dp, 16.dp, 6.dp))
                             }
                             if (b.messages.isNotEmpty()) item(key = "msgs") { Messages(b.messages) }
-                            if (b.services.isEmpty()) item(key = "none") { Hint("No departures in the next two hours.") }
+                            if (b.services.isEmpty()) item(key = "none") { Hint(if (arr) "No arrivals in the next two hours." else "No departures in the next two hours.") }
                             items(b.services, key = { it.id }) { s ->
-                                Row_(s, Modifier.animateItem()) { openId = s.id }
+                                Row_(s, arr, Modifier.animateItem()) { openId = s.id }
                             }
                         }
                     }
@@ -196,17 +199,21 @@ fun IconBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String
     }
 }
 
-/** Departures | Arrivals (arrivals come from the website for now). */
+/** Departures | Arrivals, with a sliding pill. */
 @Composable
-private fun ModeSwitch(onArrivals: () -> Unit) {
+private fun ModeSwitch(arr: Boolean, onPick: (Boolean) -> Unit) {
     val p = P
+    val at by androidx.compose.animation.core.animateFloatAsState(if (arr) 1f else 0f, tween(220, easing = FastOutSlowInEasing), label = "mode")
     Row(Modifier.fillMaxWidth().background(p.card).padding(16.dp, 0.dp, 16.dp, 12.dp)) {
-        Row(Modifier.fillMaxWidth().background(p.chip)) {
-            Box(Modifier.weight(1f).height(40.dp).padding(3.dp).background(p.card), contentAlignment = Alignment.Center) {
-                Text("Departures", style = text(14, 700), color = p.ink)
-            }
-            Box(Modifier.weight(1f).height(40.dp).clickable(onClick = onArrivals), contentAlignment = Alignment.Center) {
-                Text("Arrivals", style = text(14, 600), color = p.sub)
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(40.dp).background(p.chip)) {
+            val half = maxWidth / 2
+            Box(Modifier.offset(x = half * at).width(half).fillMaxHeight().padding(3.dp).background(p.card))
+            Row(Modifier.fillMaxSize()) {
+                listOf(false to "Departures", true to "Arrivals").forEach { (a, label) ->
+                    Box(Modifier.weight(1f).fillMaxHeight().clickable { if (a != arr) onPick(a) }, contentAlignment = Alignment.Center) {
+                        Text(label, style = text(14, if (a == arr) 700 else 600), color = if (a == arr) p.ink else p.sub)
+                    }
+                }
             }
         }
     }
@@ -228,7 +235,7 @@ private fun Messages(list: List<String>) {
 
 /** One departure: time and how it's running, where it's going and who runs it, then platform and coaches. */
 @Composable
-private fun Row_(s: Service, modifier: Modifier, onClick: () -> Unit) {
+private fun Row_(s: Service, arr: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = P
     val (state, colour) = running(s)
     Column(modifier.fillMaxWidth().background(p.card).clickable(onClick = onClick)) {
@@ -238,7 +245,7 @@ private fun Row_(s: Service, modifier: Modifier, onClick: () -> Unit) {
                 Text(state, style = text(13, 600), color = colour, maxLines = 1)
             }
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(s.dest, style = text(17, 700, 22), color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(if (arr) "From ${s.origin}" else s.dest, style = text(17, 700, 22), color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(operatorName(s.op), style = text(13), color = p.sub, modifier = Modifier.padding(top = 2.dp))
                 s.reason?.let {
                     Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Top) {

@@ -23,12 +23,12 @@ import java.net.URL;
  * newer build is there, the app offers it and opens the download in your browser; Android's own installer
  * installs it. The new build is signed with the same key, so it installs over this one and keeps your data.
  */
-final class Updater {
+public final class Updater {
     static final String HOST = "https://trakz-app.pages.dev";
     private static final long EVERY = 60 * 60 * 1000L, SNOOZE = 24 * 60 * 60 * 1000L;
 
     /** Looks for a newer build at most once an hour (always when asked from the site). */
-    static void check(Activity a, boolean asked) {
+    public static void check(Activity a, boolean asked) {
         if (a.getPackageName().endsWith(".preview")) return; // the preview build is installed by hand, not updated
         SharedPreferences p = a.getSharedPreferences("update", Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
