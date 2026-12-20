@@ -23,7 +23,7 @@ import android.webkit.WebViewClient;
  * Trakz for Android. Screens not yet rebuilt natively come from the website inside the app; the app
  * itself follows your saved journeys (TrackerService) and sends the notifications.
  */
-public class MainActivity extends Activity {
+public class MainActivity extends androidx.activity.ComponentActivity {
     static final String SITE = "https://trakz.pages.dev";
     private static final int ASK_NOTIFY = 1, ASK_PLACE = 2;
     private WebView web;
@@ -68,10 +68,6 @@ public class MainActivity extends Activity {
                 requestPermissions(new String[] { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }, ASK_PLACE);
             }
         });
-        // Android 15 draws apps edge to edge, and a WebView ignores its own padding: the frame around it keeps
-        // the site clear of the status and navigation bars (and the keyboard)
-        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
-        root.setBackgroundColor(Color.parseColor("#121416"));
         // Pull down at the top of a page to reload it (not while you're dragging a map)
         pull = new androidx.swiperefreshlayout.widget.SwipeRefreshLayout(this);
         pull.addView(web, new android.view.ViewGroup.LayoutParams(-1, -1));
@@ -79,19 +75,8 @@ public class MainActivity extends Activity {
         pull.setOnRefreshListener(() -> web.reload());
         pull.setColorSchemeColors(Color.parseColor("#4FD1BD"));
         pull.setProgressBackgroundColorSchemeColor(Color.parseColor("#1C1F22"));
-        root.addView(pull, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets b = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime() | WindowInsets.Type.displayCutout());
-                v.setPadding(b.left, b.top, b.right, b.bottom);
-                return WindowInsets.CONSUMED; // handled here: the site mustn't add the same space again
-            }
-            v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            return insets.consumeSystemWindowInsets();
-        });
-        if (Build.VERSION.SDK_INT < 35) { getWindow().setStatusBarColor(Color.parseColor("#121416")); getWindow().setNavigationBarColor(Color.parseColor("#121416")); }
-        setContentView(root);
-        root.requestApplyInsets();
+        // The app's own menu and native screens (Departures and train pages), with the website for the rest
+        app.trakz.journeys.ui.NativeShell.install(this, pull, web);
         if (saved != null) web.restoreState(saved);
         else web.loadUrl(urlFrom(getIntent()));
         TrackerService.channels(this);
@@ -130,16 +115,6 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    public void onBackPressed() {
-        // The site closes the page on top, then goes to Home; only Back on Home leaves the app
-        web.evaluateJavascript("window.trakzBack ? window.trakzBack() : null", (v) -> {
-            if ("true".equals(v)) return;
-            if ("null".equals(v) && web.canGoBack()) web.goBack(); // a page without it, such as Trakz's map
-            else finish();
-        });
-    }
-
-    @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         if (code == ASK_PLACE && placeCallback != null) {
             boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
@@ -163,7 +138,19 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public int version() { return 1; }
+        public int version() { return 2; }
+
+        /** An answer to a question the app's own screens asked the site (see ui/WebCalls). */
+        @JavascriptInterface
+        public void reply(String id, String json) { app.trakz.journeys.ui.WebCalls.resolve(id, json); }
+
+        /** The app draws its own menu: the site hides its tab bar. */
+        @JavascriptInterface
+        public boolean nativeTabs() { return true; }
+
+        /** The site moved to a page (home, route, trips, map, settings, board): the app shows the matching tab. */
+        @JavascriptInterface
+        public void page(String kind, String arg) { runOnUiThread(() -> app.trakz.journeys.ui.NativeShell.fromWeb(kind == null ? "" : kind, arg)); }
 
         /** The site says a touch started on something that drags (a map), so pulling down mustn't reload. */
         @JavascriptInterface
