@@ -244,7 +244,8 @@ private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Arr
     val isSticky = b.pos == "sticky"
     val ddy: () -> Float = if (isSticky) ({ (sticky(b) ?: b.y) - b.y }) else dy
     val ctx = LocalContext.current
-    val zz = if (isSticky) max(zi, 1f) else zi
+    // Floating parts (the station list) sit over everything, the sticky header included
+    val zz = if (b.path.firstOrNull() == -1 && b.path.size == 2) 3f else if (isSticky) max(zi, 1f) else zi
     val z = if (zz > 0f) Modifier.zIndex(zz) else Modifier
     val shape = when { b.rad < 0f -> CircleShape; b.rad > 0f -> RoundedCornerShape(b.rad.dp); else -> null }
     var m: Modifier = z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((b.y + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, b.h.dp)

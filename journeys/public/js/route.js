@@ -4636,11 +4636,12 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     async trainTab(tab) { return (await import('./board.js')).boardApp.trainTab(tab); },
     async trainRefresh() { return (await import('./board.js')).boardApp.trainRefresh(); },
   };
-  const pageEl = (path) => { let e = document.getElementById('page'); for (const i of path || []) e = e?.children[i]; return e || null; };
+  // Paths start at #page; -1 first means a floating part attached to the body (the station list)
+  const pageEl = (path) => { const p = path || []; let e = p[0] === -1 ? document.body : document.getElementById('page'); for (const i of p[0] === -1 ? p.slice(1) : p) e = e?.children[i]; return e || null; };
   const settle = () => new Promise((r) => setTimeout(r, 120));
   let pageObs = null, pageVer = 0;
   const pageWatch = () => {
-    const el = document.getElementById('page');
+    const el = document.body;
     if (el && !pageObs) { pageObs = new MutationObserver(() => { pageVer += 1; }); pageObs.observe(el, { childList: true, subtree: true, characterData: true, attributes: true }); }
     return pageVer;
   };
@@ -4761,6 +4762,14 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     const rr = root.getBoundingClientRect();
     const base = { x: rr.left, y: rr.top + sy - sy - (rr.top + sy) + rr.top };
     const out = walk(root, [], { x: rr.left, y: rr.top });
+    // Floating parts the site attaches to the body (the station list while typing) are drawn over the page
+    if (out) [...document.body.children].forEach((c, i) => {
+      if (c === root || c.contains(root) || c.tagName === 'SCRIPT') return;
+      const ps = getComputedStyle(c).position;
+      if (ps !== 'absolute' && ps !== 'fixed') return;
+      const o = walk(c, [-1, i], { x: rr.left, y: rr.top });
+      if (o && o.w && o.h) out.k = [...(out.k || []), o];
+    });
     const lay = `${location.hash.split('/')[0]}|${route.detail || ''}|${route.info ?? ''}|${route.infoTab || ''}|${route.optPage || ''}|${route.jmap ? 1 : 0}|${route.staySheet || ''}`;
     void base;
     return { bg: getComputedStyle(document.body).backgroundColor, root: out, h: n(root.scrollHeight), w: n(rr.width), sy: n(sy), vh: window.innerHeight, lay, dark: document.documentElement.dataset.theme === 'dark' };
