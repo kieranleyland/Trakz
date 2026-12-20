@@ -89,5 +89,8 @@ object Icons {
     val coach = icon("coach", "M6 5h12a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z", "M3 11h18M8 5v6M16 5v6", "M8 19.5h0M16 19.5h0")
     val alert = icon("alert", circle(12f, 12f, 9f), "M12 7.5v5.5M12 16.5h0")
     val toilet = icon("toilet", "M7 3h4v8H7zM5 11h14a7 7 0 0 1-7 7h0a7 7 0 0 1-7-7zM10 18l-1 3h6l-1-3")
+    val savedFill = icon("savedFill", "M6 3h12v18l-6-4.5L6 21z", fill = true)
+    val swap = icon("swap", "M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4")
+    val settings = icon("settings", circle(12f, 12f, 3f), "M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1")
     val open = icon("open", "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5")
 }

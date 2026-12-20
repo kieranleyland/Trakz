@@ -4439,3 +4439,58 @@ async function loadEarlier(x, crs) {
   route.prevStops.set(x.key, rows);
   if (route.prevStops.size > 50) route.prevStops.delete(route.prevStops.keys().next().value);
 }
+
+// ---------- The Android app's own screens use this page's journey planner (one engine for both) ----------
+// Each call answers through TrakzNative.reply(id, json), as the planner works asynchronously.
+if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
+  const legOut = (l) => {
+    if (l.kind === 'tube') {
+      const segs = (() => { try { return linkSegs(l).segs; } catch { return []; } })();
+      return { kind: 'link', from: l.from, to: l.to, fromName: name(l.from), toName: name(l.to), depW: l.depW, arrW: l.arrW,
+        steps: segs.map((x) => (x.walk ? `Walk ${x.mins} min` : x.label)).filter(Boolean) };
+    }
+    const lv = route.live[liveKey(l)] ? legLive(l) : null;
+    return {
+      kind: 'rail', from: l.from, to: l.to, fromName: name(l.from), toName: name(l.to), depW: l.dep.depW, arrW: l.arr.arrW,
+      uid: l.dep.uid, date: l.dep.date, hc: l.dep.hc || '', op: svcOp(l.dep), train: svcName(l.dep), dest: name(l.dep.dest),
+      plat: lv?.plat || l.dep.plat || '', arrPlat: l.arr.plat || '', bus: !!l.dep.flags?.includes('B'),
+      live: lv ? { dep: lv.dep, arr: lv.arr, x: lv.x, reason: lv.reason || '', platChanged: lv.platChanged } : null,
+    };
+  };
+  const saved = () => new Set(storage.get('trakz.trips', []).map((t) => t.key));
+  const out = (j, keys = saved()) => ({ key: tripKey(j), depW: j.depW, arrW: j.arrW, changes: j.changes ?? Math.max(0, j.legs.filter((l) => l.kind !== 'tube').length - 1),
+    saved: keys.has(tripKey(j)), warn: (() => { try { return riskText(j) || ''; } catch { return ''; } })(), legs: j.legs.map(legOut) });
+  const api = {
+    async plan(from, to, at, mode) {
+      Object.assign(route, { from, to, via: null, at: at || null, mode: mode === 'arr' ? 'arr' : 'dep', earlier: 0, later: 0, showResults: true });
+      await search();
+      await refreshLive().catch(() => {});
+      return { error: route.error || null, rows: route.rows.map((j) => out(j)) };
+    },
+    saved() { const keys = saved(); return savedTrips().map((t) => out({ ...t, changes: undefined }, keys)); },
+    toggle(key) {
+      const all = storage.get('trakz.trips', []);
+      const j = route.rows.find((x) => tripKey(x) === key);
+      if (all.some((t) => t.key === key)) storage.set('trakz.trips', all.filter((t) => t.key !== key));
+      else if (j) storage.set('trakz.trips', [...all, plain({ ...j, alt: altOf(j) })].slice(-20));
+      syncPush(); syncWatch(); syncNative();
+      return saved().has(key);
+    },
+    async stops(uid, date, from, to) {
+      const svc = await service(uid, date).catch(() => null);
+      const calls = (svc?.calls || []).filter((c) => !c.isPass);
+      const a = calls.findIndex((c) => c.crs === from);
+      const b = calls.findIndex((c, i) => i > a && c.crs === to);
+      return a < 0 || b < 0 ? [] : calls.slice(a, b + 1).map((c) => ({ crs: c.crs, name: c.name || name(c.crs), arrW: c.arrW, depW: c.depW, plat: c.plat || '' }));
+    },
+    stations() { return [...state.stationByCrs.values()].map((s) => [s.c, s.n]); },
+    recents() { return storage.get('trakz.recentRoutes', []); },
+  };
+  window.trakzApp = {
+    run(id, fn, args) {
+      Promise.resolve().then(() => api[fn](...(args || [])))
+        .then((r) => window.TrakzNative.reply(id, JSON.stringify(r ?? null)))
+        .catch((e) => window.TrakzNative.reply(id, JSON.stringify({ error: String(e?.message || e) })));
+    },
+  };
+}

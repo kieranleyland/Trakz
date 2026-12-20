@@ -165,7 +165,7 @@ fun Departures() {
 }
 
 @Composable
-private fun Hint(t: String) {
+fun Hint(t: String) {
     Text(t, style = text(15), color = P.sub, modifier = Modifier.fillMaxWidth().padding(24.dp))
 }
 
@@ -274,7 +274,7 @@ fun Plat(plat: String?, dim: Boolean = false) {
 
 /** Find a station by name or code; the ones you looked at come first. */
 @Composable
-private fun StationSearch(onPick: (String) -> Unit, onClose: () -> Unit) {
+fun StationSearch(onPick: (String) -> Unit, onClose: () -> Unit, placeholder: String = "Station name") {
     val p = P
     val ctx = LocalContext.current
     val focus = remember { FocusRequester() }
@@ -301,7 +301,7 @@ private fun StationSearch(onPick: (String) -> Unit, onClose: () -> Unit) {
                 modifier = Modifier.weight(1f).focusRequester(focus),
                 decorationBox = { inner ->
                     Box(Modifier.height(44.dp), contentAlignment = Alignment.CenterStart) {
-                        if (q.isEmpty()) Text("Station name", style = text(20, 500), color = p.sub)
+                        if (q.isEmpty()) Text(placeholder, style = text(20, 500), color = p.sub)
                         inner()
                     }
                 },

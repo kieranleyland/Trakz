@@ -140,6 +140,10 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         @JavascriptInterface
         public int version() { return 2; }
 
+        /** An answer to a question the app's own screens asked the site (see ui/WebCalls). */
+        @JavascriptInterface
+        public void reply(String id, String json) { app.trakz.journeys.ui.WebCalls.resolve(id, json); }
+
         /** The app draws its own menu: the site hides its tab bar. */
         @JavascriptInterface
         public boolean nativeTabs() { return true; }

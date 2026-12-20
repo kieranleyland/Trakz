@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -52,8 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
 enum class Tab(val label: String, val hash: String?, val icon: ImageVector) {
-    PLANNER("Planner", "#route", Icons.planner),
-    SAVED("Saved", "#trips", Icons.saved),
+    PLANNER("Planner", null, Icons.planner),
+    SAVED("Saved", null, Icons.saved),
     DEPARTURES("Departures", null, Icons.departures),
     MAP("Live map", "#map", Icons.map),
 }
@@ -63,37 +64,49 @@ object Nav {
     var tab by mutableStateOf(Tab.PLANNER)
     /** Departures' station (CRS), shown natively. */
     var crs by mutableStateOf<String?>(null)
-    /** Departures is showing a page from the website on top (arrivals, which aren't native yet). */
-    var webBoard by mutableStateOf(false)
+    /** A page from the website shown over the current tab (arrivals, settings: not native yet). */
+    var webPage by mutableStateOf<String?>(null)
     /** A train to open once the board loads: its departure time here (HH:MM). */
     var wantStd: String? = null
+    /** A journey to open on the Planner (a link from the website to "#route/FROM/TO"). */
+    var wantRoute by mutableStateOf<Pair<String, String>?>(null)
     internal var web: WebView? = null
-    private var lastWebTab = Tab.PLANNER
+    private var lastTab = Tab.PLANNER
+    val native: Boolean get() = tab.hash == null && webPage == null
 
     fun go(t: Tab) {
-        if (t == tab && !webBoard) return
-        webBoard = false
+        if (t == tab && webPage == null) return
+        webPage = null
+        if (tab != Tab.DEPARTURES) lastTab = tab
         tab = t
-        if (t.hash != null) { lastWebTab = t; web?.evaluateJavascript("location.hash=${q(t.hash)}", null) }
+        if (t.hash != null) web?.evaluateJavascript("location.hash=${q(t.hash)}", null)
     }
-    /** The website moved to one of its pages: show the matching tab (and Departures natively). */
+    /** A page of the website over the current tab, with Back to return. */
+    fun openWeb(hash: String) { webPage = hash; web?.evaluateJavascript("location.hash=${q(hash)}", null) }
+    /** The website moved to one of its pages: show the matching tab (natively where it's been rebuilt). */
     fun fromWeb(kind: String, arg: String?) {
         when (kind) {
             "board" -> {
                 val c = arg?.substringBefore('@')
                 if (c != null && c.length == 3) crs = c.uppercase()
                 wantStd = arg?.substringAfter('@', "")?.takeIf { Regex("^\\d{2}:\\d{2}$").matches(it) }
-                webBoard = false; tab = Tab.DEPARTURES
+                webPage = null; tab = Tab.DEPARTURES
             }
-            "board-web" -> { webBoard = true; tab = Tab.DEPARTURES }
-            "trips" -> { tab = Tab.SAVED; lastWebTab = tab }
-            "map" -> { tab = Tab.MAP; lastWebTab = tab }
-            "home", "route", "settings" -> { tab = Tab.PLANNER; lastWebTab = tab }
+            "board-web" -> { if (webPage == null) webPage = "#board"; tab = Tab.DEPARTURES }
+            "trips" -> { webPage = null; tab = Tab.SAVED }
+            "map" -> { webPage = null; tab = Tab.MAP }
+            "home", "route" -> {
+                val r = arg?.split('/')
+                if (kind == "route" && r != null && r.size == 2 && r.all { it.length == 3 }) { wantRoute = r[0].uppercase() to r[1].uppercase(); webPage = null; tab = Tab.PLANNER }
+                // The planner's own updates (it writes #route/FROM/TO while searching) don't change the screen
+                if (webPage != null || tab == Tab.MAP) { webPage = null; tab = Tab.PLANNER }
+            }
+            else -> if (webPage == null && tab != Tab.MAP) webPage = "#$kind"
         }
     }
     /** Arrivals at a station: the website's board, inside Departures. */
-    fun webArrivals(c: String) { webBoard = true; web?.evaluateJavascript("location.hash=${q("#board/$c/arr")}", null) }
-    fun leaveDepartures() = go(lastWebTab.takeIf { it != Tab.DEPARTURES } ?: Tab.PLANNER)
+    fun webArrivals(c: String) = openWeb("#board/$c/arr")
+    fun leaveDepartures() = go(lastTab.takeIf { it != Tab.DEPARTURES } ?: Tab.PLANNER)
     private fun q(s: String) = "'" + s.replace("'", "") + "'"
 }
 
@@ -111,16 +124,17 @@ object NativeShell {
 @Composable
 private fun App(a: ComponentActivity, webRoot: View, web: WebView) {
     val p = P
-    val native = Nav.tab == Tab.DEPARTURES && !Nav.webBoard
-    // Back on the website's pages: the site closes what's on top, then goes Home; Back on Home leaves the app
+    val native = Nav.native
+    // Back on the website's pages: the site closes what's on top; a page over a tab goes back to the tab
     BackHandler(enabled = !native) {
-        if (Nav.webBoard) { Nav.webBoard = false; return@BackHandler }
+        if (Nav.webPage != null) { Nav.webPage = null; return@BackHandler }
         web.evaluateJavascript("window.trakzBack ? window.trakzBack() : null") { v ->
             if (v == "true") return@evaluateJavascript
-            if (v == "null" && web.canGoBack()) web.goBack() else a.finish()
+            if (v == "null" && web.canGoBack()) web.goBack() else Nav.go(Tab.PLANNER)
         }
     }
-    BackHandler(enabled = native) { Nav.leaveDepartures() }
+    // Back on a native tab: Departures and Saved go to the Planner; Back on the Planner leaves the app
+    BackHandler(enabled = native && Nav.tab != Tab.PLANNER) { if (Nav.tab == Tab.DEPARTURES) Nav.leaveDepartures() else Nav.go(Tab.PLANNER) }
     Column(Modifier.fillMaxSize().background(p.card).imePadding()) {
         Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding().background(p.bg)) {
             AndroidView(factory = { (webRoot.parent as? ViewGroup)?.removeView(webRoot); webRoot }, modifier = Modifier.fillMaxSize())
@@ -128,7 +142,22 @@ private fun App(a: ComponentActivity, webRoot: View, web: WebView) {
                 visible = native,
                 enter = fadeIn(tween(220)) + scaleIn(tween(260, easing = FastOutSlowInEasing), initialScale = .96f),
                 exit = fadeOut(tween(180)) + scaleOut(tween(200), targetScale = .98f),
-            ) { Departures() }
+            ) {
+                // Between tabs: a quick cross-fade with a slight lift, as Android's own apps
+                androidx.compose.animation.AnimatedContent(
+                    targetState = Nav.tab,
+                    transitionSpec = {
+                        (fadeIn(tween(220, delayMillis = 60)) + androidx.compose.animation.slideInVertically(tween(260)) { it / 40 }) togetherWith fadeOut(tween(120))
+                    },
+                    label = "tab",
+                ) { t ->
+                    when (t) {
+                        Tab.PLANNER -> Planner()
+                        Tab.SAVED -> Saved()
+                        else -> Departures()
+                    }
+                }
+            }
         }
         BottomBar()
     }
