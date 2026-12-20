@@ -24,6 +24,8 @@ android {
     }
     buildTypes {
         release { minifyEnabled false; signingConfig signingConfigs.release }
+        // A preview to try before release: installs beside the released app
+        debug { applicationIdSuffix '.preview'; versionNameSuffix '-preview' }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = '17' }

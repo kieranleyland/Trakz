@@ -29,6 +29,7 @@ final class Updater {
 
     /** Looks for a newer build at most once an hour (always when asked from the site). */
     static void check(Activity a, boolean asked) {
+        if (a.getPackageName().endsWith(".preview")) return; // the preview build is installed by hand, not updated
         SharedPreferences p = a.getSharedPreferences("update", Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
         if (!asked && now - p.getLong("checked", 0) < EVERY) return;
