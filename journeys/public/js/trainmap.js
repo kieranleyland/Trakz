@@ -246,10 +246,12 @@ function placeLabels() {
   }
 }
 
-async function updateTrain() {
-  const sp = spec;
-  clearTimeout(trainTimer);
-  if (!sp?.train || !wrap?.isConnected) return;
+/**
+ * Where the map's train is now: { ll, label, late, stale, note }, or { note } alone when there is no position.
+ * The same for the site's map and the app's native one.
+ */
+export async function trainNow(sp) {
+  if (!sp?.train) return null;
   let t = null;
   let down = false;
   try {
@@ -261,37 +263,41 @@ async function updateTrain() {
     const d = await r.json();
     t = d.found ? d.train : null;
     down = !!d.down;
-  } catch { /* keep the last position */ }
-  if (spec !== sp) return;
-  const note = wrap.querySelector('.tm-note');
-  if (t && map) {
-    const gl = await loadLib();
-    if (!trainMarker) {
-      const el = document.createElement('div');
-      el.className = 'tm-train';
-      trainMarker = new gl.Marker({ element: el, anchor: 'center' });
-    }
-    trainMarker.getElement().innerHTML = `<b>${esc(sp.train.hc || t.descr || '')}</b>`;
-    trainMarker.getElement().classList.toggle('late', (t.v ?? 0) >= 2);
-    trainMarker.getElement().classList.remove('stale');
-    trainMarker.setLngLat([t.lon, t.lat]).addTo(map);
+  } catch { return undefined; /* keep the last position */ }
+  if (t) {
     const where = t.location ? `near ${t.location}` : 'on the map';
     const delay = t.v === null || t.v === undefined ? '' : t.v >= 1 ? `, ${t.v} min late` : t.v <= -1 ? `, ${-t.v} min early` : ', on time';
-    note.textContent = `Train ${where}${delay}. Live position from Trakz.`;
-    note.hidden = false;
-  } else if (down && map && sp.train.reported?.()) {
+    return { ll: [t.lon, t.lat], label: sp.train.hc || t.descr || '', late: (t.v ?? 0) >= 2, stale: false, note: `Train ${where}${delay}. Live position from Trakz.` };
+  }
+  if (down && sp.train.reported?.()) {
     // Positions down: the last station the train reported at (actual times from Darwin), shown as that
     const rep = sp.train.reported();
-    const gl = await loadLib();
-    if (!trainMarker) { const el = document.createElement('div'); el.className = 'tm-train'; trainMarker = new gl.Marker({ element: el, anchor: 'center' }); }
-    trainMarker.getElement().innerHTML = `<b>${esc(sp.train.hc || '')}</b>`;
-    trainMarker.getElement().classList.add('stale');
-    trainMarker.setLngLat(rep.ll).addTo(map);
-    note.textContent = `Live positions are down (Network Rail's movement feed). ${rep.verb} ${rep.name} at ${rep.time}.`;
-    note.hidden = false;
-  } else {
-    trainMarker?.remove();
-    note.textContent = down ? "Live train positions aren't available right now (Network Rail's movement feed is down). Live times still update." : sp.train.note || 'No live position for this train right now. It shows here once it is running.';
+    return { ll: rep.ll, label: sp.train.hc || '', late: false, stale: true, note: `Live positions are down (Network Rail's movement feed). ${rep.verb} ${rep.name} at ${rep.time}.` };
+  }
+  return { note: down ? "Live train positions aren't available right now (Network Rail's movement feed is down). Live times still update." : sp.train.note || 'No live position for this train right now. It shows here once it is running.' };
+}
+
+async function updateTrain() {
+  const sp = spec;
+  clearTimeout(trainTimer);
+  if (!sp?.train || !wrap?.isConnected) return;
+  const now = await trainNow(sp);
+  if (spec !== sp) return;
+  if (now !== undefined && map) {
+    const note = wrap.querySelector('.tm-note');
+    if (now.ll) {
+      const gl = await loadLib();
+      if (!trainMarker) {
+        const el = document.createElement('div');
+        el.className = 'tm-train';
+        trainMarker = new gl.Marker({ element: el, anchor: 'center' });
+      }
+      trainMarker.getElement().innerHTML = `<b>${esc(now.label)}</b>`;
+      trainMarker.getElement().classList.toggle('late', now.late);
+      trainMarker.getElement().classList.toggle('stale', now.stale);
+      trainMarker.setLngLat(now.ll).addTo(map);
+    } else trainMarker?.remove();
+    note.textContent = now.note;
     note.hidden = false;
   }
   trainTimer = setTimeout(updateTrain, 20_000);

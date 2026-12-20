@@ -9,6 +9,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mapbox.maps.extension.style.layers.properties.generated.IconTextFit
+import com.mapbox.maps.extension.style.sources.getSourceAs
+import com.mapbox.maps.extension.style.sources.generated.GeoJsonSource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mapbox.common.MapboxOptions
@@ -45,6 +54,8 @@ fun PageMap(key: String, modifier: Modifier) {
     LaunchedEffect(Unit) { MapToken.fetch(ctx)?.let { if (it != token) token = it } }
     val view = remember(token) { token?.let { MapboxOptions.accessToken = it; MapView(ctx) } } ?: return
     DisposableEffect(view) { onDispose { view.onDestroy() } }
+    var ready by remember { mutableStateOf<Style?>(null) }
+    var note by remember { mutableStateOf("") }
     LaunchedEffect(view, key, p.dark) {
         val data = runCatching { WebCalls.call("pageMap", timeoutMs = 15_000) }.getOrNull()?.takeIf { it != "null" } ?: return@LaunchedEffect
         val sp = runCatching { JSONObject(data) }.getOrNull() ?: return@LaunchedEffect
@@ -53,9 +64,25 @@ fun PageMap(key: String, modifier: Modifier) {
         view.gestures.rotateEnabled = false
         view.gestures.pitchEnabled = false
         val map = view.mapboxMap
-        map.loadStyle(if (p.dark) Style.DARK else Style.LIGHT) { style -> draw(style, sp, p.dark, view) }
+        map.loadStyle(if (p.dark) Style.DARK else Style.LIGHT) { style -> draw(style, sp, p.dark, view); ready = style }
     }
-    AndroidView({ view }, modifier)
+    // The train's live position, as the site's map: asked every 20 s while the map shows
+    LaunchedEffect(ready) {
+        val style = ready ?: return@LaunchedEffect
+        while (true) {
+            val js = runCatching { WebCalls.call("pageTrain", timeoutMs = 15_000) }.getOrNull()
+            val t = js?.takeIf { it != "null" }?.let { runCatching { JSONObject(it) }.getOrNull() }
+            if (t != null && t.has("note")) { note = t.optString("note"); train(style, t) }
+            kotlinx.coroutines.delay(20_000)
+        }
+    }
+    androidx.compose.foundation.layout.Box(modifier) {
+        AndroidView({ view }, Modifier.fillMaxSize())
+        if (note.isNotEmpty()) androidx.compose.material3.Text(
+            note, Modifier.padding(start = 12.dp, top = 12.dp, end = 56.dp).shadow(4.dp).background(p.card).padding(horizontal = 10.dp, vertical = 6.dp),
+            color = p.ink, fontFamily = Figtree, fontWeight = androidx.compose.ui.text.font.FontWeight(600), fontSize = 12.sp, lineHeight = 16.sp,
+        )
+    }
 }
 
 private fun pt(a: JSONArray?): Point? = a?.let { if (it.length() >= 2) Point.fromLngLat(it.optDouble(0), it.optDouble(1)) else null }
@@ -103,4 +130,35 @@ private fun draw(style: Style, sp: JSONObject, dark: Boolean, view: MapView) {
         val d = view.resources.displayMetrics.density.toDouble() * 32
         view.mapboxMap.cameraForCoordinates(all, CameraOptions.Builder().build(), EdgeInsets(d, d, d, d), null, null) { cam -> view.mapboxMap.setCamera(cam) }
     }
+}
+
+/** The train's box with its headcode, in the site's colours (green, red when late, grey when only reported). */
+private fun train(style: Style, t: JSONObject) {
+    val ll = pt(t.optJSONArray("ll"))
+    val fc = if (ll == null) FeatureCollection.fromFeatures(emptyList()) else FeatureCollection.fromFeature(Feature.fromGeometry(ll).also {
+        it.addStringProperty("label", t.optString("label"))
+        it.addStringProperty("look", if (t.optBoolean("stale")) "stale" else if (t.optBoolean("late")) "late" else "ok")
+    })
+    val src = style.getSourceAs<GeoJsonSource>("pm-train")
+    if (src != null) { src.featureCollection(fc); return }
+    val card = runCatching { AColor.parseColor(t.optString("card")) }.getOrDefault(AColor.WHITE)
+    fun box(fill: Int): android.graphics.Bitmap {
+        val n = 36
+        val b = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        c.drawColor(card)
+        c.drawRect(6f, 6f, n - 6f, n - 6f, android.graphics.Paint().also { it.color = fill })
+        return b
+    }
+    style.addImage("pm-ok", box(runCatching { AColor.parseColor(t.optString("ok")) }.getOrDefault(AColor.parseColor("#1B873F"))))
+    style.addImage("pm-late", box(runCatching { AColor.parseColor(t.optString("lateCol")) }.getOrDefault(AColor.parseColor("#D2281F"))))
+    style.addImage("pm-stale", box(AColor.parseColor("#8A8F96")))
+    style.addSource(geoJsonSource("pm-train") { featureCollection(fc) })
+    style.addLayer(symbolLayer("pm-train", "pm-train") {
+        iconImage(Expression.concat(Expression.literal("pm-"), Expression.get("look")))
+        iconTextFit(IconTextFit.BOTH); iconTextFitPadding(listOf(9.0, 11.0, 9.0, 11.0))
+        iconAllowOverlap(true); textAllowOverlap(true)
+        textField(Expression.get("label")); textSize(12.0); textColor(AColor.WHITE)
+        textFont(listOf("DIN Pro Bold", "Arial Unicode MS Bold"))
+    })
 }

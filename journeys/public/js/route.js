@@ -12,7 +12,7 @@ import { localTransfer, localRunning, localOptions } from './local.js';
 import { tflStatus, tflJourney, tflArrivals, tflLineId, tflOptions, tflCrowding, crowdAt, crowdLevel } from './tfl.js';
 import { ldbDepartures, departureEntry, matchService, gone, stopEntries, hm, diffMin, patternChange, patternWords, patternLabel, terminates, shortReason, causeOnly, alteration } from './ldb.js';
 import { TRAKZ } from './state.js';
-import { showMap as showMapWeb, parkMap, mapLines } from './trainmap.js';
+import { showMap as showMapWeb, parkMap, mapLines, trainNow } from './trainmap.js';
 import { openWhen, whenDialog } from './when.js';
 import { tripState as coreTripState, tripEvents, inLiveWindow as coreInLiveWindow, trainNotices } from './alertcore.js';
 import { FEAT_ICON, FEAT_NAME, fleetClass, coachLayout, avantiLetters, avantiFleetFor, gcLetters, htLetters, ga755, unitPlan, operatorFeats, tfwUnitFacts, BIKE_POLICY, isLoco, sheetFacts } from './fleet.js';
@@ -3697,7 +3697,12 @@ function journeySpec(j) {
 
 // The map last put on the page, so the app can draw it natively
 let mapSpec = null;
-function showMap(slot, sp) { mapSpec = sp; showMapWeb(slot, sp); }
+function showMap(slot, sp) {
+  mapSpec = sp;
+  // In the app the map is drawn natively over this page: loading the web map too would only use data
+  if (window.TrakzNative?.nativeTabs) return;
+  showMapWeb(slot, sp);
+}
 
 function mountMaps(el, j) {
   const slot = el.querySelector('.db-mapslot');
@@ -4618,6 +4623,12 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       const css = getComputedStyle(document.body); // as the site's own map
       return { key: sp.key, lines: await mapLines(sp), stops: sp.stops.map((x) => ({ name: x.name, ll: x.ll, role: x.role })),
         accent: css.getPropertyValue('--accent').trim() || '#0A5BD3', muted: css.getPropertyValue('--line').trim() || '#8A93A3' };
+    },
+    async pageTrain() {
+      const now = await trainNow(mapSpec);
+      if (!now) return null;
+      const css = getComputedStyle(document.body);
+      return { ...now, ok: css.getPropertyValue('--ok').trim(), lateCol: css.getPropertyValue('--late').trim(), card: css.getPropertyValue('--card').trim() };
     },
     pageBack() { if (layerDepth() > 0) { history.back(); return true; } return false; },
     // A train's page (Stops, Coach sequence), drawn natively from the site's own page
