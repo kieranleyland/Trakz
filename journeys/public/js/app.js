@@ -23,7 +23,11 @@ applyDesign(currentDesign().id);
 // Pull to refresh in the Android app: not while a finger is on a map, a sheet or anything that scrolls itself
 if (window.TrakzNative?.holdRefresh) {
   const scrolls = (el) => { for (let n = el; n && n !== document.body; n = n.parentElement) { if (n.matches?.('.maplibregl-map, .mapboxgl-map, [role="dialog"]') || (n.scrollHeight > n.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(n).overflowY) && n.scrollTop > 0)) return true; } return false; };
-  document.addEventListener('touchstart', (e) => { try { window.TrakzNative.holdRefresh(scrolls(e.target)); } catch { /* old app */ } }, { passive: true, capture: true });
+  const hold = (on) => { try { window.TrakzNative.holdRefresh(on); } catch { /* old app */ } };
+  // The live map updates itself, so it never needs pulling to reload
+  document.addEventListener('touchstart', (e) => hold(document.documentElement.classList.contains('live-map') || scrolls(e.target)), { passive: true, capture: true });
+  // A touch inside a map (its own frame) only reaches the map, which tells this page
+  addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.trakz === 'touch') hold(true); });
 }
 // Back in the Android app: close the page on top, then go to Home, and only then leave the app.
 // Every page opened on top of another is a pushed history entry; each one carries its depth.

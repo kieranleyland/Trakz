@@ -494,6 +494,8 @@ async function start() {
   connectLive();
   routeFromHash(false);
   if (EMBED) parent.postMessage({ trakz: 'ready' }, JOURNEYS_ORIGIN);
+  // In the Android app, a finger on the map (pinching, dragging) mustn't pull the page to reload: the page above can't see these touches
+  if (EMBED) document.addEventListener('touchstart', () => parent.postMessage({ trakz: 'touch' }, JOURNEYS_ORIGIN), { passive: true, capture: true });
   renderStatus(null);
   if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
