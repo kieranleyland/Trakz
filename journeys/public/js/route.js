@@ -1618,7 +1618,7 @@ function homeHtml() {
       ${tile('#route', 'Plan a journey', here ? `From ${esc(name(here))}` : 'Anywhere to anywhere')}
       ${(() => { const last = storage.get('trakz.boardCrs', null); const at = last && knownEnd(last) ? last : here; return tile(at ? `#board/${esc(at)}/dep` : '#board', 'Departures', at ? esc(name(at)) : 'Any station'); })()}
       ${tile('#trips', 'Saved journeys', savedN ? `${savedN} saved` : 'None saved')}
-      ${tile('/map/#map', 'Live map', 'Trains running now')}
+      ${tile('#map', 'Live map', 'Trains running now')}
     </nav>
     ${tripCard ? `<h3 class="hm-h">Your next saved journey</h3>${tripCard}` : ''}
     ${lead ? `<section class="hm-board" data-homeboard="${esc(`${lead.from}|${lead.to}`)}" aria-label="Next trains">

@@ -930,3 +930,10 @@ html.embed .map-tools [data-tool="signals"], html.embed .map-tools [data-tool="l
 [data-design="daylight"] .brand { font: 700 20px/1 var(--font-head); letter-spacing: -.01em; }
 [data-design="daylight"] .panel h1, [data-design="daylight"] .panel h2, [data-design="daylight"] .panel-top h2,
 [data-design="daylight"] .panel-title, [data-design="daylight"] #near-title { font-family: var(--font-head); letter-spacing: -.01em; }
+
+/* Inside the site's pages (live map page, beside Departures): square controls and credits, as the rest of the site */
+html.embed .maplibregl-ctrl-group, html.embed .mapboxgl-ctrl-group,
+html.embed .maplibregl-ctrl-attrib, html.embed .mapboxgl-ctrl-attrib,
+html.embed .maplibregl-ctrl button, html.embed .mapboxgl-ctrl button,
+html.embed .maplibregl-ctrl-attrib-button, html.embed .mapboxgl-ctrl-attrib-button { border-radius: 0 !important; }
+html.embed .maplibregl-ctrl-group, html.embed .mapboxgl-ctrl-group { border: 1px solid var(--md-outline-variant) !important; box-shadow: var(--elev-1) !important; }

@@ -4,6 +4,7 @@ import { state, on, TRAKZ } from './state.js';
 import { getJSON } from './util.js';
 import { openRoute, setPage, modeBtn } from './route.js';
 import { openBoard, closeBoard } from './board.js';
+import { openLiveMap, closeLiveMap } from './livemap.js';
 import { watchCredits, fitMaps } from './credits.js';
 import { applyDesign, currentDesign, openDesigns, setMode, currentMode } from './designs.js';
 
@@ -86,6 +87,13 @@ function show() {
     if (isStop(code)) return ensurePlace(code) ? code : undefined;
     return state.stationByCrs.has(code.toUpperCase()) ? code.toUpperCase() : undefined;
   };
+  if (kind === 'map') {
+    document.querySelectorAll('.db-tabbar [data-page]').forEach((x) => x.classList.toggle('on', x.dataset.page === 'map'));
+    closeBoard();
+    openLiveMap();
+    return;
+  }
+  closeLiveMap();
   const page = kind === 'settings' ? 'settings' : kind === 'trips' ? 'trips' : kind === 'board' ? 'board' : !kind || kind === 'home' ? 'home' : 'search';
   const tab = page;
   document.querySelectorAll('.db-tabbar [data-page]').forEach((x) => x.classList.toggle('on', x.dataset.page.split(' ').includes(tab)));
