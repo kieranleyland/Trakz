@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,12 +106,17 @@ data class PBox(
     override val x: Float, override val y: Float, override val w: Float, override val h: Float, val path: List<Int>,
     val bg: Color?, val bgi: String?, val bgs: String?, val bgp: String?, val bd: List<Pair<Float, Color>?>?, val rad: Float, val op: Float, val rot: Float = 0f,
     val click: Boolean, val href: String?, val pos: String?, val pt: Float?, val pb: Float?, val vy: Float,
-    val input: PInput?, val sx: Float?, val kids: List<PItem>, val map: Boolean = false, val clip: Boolean = false, val ct: Float? = null, val cb: Float? = null,
+    val input: PInput?, val sx: Float?, val kids: List<PItem>, val map: Boolean = false, val clip: Boolean = false, val ct: Float? = null, val cb: Float? = null, val spin: Boolean = false,
 ) : PItem
 data class PPage(val bg: Color?, val root: PBox, val h: Float, val w: Float, val sy: Float, val vh: Float, val lay: String)
 
 private fun color(s: String?): Color? {
     if (s == null || s == "none") return null
+    // color-mix() comes back as color(srgb r g b / a), with 0..1 channels
+    Regex("color\\(srgb ([^)]*)\\)").find(s)?.let { c ->
+        val v = c.groupValues[1].split(Regex("[/\\s]+")).filter { it.isNotEmpty() }.mapNotNull { it.toFloatOrNull() }
+        if (v.size >= 3) return Color(v[0].coerceIn(0f, 1f), v[1].coerceIn(0f, 1f), v[2].coerceIn(0f, 1f), if (v.size > 3) v[3].coerceIn(0f, 1f) else 1f)
+    }
     val m = Regex("rgba?\\(([^)]*)\\)").find(s) ?: return null
     val v = m.groupValues[1].split(Regex("[,/\\s]+")).filter { it.isNotEmpty() }.mapNotNull { it.toFloatOrNull() }
     if (v.size < 3) return null
@@ -157,7 +163,7 @@ private fun item(o: JSONObject): PItem? {
         o.f("rad"), o.optDouble("op", 1.0).toFloat(), o.f("rot"), o.optInt("c") == 1, o.optString("hr").takeIf { it.isNotEmpty() },
         o.optString("pos").takeIf { it.isNotEmpty() }, if (o.has("pt") && !o.isNull("pt")) o.f("pt") else null, if (o.has("pb") && !o.isNull("pb")) o.f("pb") else null, o.f("vy"),
         inp, if (o.has("sx")) o.f("sx") else null, if (k == null) emptyList() else (0 until k.length()).mapNotNull { k.optJSONObject(it)?.let(::item) }, o.optInt("map") == 1, o.optInt("clip") == 1,
-        if (o.has("ct")) o.f("ct") else null, if (o.has("cb")) o.f("cb") else null,
+        if (o.has("ct")) o.f("ct") else null, if (o.has("cb")) o.f("cb") else null, o.optInt("spin") == 1,
     )
 }
 
@@ -261,6 +267,23 @@ private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Arr
     val z = if (zz > 0f) Modifier.zIndex(zz) else Modifier
     val shape = when { b.rad < 0f -> CircleShape; b.rad > 0f -> RoundedCornerShape(b.rad.dp); else -> null }
     var m: Modifier = z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((b.y + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, b.h.dp)
+    if (b.spin) {
+        // The site's loading ring turns as it does there (a CSS animation the page paint can't carry)
+        val turn by androidx.compose.animation.core.rememberInfiniteTransition(label = "spin").animateFloat(
+            0f, 360f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(800, easing = androidx.compose.animation.core.LinearEasing)), label = "turn",
+        )
+        val track = b.bd?.getOrNull(1)?.second ?: Color.Gray.copy(alpha = 0.15f)
+        val head = b.bd?.getOrNull(0)?.second ?: P.ink
+        val wdt = b.bd?.getOrNull(0)?.first ?: 4f
+        Box(z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((b.y + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, b.h.dp).drawBehind {
+            val sw = wdt * density
+            val st = androidx.compose.ui.graphics.drawscope.Stroke(sw)
+            val inset = Offset(sw / 2, sw / 2); val sz = Size(size.width - sw, size.height - sw)
+            drawArc(track, 0f, 360f, false, inset, sz, style = st)
+            drawArc(head, turn - 135f, 90f, false, inset, sz, style = st)
+        })
+        return
+    }
     if (b.rot != 0f) m = m.rotate(b.rot)
     if (b.op < 1f) m = m.alpha(b.op)
     if (shape != null) m = m.clip(shape)

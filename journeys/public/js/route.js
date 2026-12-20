@@ -4722,6 +4722,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       const o = box(e, cs, r, base);
       o.p = path;
       if (e.classList.contains('db-mapslot')) { o.map = 1; return o; }
+      if (e.parentElement?.classList.contains('jp-spin')) { o.spin = 1; delete o.rot; }
       const tag = e.tagName.toLowerCase();
       if (e.matches(CLICK) || e.onclick || e.onpointerdown) o.c = 1;
       if (tag === 'a' && e.getAttribute('href')) o.hr = e.getAttribute('href');
