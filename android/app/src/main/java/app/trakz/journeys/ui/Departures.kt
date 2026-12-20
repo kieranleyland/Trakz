@@ -105,8 +105,7 @@ fun Departures() {
     var model by remember { mutableStateOf(BoardCache.model?.takeIf { it.crs == crs }) }
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
-    var openSvc by remember { mutableStateOf<Service?>(null) }
-    var openedAt by remember { mutableLongStateOf(0L) }
+    var train by remember(crs) { mutableStateOf<WEl?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     fun took(json: String?) { json?.let(::parseBoard)?.let { model = it; BoardCache.model = it } }
@@ -123,15 +122,12 @@ fun Departures() {
     val arr = model?.view == "arr"
     LaunchedEffect(arr) { Nav.arr = arr }
 
-    // A train's page: its live details from the departures feed
+    // A train's page: the site's own page for it (Stops, Coach sequence), drawn natively and kept live
     fun openRow(r: BoardRow) {
-        val c = crs ?: return
-        scope.launch {
-            val b = runCatching { Api.board(c, r.mode == "arr") }.getOrNull() ?: return@launch
-            val first = r.dest.firstOrNull().orEmpty()
-            b.services.firstOrNull { it.std == r.time && (it.dest.contains(first) || it.origin.contains(first) || first.contains(it.dest)) }
-                ?.let { openSvc = it; openedAt = System.currentTimeMillis() }
-        }
+        scope.launch { parseTree(runCatching { WebCalls.call("train", r.key) }.getOrNull())?.let { train = it } }
+    }
+    LaunchedEffect(train != null) {
+        while (train != null) { delay(30_000); parseTree(runCatching { WebCalls.call("trainRefresh") }.getOrNull())?.let { if (train != null) train = it } }
     }
     // Opened for one train (from the live map or a journey)
     LaunchedEffect(model) {
@@ -140,11 +136,12 @@ fun Departures() {
     }
     androidx.activity.compose.BackHandler(enabled = searching && crs != null) { searching = false }
     androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
+    androidx.activity.compose.BackHandler(enabled = train != null) { train = null }
 
     Box(Modifier.fillMaxSize().background(p.bg)) {
         AnimatedContent(
-            targetState = openSvc,
-            contentKey = { it?.id },
+            targetState = train,
+            contentKey = { it != null },
             transitionSpec = {
                 val tw = tween<androidx.compose.ui.unit.IntOffset>(320, easing = FastOutSlowInEasing)
                 if (targetState != null) (slideInHorizontally(tw) { it } + fadeIn(tween(200))) togetherWith (slideOutHorizontally(tw) { -it / 4 } + fadeOut(tween(200)))
@@ -152,7 +149,7 @@ fun Departures() {
             },
             label = "train",
         ) { svc ->
-            if (svc != null) TrainPage(svc, model?.name ?: crs.orEmpty(), openedAt, now, arr, onBack = { openSvc = null })
+            if (svc != null) TrainView(svc, onBack = { train = null }, onTab = { t -> scope.launch { parseTree(runCatching { WebCalls.call("trainTab", t) }.getOrNull())?.let { train = it } } })
             else PullToRefreshBox(
                 isRefreshing = refreshing,
                 onRefresh = { scope.launch { refreshing = true; ask("boardAct", "refresh", null); refreshing = false } },
@@ -198,7 +195,7 @@ fun Departures() {
             }
         }
         AnimatedVisibility(
-            visible = page != null && openSvc == null,
+            visible = page != null && train == null,
             enter = fadeIn(tween(160)) + slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 3 },
             exit = fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { it / 3 },
         ) {
@@ -211,7 +208,7 @@ fun Departures() {
             enter = fadeIn(tween(160)) + slideInVertically(tween(240, easing = FastOutSlowInEasing)) { -it / 12 },
             exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it / 12 },
         ) {
-            StationSearch(onPick = { Nav.crs = it; openSvc = null; searching = false; model = null }, onClose = { searching = false })
+            StationSearch(onPick = { Nav.crs = it; train = null; searching = false; model = null }, onClose = { searching = false })
         }
     }
 }

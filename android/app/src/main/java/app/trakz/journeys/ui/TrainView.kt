@@ -1,0 +1,374 @@
+package app.trakz.journeys.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** Where a link on the site's page goes, in the app. */
+fun openHref(h: String?) {
+    val href = h ?: return
+    when {
+        href.startsWith("#map/") -> {
+            val p = href.removePrefix("#map/").split('/')
+            if (p.size >= 2) Nav.mapFocus = "${p[0]}@${p[1]}"
+            Nav.go(Tab.MAP)
+        }
+        href.startsWith("#board/") -> {
+            val c = href.removePrefix("#board/").substringBefore('/')
+            if (c.length == 3) { Nav.crs = c.uppercase(); Nav.arr = false; BoardCache.model = null; Nav.go(Tab.DEPARTURES) }
+        }
+    }
+}
+
+/** Inline text of the site's page: bold where the page is bold, links in the accent colour. */
+@Composable
+private fun inline(e: WEl, base: SpanStyle = SpanStyle()): AnnotatedString {
+    val p = P
+    return buildAnnotatedString {
+        fun walk(n: WNode, st: SpanStyle) {
+            when (n) {
+                is WText -> withStyle(st) { append(n.text) }
+                is WEl -> {
+                    if (n.has("bd-beta")) { withStyle(st.merge(SpanStyle(fontWeight = FontWeight(600)))) { append(" Beta") }; return }
+                    val s2 = when {
+                        n.tag == "b" || n.tag == "strong" -> st.merge(SpanStyle(fontWeight = FontWeight.Bold))
+                        n.tag == "a" -> st.merge(SpanStyle(color = p.accent))
+                        n.tag == "s" -> st.merge(SpanStyle(textDecoration = TextDecoration.LineThrough))
+                        n.has("late") || n.has("bad") -> st.merge(SpanStyle(color = p.late))
+                        n.has("ok") -> st.merge(SpanStyle(color = p.ok))
+                        n.has("warn") -> st.merge(SpanStyle(color = p.warn))
+                        else -> st
+                    }
+                    n.kids.forEach { walk(it, s2) }
+                }
+                else -> {}
+            }
+        }
+        e.kids.forEach { walk(it, base) }
+    }
+}
+
+@Composable
+fun WIcon(s: WSvg?, tint: Color, size: Dp, filled: Boolean = false, modifier: Modifier = Modifier) {
+    if (s == null || s.paths.isEmpty()) { Spacer(modifier.size(size)); return }
+    Icon(s.vector(filled), null, tint = tint, modifier = modifier.size(size))
+}
+
+/** The train page: the site's own page (Stops, Coach sequence), drawn natively. */
+@Composable
+fun TrainView(tree: WEl, onBack: () -> Unit, onTab: (String) -> Unit) {
+    val p = P
+    val head = tree.byClass("jd-head")
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().background(p.bg)) {
+        // Header: operator, "1T36 15:19 to Kings Lynn", coaches and when updated, map button
+        Row(Modifier.fillMaxWidth().background(p.card).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconBtn(Icons.back, "Back", onBack)
+            Column(Modifier.weight(1f).padding(start = 4.dp, end = 4.dp)) {
+                head?.byClass("jd-date")?.let { Text(it.text, style = text(13, 600, 18), color = p.sub) }
+                head?.tagged("div")?.tagged("h2")?.let { Text(inline(it), style = head(20, 700, 25), color = p.ink) }
+                    ?: head?.first { it.tag == "h2" }?.let { Text(inline(it), style = head(20, 700, 25), color = p.ink) }
+                head?.byClass("jd-sum")?.let { Text(it.text, style = text(14, 600, 20), color = p.sub2) }
+            }
+            val mapLink = tree.first { it.tag == "a" && it.href?.startsWith("#map/") == true }?.href
+            if (mapLink != null) Box(Modifier.size(44.dp).background(p.card).border(1.dp, p.chipBd).clickable { openHref(mapLink) }, contentAlignment = Alignment.Center) {
+                Icon(Icons.map, "Show on map", tint = p.ink, modifier = Modifier.size(20.dp))
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(p.line2))
+        // Stops | Coach sequence
+        tree.byClass("db-tabs")?.let { tabs ->
+            Row(Modifier.fillMaxWidth().background(p.card)) {
+                tabs.els.forEach { b ->
+                    val on = b.selected == true
+                    Column(Modifier.weight(1f).clickable { b.data["tab"]?.let(onTab) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(b.text, style = text(16, if (on) 800 else 600, 22), color = if (on) p.ink else p.sub, modifier = Modifier.padding(vertical = 13.dp))
+                        Box(Modifier.fillMaxWidth().height(3.dp).background(if (on) p.late else Color.Transparent))
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.late))
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
+            tree.els.filter { it.tag != "header" && !it.has("db-tabs") }.forEach { Block(it) }
+        }
+    }
+}
+
+/** One part of the page, by the site's class for it. */
+@Composable
+private fun Block(e: WEl) {
+    val p = P
+    when {
+        e.has("db-split") || e.has("db-main") -> e.els.forEach { Block(it) }
+        e.has("db-side") || e.has("db-mapslot") || e.has("db-outline") -> {}
+        e.has("x-note") || e.has("bd-note") -> Note(e.text.removePrefix("!").trim(), warn = e.has("warn"), modifier = Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
+        e.has("jd-band") -> Row(
+            Modifier.fillMaxWidth().background(if (e.has("bad")) p.errBg else p.bandBg).padding(18.dp, 12.dp, 16.dp, 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val ink = if (e.has("bad")) p.errInk else p.bandInk
+            WIcon(e.svg, ink, 18.dp, modifier = Modifier.padding(top = 2.dp))
+            Column {
+                val body = e.els.lastOrNull { it.tag == "span" && !it.has("db-ic") } ?: e
+                Text(inline(body), style = text(14, 400, 20), color = ink)
+                if (e.first { it.has("bd-beta") } != null) Text("Beta", style = text(11, 600, 16), color = ink, modifier = Modifier.padding(top = 6.dp).border(1.dp, ink).padding(horizontal = 6.dp))
+            }
+        }
+        e.has("db-infotop") -> Column(Modifier.fillMaxWidth().background(p.card).padding(16.dp, 14.dp)) {
+            e.els.forEach { c ->
+                if (c.has("db-cohead")) Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    c.byClass("db-pl")?.let { pl -> Text(pl.text, style = text(15, 800, 20), color = if (pl.has("changed")) Color.White else p.platInk, modifier = Modifier.background(if (pl.has("changed")) p.late else p.plat).padding(8.dp, 3.dp)) }
+                    Spacer(Modifier.weight(1f))
+                    c.byClass("db-small")?.let { Text(it.text, style = text(13, 500, 18), color = p.sub) }
+                } else Text(inline(c), style = text(15, 500, 22), color = p.ink)
+            }
+        }
+        e.tag == "ol" && e.has("db-calls") -> Calls(e)
+        e.has("db-infos") -> Column(Modifier.padding(top = 10.dp).fillMaxWidth().background(p.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            e.tagged("h3")?.let { Text(it.text, style = head(16, 800, 22), color = p.ink) }
+            e.els.filter { it.tag == "p" }.forEach { row ->
+                val link = row.first { it.tag == "a" }
+                Row(Modifier.fillMaxWidth().let { m -> if (link != null) m.clickable { openHref(link.href) } else m }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(28.dp).background(p.highest), contentAlignment = Alignment.Center) { WIcon(row.svg, p.ink, 18.dp) }
+                    Text(inline(row), style = text(15, 500, 20), color = if (link != null) p.accent else p.ink, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+        e.has("db-coachpage") -> e.els.forEach { Block(it) }
+        e.has("db-strip") -> Strip(e)
+        e.has("db-carriage") -> Carriage(e)
+        e.has("db-msg") -> Row(
+            Modifier.padding(16.dp, 8.dp).fillMaxWidth().background(if (e.has("bad")) p.errBg else if (e.has("info")) p.bandBg else p.amber).padding(14.dp, 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val ink = if (e.has("bad")) p.errInk else if (e.has("info")) p.bandInk else p.amberInk
+            WIcon(e.svg, ink, 20.dp)
+            Text(inline(e), style = text(14, 500, 20), color = ink)
+        }
+        e.has("db-yours") -> Text(inline(e), style = text(15, 500, 20), color = p.ink, modifier = Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp).fillMaxWidth().background(p.accentBg).padding(14.dp, 12.dp))
+        e.tag == "p" || e.has("db-small") -> Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (e.svg != null) WIcon(e.svg, p.sub, 18.dp)
+            Text(inline(e), style = text(13, 500, 18), color = p.sub)
+        }
+        e.tag == "h3" -> Text(e.text, style = head(16, 800, 22), color = p.ink, modifier = Modifier.padding(16.dp, 14.dp, 16.dp, 6.dp))
+        e.text.isNotBlank() -> Text(inline(e), style = text(14, 500, 20), color = p.ink, modifier = Modifier.padding(16.dp, 8.dp))
+        else -> {}
+    }
+}
+
+@Composable
+private fun Note(t: String, warn: Boolean, modifier: Modifier = Modifier) {
+    val p = P
+    Row(
+        modifier.fillMaxWidth().background(if (warn) p.amber else p.errBg).padding(14.dp, 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(22.dp).background(if (warn) p.amberInk else p.errNi, CircleShape), contentAlignment = Alignment.Center) {
+            Text("!", style = text(14, 800, 14), color = if (warn) p.amber else p.errNiInk)
+        }
+        Text(t, style = text(16, 700, 21), color = if (warn) p.amberInk else p.errInk)
+    }
+}
+
+/** The train's colour on its line of stops (the site's cat-reg, cat-ld). */
+@Composable
+private fun catColour(ol: WEl): Color {
+    val p = P
+    return when {
+        ol.has("cat-ld") -> if (p.dark) Color(0xFFEDEBE6) else Color(0xFF1A1C1E)
+        else -> if (p.dark) Color(0xFF2E9C90) else Color(0xFF0F6B63)
+    }
+}
+
+/** The stops: times, the line with a ring per stop, names, platforms and notes. */
+@Composable
+private fun Calls(ol: WEl) {
+    val p = P
+    val tc = catColour(ol)
+    val rows = ol.els.filter { it.tag == "li" }
+    Column(Modifier.fillMaxWidth().background(p.card).padding(vertical = 8.dp)) {
+        rows.forEachIndexed { i, li ->
+            val ride = li.has("ride")
+            val mine = li.has("mine")
+            val passed = li.has("passed")
+            val above = if (i == 0) Color.Transparent else if (ride && !li.has("on")) tc else p.chipBd
+            val below = if (i == rows.lastIndex) Color.Transparent else if (ride && !li.has("off")) tc else p.chipBd
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 20.dp, end = 20.dp)) {
+                // Times: timetabled, then live
+                Column(Modifier.width(104.dp).padding(vertical = 12.dp), verticalArrangement = Arrangement.Center) {
+                    li.child("db-times")?.els?.forEach { t ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            t.tagged("span")?.let { s ->
+                                val struck = s.has("struck") || s.has("x") || s.tag == "s"
+                                Text(s.text, style = text(15, if (mine) 800 else 400, 22).copy(textDecoration = if (struck) TextDecoration.LineThrough else null), color = if (mine) p.ink else p.sub, modifier = Modifier.width(46.dp))
+                            }
+                            t.tagged("em")?.let { m ->
+                                val col = when { !ride -> p.sub; m.has("ok") -> p.ok; m.has("late") || m.has("bad") || m.has("warn") -> p.late; else -> p.ink }
+                                Text(m.text, style = text(15, if (ride) 600 else 500, 22), color = col, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+                // The line, with this stop's ring
+                Box(Modifier.width(24.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Column(Modifier.fillMaxHeight()) {
+                        Box(Modifier.width(4.dp).weight(1f).background(above))
+                        Box(Modifier.width(4.dp).weight(1f).background(below))
+                    }
+                    val ring = if (ride || mine) tc else p.chipBd
+                    val pin = li.child("db-dot")?.svg
+                    if (pin != null) WIcon(pin, ring, 20.dp, modifier = Modifier.background(p.card))
+                    else if (mine) Box(Modifier.size(16.dp).background(p.card, CircleShape).border(4.dp, ring, CircleShape))
+                    else Box(Modifier.size(12.dp).background(p.card, CircleShape).border(3.dp, ring, CircleShape))
+                }
+                Column(Modifier.weight(1f).padding(start = 6.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.Center) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val cn = li.child("db-cname")
+                        val a = cn?.first { it.tag == "a" }
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                a?.text ?: cn?.kids?.filterIsInstance<WText>()?.joinToString("") { it.text }?.trim().orEmpty(),
+                                style = text(16, if (mine) 800 else if (ride) 600 else 500, 22).copy(textDecoration = if (li.has("x")) TextDecoration.LineThrough else null),
+                                color = if (mine || ride) p.ink else p.sub, modifier = Modifier.weight(1f, fill = false).let { m -> if (a != null) m.clickable { openHref(a.href) } else m },
+                            )
+                            cn?.byClass("tp-pill")?.let { Text(it.text, style = text(12, 700, 16), color = p.onFg, modifier = Modifier.background(p.accentBg).padding(6.dp, 2.dp)) }
+                            cn?.byClass("occ")?.let { o -> Busy(level = Regex("l(\\d)").find(o.cls.joinToString(" "))?.groupValues?.get(1)?.toIntOrNull() ?: 0) }
+                        }
+                        li.child("db-cpl")?.let { pl -> if (pl.text.isNotEmpty()) Text(pl.text, style = text(15, 500, 22), color = if (pl.has("changed")) p.late else p.sub2, modifier = Modifier.padding(start = 8.dp)) }
+                    }
+                    li.els.filter { it.has("db-stopnote") || it.has("db-partlink") }.forEach { n ->
+                        val bad = n.has("bad")
+                        Row(
+                            Modifier.padding(top = 6.dp).fillMaxWidth().background(if (bad) p.errBg else p.highest).let { m -> if (n.href != null) m.clickable { openHref(n.href) } else m }.padding(14.dp, 10.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            WIcon(n.svg, if (bad) p.late else p.sub, 20.dp)
+                            Text(n.els.firstOrNull { it.tag == "span" && !it.has("db-ic") }?.text ?: n.text, style = text(15, 500, 20), color = if (bad) p.late else p.ink, modifier = Modifier.weight(1f))
+                        }
+                    }
+                    li.els.filter { it.has("db-divide") || it.has("db-lenstrip") || (it.tag == "div" && it.cls.isEmpty() && it.text.isNotBlank()) }.forEach { d ->
+                        Text(inline(d), style = text(14, 500, 20), color = p.ink, modifier = Modifier.padding(top = 6.dp).fillMaxWidth().background(p.highest).padding(14.dp, 10.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The coaches in order, front first, as cards grouped by unit. */
+@Composable
+private fun Strip(e: WEl) {
+    val p = P
+    Row(Modifier.fillMaxWidth().background(p.bg).horizontalScroll(rememberScrollState()).padding(16.dp, 14.dp, 16.dp, 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        e.els.filter { it.has("db-unit") }.forEach { u ->
+            Column(Modifier.width(IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    u.child("db-unitcars")?.els?.filter { it.has("db-coach") }?.forEach { CoachCard(it) }
+                    u.child("db-loco")?.let { Text(it.text, style = text(13, 600, 18), color = p.sub) }
+                }
+                u.child("db-unitno")?.let { no ->
+                    Box(Modifier.fillMaxWidth().height(3.dp).background(p.ink))
+                    Text(no.text, style = text(14, if (u.has("db-locou")) 600 else 700, 18), color = if (u.has("db-locou")) p.sub else p.ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 3.dp))
+                }
+                u.child("db-unitto")?.let { Text(it.text, style = text(13, 600, 18), color = p.sub, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
+                u.child("db-unitic")?.let { ic ->
+                    Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+                        ic.els.forEach { WIcon(it.svg, p.sub, 16.dp) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CoachCard(c: WEl) {
+    val p = P
+    val first = c.has("first")
+    Column(Modifier.width(76.dp).background(p.card).border(1.5.dp, if (first) p.accent else p.line).padding(8.dp)) {
+        Text(c.tagged("small")?.text.orEmpty(), style = text(18, 800, 24), color = p.ink)
+        Text(c.byClass("db-cword")?.text ?: when (c.tagged("span")?.text) { "1" -> "First"; "2" -> "Standard"; "1/2" -> "First & Std"; else -> "" }, style = text(12, 600, 16), color = if (first) p.accent else p.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val bar = c.tagged("i")
+        val v = bar?.prop("--v")?.removeSuffix("%")?.toFloatOrNull() ?: 0f
+        val col = when { bar?.has("late") == true -> p.late; bar?.has("warn") == true -> p.warn; bar?.has("ok") == true -> p.ok; else -> p.line2 }
+        Box(Modifier.padding(top = 8.dp).width(50.dp).height(6.dp).background(p.line2)) {
+            if (v > 0) Box(Modifier.width((50 * v / 100).dp).fillMaxHeight().background(col))
+        }
+        Row(Modifier.padding(top = 8.dp).heightIn(min = 18.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            c.byClass("db-cfeat")?.els?.forEach { WIcon(it.svg, p.sub, 16.dp) }
+        }
+    }
+}
+
+/** One coach in words: its unit and class, then what it has. */
+@Composable
+private fun Carriage(e: WEl) {
+    val p = P
+    Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
+    Column(Modifier.fillMaxWidth().background(p.card).padding(16.dp, 14.dp)) {
+        e.tagged("h3")?.let { Text(it.text, style = head(18, 600, 24), color = p.ink, modifier = Modifier.padding(bottom = 8.dp)) }
+        e.els.forEach { c ->
+            when {
+                c.tag == "p" -> Text(inline(c), style = text(15, 500, 20), color = if (c.has("db-small")) p.sub else p.ink, modifier = Modifier.padding(vertical = 4.dp))
+                c.has("db-feats") -> Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    c.els.forEach { li ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            val badge = li.byClass("db-clsbadge")
+                            when {
+                                badge?.has("split") == true -> Column {
+                                    Text("1", style = text(13, 800, 18), color = Color(0xFF1C1200), textAlign = TextAlign.Center, modifier = Modifier.width(28.dp).background(p.warn))
+                                    Text("2", style = text(13, 800, 18), color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.width(28.dp).background(p.ok))
+                                }
+                                badge != null -> Box(Modifier.widthIn(min = 28.dp).height(28.dp).background(if (badge.has("first")) p.warn else p.ok).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                                    Text(badge.text, style = text(14, 800, 18), color = if (badge.has("first")) Color(0xFF1C1200) else Color.White)
+                                }
+                                else -> Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { WIcon(li.svg, p.ink, 22.dp) }
+                            }
+                            val words = li.kids.filterIsInstance<WText>().joinToString("") { it.text }.trim().ifEmpty { li.text.removePrefix(badge?.text.orEmpty()).trim() }
+                            Text(words, style = text(15, 500, 20), color = if (li.has("late")) p.late else p.ink)
+                        }
+                    }
+                }
+                else -> {}
+            }
+        }
+    }
+}
+

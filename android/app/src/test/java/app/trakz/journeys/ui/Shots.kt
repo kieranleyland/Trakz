@@ -34,6 +34,14 @@ class Shots {
             }
         }
     }
+    private fun train(file: String, dark: Boolean) = paparazzi.snapshot {
+        Look.mode = if (dark) "dark" else "light"
+        val tree = parseTree(javaClass.classLoader!!.getResource(file)!!.readText())!!
+        TrakzTheme { TrainView(tree, {}, {}) }
+    }
+    @Test fun trainStops() = train("train-stops.json", false)
+    @Test fun trainCoaches() = train("train-coaches.json", false)
+    @Test fun trainCoachesDark() = train("train-coaches.json", true)
     @Test fun boardLight() = board(false)
     @Test fun boardDark() = board(true)
 }
