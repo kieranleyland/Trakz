@@ -1165,6 +1165,15 @@ export const boardApp = {
     else if (name === 'refresh') await refresh();
     return boardApp.model();
   },
+  /** Another train's page from its board (a train's other section, "View section"): the board moved to it if needed. */
+  async trainAt(crs, key) {
+    await boardApp.open(crs);
+    if (![...b.calls, ...b.others].some((x) => x.key === key) && b.crs && !isStop(b.crs)) {
+      const r = (await stationCalls(b.crs, [key.split('@')[1]]).catch(() => [])).find((x) => x.key === key);
+      if (r) { b.at = r.depW ?? r.arrW; await load(); }
+    }
+    return boardApp.train(key);
+  },
   /** A train's page as data (route.js domTree): opened on a hidden element so the site's own page logic runs. */
   async train(key) {
     const x = [...b.calls, ...b.others].find((y) => y.key === key);

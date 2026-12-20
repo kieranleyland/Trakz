@@ -50,8 +50,12 @@ fun openHref(h: String?) {
             Nav.go(Tab.MAP)
         }
         href.startsWith("#board/") -> {
-            val c = href.removePrefix("#board/").substringBefore('/')
-            if (c.length == 3) { Nav.crs = c.uppercase(); Nav.arr = false; BoardCache.model = null; Nav.go(Tab.DEPARTURES) }
+            val parts = href.removePrefix("#board/").split('/')
+            val c = parts[0]
+            // "#board/CRS/dep/KEY": that train's own page (a train's other section)
+            val key = if (parts.size >= 3) runCatching { java.net.URLDecoder.decode(parts[2], "UTF-8") }.getOrNull() else null
+            if (key != null) { Nav.crs = c.uppercase(); Nav.trainKey = key; Nav.go(Tab.DEPARTURES) }
+            else if (c.length == 3) { Nav.crs = c.uppercase(); Nav.arr = false; BoardCache.model = null; Nav.go(Tab.DEPARTURES) }
         }
     }
 }

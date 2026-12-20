@@ -72,6 +72,8 @@ object Nav {
     var settings by mutableStateOf(false)
     /** A page from the website shown over the current tab (arrivals, settings: not native yet). */
     var webPage by mutableStateOf<String?>(HOME)
+    /** A train to open by its key on Departures (a train's other section). */
+    var trainKey by mutableStateOf<String?>(null)
     /** A train to open once the board loads: its departure time here (HH:MM). */
     var wantStd: String? = null
     /** A journey to open on the Planner (a link from the website to "#route/FROM/TO"). */

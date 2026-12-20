@@ -129,6 +129,14 @@ fun Departures() {
     LaunchedEffect(train != null) {
         while (train != null) { delay(30_000); parseTree(runCatching { WebCalls.call("trainRefresh") }.getOrNull())?.let { if (train != null) train = it } }
     }
+    // A train's other section: its own page, the board moved to it
+    LaunchedEffect(Nav.trainKey, crs) {
+        val key = Nav.trainKey ?: return@LaunchedEffect
+        val c = crs ?: return@LaunchedEffect
+        Nav.trainKey = null
+        parseTree(runCatching { WebCalls.call("trainAt", c, key, timeoutMs = 20_000) }.getOrNull())?.let { train = it }
+        ask("boardModel")
+    }
     // Opened for one train (from the live map or a journey)
     LaunchedEffect(model) {
         val want = Nav.wantStd ?: return@LaunchedEffect

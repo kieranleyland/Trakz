@@ -4637,6 +4637,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     async train(key) { return (await import('./board.js')).boardApp.train(key); },
     async trainTab(tab) { return (await import('./board.js')).boardApp.trainTab(tab); },
     async trainRefresh() { return (await import('./board.js')).boardApp.trainRefresh(); },
+    async trainAt(crs, key) { return (await import('./board.js')).boardApp.trainAt(crs, key); },
   };
   // Paths start at #page; -1 first means a floating part attached to the body (the station list)
   const pageEl = (path) => { const p = path || []; let e = p[0] === -1 ? document.body : document.getElementById('page'); for (const i of p[0] === -1 ? p.slice(1) : p) e = e?.children[i]; return e || null; };
