@@ -169,6 +169,8 @@ const arrowImage = () => { const o = 8, n = 48; return polyImage(n + 2 * o, [[o 
 const dotImage = () => { const c = 32; return sdfImage(64, (x, y) => Math.hypot(x - c, y - c) < 13, (x, y) => Math.abs(Math.hypot(x - c, y - c) - 13)); };
 
 function addLayers() {
+  // Inside the site's Live map page: every train's headcode on a square tag beside its arrow once zoomed in
+  const tags = document.documentElement.classList.contains('embed');
   if (!map.hasImage('train-arrow')) map.addImage('train-arrow', arrowImage(), { sdf: true, pixelRatio: 2 });
   if (!map.hasImage('train-dot')) map.addImage('train-dot', dotImage(), { sdf: true, pixelRatio: 2 });
   const dark = curStyle === 'dark';
@@ -278,9 +280,9 @@ function addLayers() {
   });
   // Zoomed in: a card beside each train, as Trakz Journeys' maps: where it's going, then how late and where it is
   map.addLayer({
-    id: 'train-mcards', type: 'symbol', source: 'trains', minzoom: TRAIN_LABEL_ZOOM, filter: ['all', ['!', ['has', 'lt']], ['has', 'mt']],
+    id: 'train-mcards', type: 'symbol', source: 'trains', minzoom: tags ? 9 : TRAIN_LABEL_ZOOM, filter: tags ? ['!', ['has', 'lt']] : ['all', ['!', ['has', 'lt']], ['has', 'mt']],
     layout: {
-      'text-field': ['case', ['!=', ['get', 'ms'], ''],
+      'text-field': tags ? ['get', 'descr'] : ['case', ['!=', ['get', 'ms'], ''],
         ['format', ['get', 'mt'], { 'font-scale': 1 }, '\n', {}, ['get', 'ms'], { 'font-scale': 0.86,
           'text-color': ['case', ['==', ['get', 'p'], 'major'], dark ? '#ff7a70' : '#b3261e', ['==', ['get', 'p'], 'minor'], dark ? '#f0b357' : '#8a5300', dark ? '#a3a7ad' : '#5c6066'] }],
         ['get', 'mt']],
@@ -292,7 +294,7 @@ function addLayers() {
   });
   // Trains with nothing known but their headcode: the headcode beside the train
   map.addLayer({
-    id: 'train-labels', type: 'symbol', source: 'trains', minzoom: TRAIN_LABEL_ZOOM, filter: ['all', ['!', ['has', 'lt']], ['!', ['has', 'mt']]],
+    id: 'train-labels', type: 'symbol', source: 'trains', minzoom: TRAIN_LABEL_ZOOM, filter: tags ? ['==', 1, 0] : ['all', ['!', ['has', 'lt']], ['!', ['has', 'mt']]],
     layout: {
       'text-field': ['case',
         ['>=', ['get', 'late'], 2], ['concat', ['get', 'descr'], ' +', ['to-string', ['get', 'late']]],
@@ -317,7 +319,7 @@ function cardImage(dark) {
   g.shadowColor = 'rgba(0,0,0,.22)'; g.shadowBlur = 5; g.shadowOffsetY = 1;
   g.fillStyle = dark ? '#1e2124' : '#ffffff';
   g.beginPath();
-  g.roundRect(6, 5, 52, 52, 14);
+  if (document.documentElement.classList.contains('embed')) g.rect(6, 5, 52, 52); else g.roundRect(6, 5, 52, 52, 14);
   g.fill();
   return g.getImageData(0, 0, 64, 64);
 }
@@ -603,6 +605,9 @@ function mainCard(t) {
   const where = t.location ? `near ${t.location}` : '';
   return { mt: to ? `${t.descr} to ${to}` : t.descr, ms: [state1, where].filter(Boolean).join(' · ') };
 }
+
+/** What the site's info card shows for a train: "1S22 to Glasgow Central", then how late and where. */
+export const trainCard = (t) => mainCard(t);
 
 /** Beside Trakz Journeys' Departures: the board's label for this train (title and its time here), if it sent one. */
 function cardOf(t) {

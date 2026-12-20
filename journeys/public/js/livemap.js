@@ -3,7 +3,7 @@
 // stop; tapping a station opens its departures.
 import { state, emit } from './state.js';
 import { service } from './timetable.js';
-import { esc, wallNow } from './util.js';
+import { esc, wallNow, operatorName } from './util.js';
 
 let el = null;
 let frame = null;
@@ -23,7 +23,8 @@ export function openLiveMap(train = null) {
     el.innerHTML = `<header class="db-head lm-head"><a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a>
         <div class="db-titles"><h2>Live map</h2><p data-lm-sub hidden>Only this train</p></div>
         <button type="button" class="bd-btn lm-all" data-lm-all hidden>Show every train</button></header>
-      <iframe class="lm-frame" title="Trakz live map" src="/map/?embed=1&theme=${theme()}#map"></iframe>`;
+      <div class="lm-body"><iframe class="lm-frame" title="Trakz live map" src="/map/?embed=1&theme=${theme()}#map"></iframe>
+      <div class="lm-card" data-lm-card hidden></div></div>`;
     document.body.append(el);
     frame = el.querySelector('iframe');
     el.querySelector('[data-lm-all]').onclick = () => { location.hash = '#map'; };
@@ -46,6 +47,7 @@ addEventListener('resize', fit);
 
 export function closeLiveMap() {
   document.documentElement.classList.remove('live-map');
+  hideCard();
   if (el) el.hidden = true;
 }
 
@@ -70,12 +72,47 @@ async function openTrain(key) {
   location.hash = next ? `#board/${next.crs}/dep/${encodeURIComponent(key)}` : `#board/${calls.at(-1).crs}/arr/${encodeURIComponent(key)}`;
 }
 
+/** A train tapped on the map: a card above the menu with where it's going, how it's running and its next stop. */
+let cardFor = null;
+function hideCard() { cardFor = null; const c = el?.querySelector('[data-lm-card]'); if (c) c.hidden = true; }
+async function showCard(m) {
+  const c = el?.querySelector('[data-lm-card]');
+  if (!c) return;
+  const key = typeof m.key === 'string' ? m.key : null;
+  cardFor = key || m.hc;
+  const late = Number.isFinite(m.late) ? m.late : null;
+  const chip = m.cancelled ? ['Cancelled', 'bad'] : late == null ? null : late >= 10 ? [`${late} min late`, 'bad'] : late >= 2 ? [`${late} min late`, 'warn']
+    : late < 0 ? [`${-late} min early`, 'ok'] : ['On time', 'ok'];
+  const draw = (sub, next) => {
+    c.innerHTML = `<div class="lm-ct"><b>${esc(m.title || m.hc || 'Train')}</b>${chip ? `<span class="lm-chip ${chip[1]}">${chip[0]}</span>` : ''}</div>
+      ${sub ? `<p class="lm-cs">${esc(sub)}</p>` : ''}${next ? `<p class="lm-cn">${next}</p>` : ''}
+      <div class="lm-cb">${key ? '<button type="button" class="bd-btn primary" data-lm-open>Times and coaches</button><button type="button" class="bd-btn" data-lm-follow>Follow</button>' : ''}</div>`;
+    c.querySelector('[data-lm-open]')?.addEventListener('click', () => openTrain(key));
+    c.querySelector('[data-lm-follow]')?.addEventListener('click', () => frame?.contentWindow?.postMessage({ trakz: 'follow', key }, location.origin));
+    c.hidden = false;
+  };
+  const near = m.near ? `Near ${m.near}` : '';
+  draw(near, '');
+  if (!key) return;
+  const [uid, date] = key.split('@');
+  const svc = await service(uid, date).catch(() => null);
+  if (cardFor !== key || !svc) return;
+  const calls = (svc.calls || []).filter((x) => !x.isPass && x.crs);
+  const now = wallNow() - (late > 0 ? late : 0) * 60_000;
+  const next = calls.find((x) => (x.arrW ?? x.depW ?? 0) >= now);
+  const hm = (w) => new Date(w).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+  const nw = next && (next.arrW ?? next.depW);
+  draw([operatorName(svc.atoc), near].filter(Boolean).join(' · '),
+    next ? `Next: <b>${esc(next.name)}</b>${nw ? ` ${hm(nw)}` : ''}${next.plat ? ` · Pl. ${esc(next.plat)}` : ''}` : '');
+}
+
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || !frame || e.source !== frame.contentWindow) return;
   const m = e.data || {};
   if (m.trakz === 'ready') { ready = true; send(); return; }
   if (m.trakz === 'station' && typeof m.crs === 'string' && state.stationByCrs.has(m.crs)) location.hash = `#board/${m.crs}`;
-  else if (m.trakz === 'train') openTrain(m.key);
+  else if (m.trakz === 'train') showCard(m);
+  else if (m.trakz === 'close') hideCard();
   else if (m.trakz === 'open' && typeof m.href === 'string' && m.href.startsWith(`${location.origin}/`)) location.href = m.href;
 });
 // The map's background follows light / dark here

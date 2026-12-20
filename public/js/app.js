@@ -2,7 +2,7 @@
 import { state, on, emit } from './state.js';
 import { $, esc, getJSON, storage, CLASSES, CLASS_ORDER, wallNow, km, PUNCTUALITY, punctualityOf, classLabel } from './util.js';
 import { service } from './timetable.js';
-import { initMap, refreshStations, refreshTrains, showTrail, flyTo, setStyle, STYLES, trainScreenPos, OVERLAYS, setOverlay, isOverlayOn, SIGNAL_TYPES, getMap } from './map.js';
+import { initMap, refreshStations, refreshTrains, showTrail, flyTo, setStyle, STYLES, trainScreenPos, OVERLAYS, setOverlay, isOverlayOn, SIGNAL_TYPES, getMap, trainCard } from './map.js';
 import { connectLive, socketOpen } from './live.js';
 import { initSearch, resetSearchIndex } from './search.js';
 import { openTrain, closeTrain, trainChanged } from './train.js';
@@ -55,6 +55,12 @@ if (EMBED) {
     if (e.origin !== JOURNEYS_ORIGIN) return;
     const m = e.data || {};
     if (m.trakz === 'train') { embedTrain(m); return; }
+    // Follow: keep the tapped train centred as it moves (every train stays on the map)
+    if (m.trakz === 'follow') {
+      const t = [...state.trains.values()].find((x) => x.details?.uid && `${x.details.uid}@${x.details.runDate}` === m.key) || state.trains.get(m.id);
+      if (t) { embedPicking = true; try { routeTo({ type: 'train', id: t.id, onMap: true }, { push: false, fly: true }); } finally { embedPicking = false; } emit('follow', true); }
+      return;
+    }
     if (m.trakz === 'theme') { document.documentElement.dataset.theme = m.theme === 'dark' ? 'dark' : 'light'; setStyle(m.theme === 'dark' ? 'dark' : 'streets', false); return; }
     if (m.trakz !== 'board') return;
     document.documentElement.classList.remove('embed-layers');
@@ -159,7 +165,9 @@ function routeTo(view, { push = true, fly = false } = {}) {
     if (view.type === 'train' && !embedPicking) {
       const t = state.trains.get(view.id);
       const d = t?.details;
-      parent.postMessage({ trakz: 'train', key: d?.uid && d.runDate ? `${d.uid}@${d.runDate}` : null, hc: t?.descr || null }, JOURNEYS_ORIGIN);
+      const c = t ? trainCard(t) : {};
+      parent.postMessage({ trakz: 'train', key: d?.uid && d.runDate ? `${d.uid}@${d.runDate}` : null, hc: t?.descr || null,
+        title: c.mt || t?.descr || null, cancelled: !!d?.cancelled, late: Number.isFinite(d?.variation) ? d.variation : null, near: t?.location || null }, JOURNEYS_ORIGIN);
     }
   }
   const hash = view.type === 'station' ? `#map/station/${view.crs}`
