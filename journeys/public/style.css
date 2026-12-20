@@ -2846,3 +2846,6 @@ html.live-map .page, html.live-map .site-foot { display: none; }
   .jp-site .page-body > .db-head { margin-left: -24px; }
   .jp-site .bd-top2 > .bd-titlebar:first-child { margin-top: -9px; }
 }
+/* Map zoom and location icons follow the site's light/dark choice */
+:root[data-theme="light"] .mapboxgl-ctrl-icon, :root[data-theme="light"] .maplibregl-ctrl-icon { filter: none; }
+:root[data-theme="dark"] .mapboxgl-ctrl-icon, :root[data-theme="dark"] .maplibregl-ctrl-icon { filter: invert(1) hue-rotate(180deg); }

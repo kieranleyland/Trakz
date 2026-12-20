@@ -949,3 +949,8 @@ html.embed .maplibregl-ctrl-group, html.embed .mapboxgl-ctrl-group { border: 0 !
 body *:not(i):not(.ico):not(.dot):not(.livedot):not(.tl-dot):not(.handle span):not(.maplibregl-marker):not(.mapboxgl-marker) { border-radius: 0 !important; }
 .panel, .sheet-peek { box-shadow: var(--elev-1) !important; border: 1px solid var(--md-outline-variant); }
 .map-tools button { border: 1px solid var(--md-outline-variant) !important; box-shadow: var(--elev-1) !important; }
+/* Inside the site: the zoom and location icons follow the site's light/dark choice, as on a train's map */
+html.embed .maplibregl-ctrl-icon, html.embed .mapboxgl-ctrl-icon { filter: none; }
+html.embed[data-theme="dark"] .maplibregl-ctrl-icon, html.embed[data-theme="dark"] .mapboxgl-ctrl-icon { filter: invert(1) hue-rotate(180deg); }
+html.embed .maplibregl-ctrl-group button + button, html.embed .mapboxgl-ctrl-group button + button { border-top: 1px solid var(--md-outline-variant) !important; }
+html.embed .maplibregl-ctrl-group button, html.embed .mapboxgl-ctrl-group button { width: 40px !important; height: 40px !important; }
