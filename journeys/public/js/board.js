@@ -1172,7 +1172,20 @@ export const boardApp = {
       const r = (await stationCalls(b.crs, [key.split('@')[1]]).catch(() => [])).find((x) => x.key === key);
       if (r) { b.at = r.depW ?? r.arrW; await load(); }
     }
-    return boardApp.train(key);
+    if ([...b.calls, ...b.others].some((x) => x.key === key)) return boardApp.train(key);
+    // Not on any board here (a sleeper's section that splits off without a public stop): opened from its own timetable
+    const [uid, date] = key.split('@');
+    const svc = await service(uid, date).catch(() => null);
+    const calls = (svc?.calls || []).filter((c) => !c.isPass && c.crs);
+    const at = calls.find((c) => c.crs === crs && c.depW !== null) || calls.find((c) => c.depW !== null);
+    if (!at) return null;
+    const x = { uid, hc: svc.hc, atoc: svc.atoc, origin: calls[0].name, dest: calls.at(-1).name, arr: at.arr, dep: at.dep, plat: at.plat || '', flags: '', date, key,
+      arrW: at.arrW, depW: at.depW, startW: calls[0].depW ?? at.depW, endW: calls.at(-1).arrW ?? at.depW };
+    let host = boardApp.trainHost;
+    if (!host) { host = boardApp.trainHost = document.createElement('div'); host.style.display = 'none'; document.body.append(host); }
+    boardApp.trainKey = key;
+    await openTrainInfo(host, x, { crs: at.crs, mode: 'dep', lv: null, trust: null, onBack: () => {} });
+    return domTree(host);
   },
   /** A train's page as data (route.js domTree): opened on a hidden element so the site's own page logic runs. */
   async train(key) {
