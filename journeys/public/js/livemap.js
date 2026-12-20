@@ -78,6 +78,8 @@ async function openTrain(key) {
   const now = wallNow() - 5 * 60_000;
   const next = calls.slice(0, -1).find((c) => (c.depW ?? c.arrW ?? 0) >= now);
   say('');
+  const t = next ? (next.depW ?? next.arrW) : calls.at(-1).arrW;
+  if (t) window.trakzOpenAt = { key, at: new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }) };
   location.hash = next ? `#board/${next.crs}/dep/${encodeURIComponent(key)}` : `#board/${calls.at(-1).crs}/arr/${encodeURIComponent(key)}`;
 }
 

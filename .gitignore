@@ -10,3 +10,7 @@ dist/
 *.jks
 uploads/
 *.apk
+
+android/local.properties
+android/.gradle/
+android/**/build/

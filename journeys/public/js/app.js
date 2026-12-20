@@ -82,8 +82,19 @@ on('back', () => show());
 on('close-panel', () => {});
 
 let opened = false;
+// Inside the Android app (version 2 on): the app draws the menu and shows Departures natively
+const NATIVE = (() => { try { return !!window.TrakzNative?.nativeTabs?.(); } catch { return false; } })();
+if (NATIVE) document.documentElement.classList.add('native-tabs');
 function show() {
   const [kind, a, b, c] = location.hash.slice(1).split('?')[0].split('/');
+  if (NATIVE) {
+    try {
+      const crs = /^[A-Za-z]{3}$/.test(a || '') ? a.toUpperCase() : '';
+      // A train's page: the app opens it by its departure time here
+      const at = kind === 'board' && c && window.trakzOpenAt?.key === decodeURIComponent(c) ? `@${window.trakzOpenAt.at}` : '';
+      window.TrakzNative.page(kind === 'board' ? (b === 'arr' ? 'board-web' : 'board') : (kind || 'home'), crs + at);
+    } catch { /* older app */ }
+  }
   const ok = (c) => {
     if (!c) return undefined;
     let code = c;

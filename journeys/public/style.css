@@ -2866,3 +2866,7 @@ html.live-map .page, html.live-map .site-foot { display: none; }
 /* Map zoom and location icons follow the site's light/dark choice */
 :root[data-theme="light"] .mapboxgl-ctrl-icon, :root[data-theme="light"] .maplibregl-ctrl-icon { filter: none; }
 :root[data-theme="dark"] .mapboxgl-ctrl-icon, :root[data-theme="dark"] .maplibregl-ctrl-icon { filter: invert(1) hue-rotate(180deg); }
+
+/* Inside the Android app: the app draws the menu itself */
+html.native-tabs .db-tabbar { display: none !important; }
+html.native-tabs .jp-site .page { padding-bottom: 16px; }
