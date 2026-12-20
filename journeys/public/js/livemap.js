@@ -4,6 +4,16 @@
 import { state, emit } from './state.js';
 import { service } from './timetable.js';
 import { esc, wallNow, operatorName } from './util.js';
+import { segFor } from './route.js';
+import { isLoco } from './fleet.js';
+
+const CAR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 11h18M8 5v6M16 5v6" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="19.5" r="1.5" fill="currentColor"/><circle cx="16" cy="19.5" r="1.5" fill="currentColor"/></svg>';
+/** Coaches the train has now, from the units allocated to it (nothing when that isn't published). */
+async function coachesNow(key) {
+  const got = await fetch(`/api/consist?keys=${encodeURIComponent(key)}`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  const seg = segFor(got?.[key], wallNow());
+  return seg ? seg.u.reduce((m, u) => m + (isLoco(u) ? 0 : u[2] || 0), 0) : 0;
+}
 
 let el = null;
 let frame = null;
@@ -83,8 +93,8 @@ async function showCard(m) {
   const late = Number.isFinite(m.late) ? m.late : null;
   const chip = m.cancelled ? ['Cancelled', 'bad'] : late == null ? null : late >= 10 ? [`${late} min late`, 'bad'] : late >= 2 ? [`${late} min late`, 'warn']
     : late < 0 ? [`${-late} min early`, 'ok'] : ['On time', 'ok'];
-  const draw = (sub, next) => {
-    c.innerHTML = `<div class="lm-ct"><b>${esc(m.title || m.hc || 'Train')}</b>${chip ? `<span class="lm-chip ${chip[1]}">${chip[0]}</span>` : ''}</div>
+  const draw = (sub, next, cars = 0) => {
+    c.innerHTML = `<div class="lm-ct"><b>${esc(m.title || m.hc || 'Train')}</b>${cars ? `<span class="bd-cars" title="${cars} coaches" aria-label="${cars} coaches">${cars}${CAR_ICON}</span>` : ''}${chip ? `<span class="lm-chip ${chip[1]}">${chip[0]}</span>` : ''}</div>
       ${sub ? `<p class="lm-cs">${esc(sub)}</p>` : ''}${next ? `<p class="lm-cn">${next}</p>` : ''}
       <div class="lm-cb">${key ? '<button type="button" class="bd-btn primary" data-lm-open>Times and coaches</button><button type="button" class="bd-btn" data-lm-follow>Follow</button>' : ''}</div>`;
     c.querySelector('[data-lm-open]')?.addEventListener('click', () => openTrain(key));
@@ -95,15 +105,16 @@ async function showCard(m) {
   draw(near, '');
   if (!key) return;
   const [uid, date] = key.split('@');
-  const svc = await service(uid, date).catch(() => null);
-  if (cardFor !== key || !svc) return;
+  const [svc, cars] = await Promise.all([service(uid, date).catch(() => null), coachesNow(key)]);
+  if (cardFor !== key) return;
+  if (!svc) { draw(near, '', cars); return; }
   const calls = (svc.calls || []).filter((x) => !x.isPass && x.crs);
   const now = wallNow() - (late > 0 ? late : 0) * 60_000;
   const next = calls.find((x) => (x.arrW ?? x.depW ?? 0) >= now);
   const hm = (w) => new Date(w).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
   const nw = next && (next.arrW ?? next.depW);
   draw([operatorName(svc.atoc), near].filter(Boolean).join(' · '),
-    next ? `Next: <b>${esc(next.name)}</b>${nw ? ` ${hm(nw)}` : ''}${next.plat ? ` · Pl. ${esc(next.plat)}` : ''}` : '');
+    next ? `Next: <b>${esc(next.name)}</b>${nw ? ` ${hm(nw)}` : ''}${next.plat ? ` · Pl. ${esc(next.plat)}` : ''}` : '', cars);
 }
 
 addEventListener('message', (e) => {
