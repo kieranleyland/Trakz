@@ -1042,3 +1042,160 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('click', splitInfo, true);
 document.addEventListener('keydown', splitInfo, true);
+
+// ---- The Android app draws Departures itself: the same board, as data (window.trakzApp in route.js) ----
+const plainText = (h) => String(h || '').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
+const endParts = (text) => {
+  const names = endsHtml.names ??= new Set([...state.stationByCrs.values()].map((s) => s.n));
+  const parts = [];
+  for (const bit of String(text || '').split(' and ')) {
+    const prev = parts.at(-1);
+    if (prev !== undefined && [...names].some((n) => n.startsWith(`${prev} and ${bit}`))) parts[parts.length - 1] = `${prev} and ${bit}`;
+    else parts.push(bit);
+  }
+  return parts;
+};
+/** One row of the board, as rowHtml draws it. */
+function rowModel(x) {
+  const st = status(x);
+  const rm = rowMode(x);
+  const other = rm === 'dep' ? x.dest : x.origin;
+  const l = rm === 'dep' ? b.ldb[x.key] : null;
+  const kind = kindOf(x);
+  const passing = has(x.passW);
+  const gone = nowMode() && isPast(x);
+  const lvl = busyLevel(l?.s, x);
+  const termAt = rm === 'dep' && !st?.x ? terminates(l?.s) : null;
+  const la = rm === 'arr' && has(x.depW) ? b.ldb[x.key] : null;
+  const arrTerm = rm === 'arr' && has(x.depW) ? (endsHere(x) ? { here: true } : la && !la.x ? terminates(la.s) : null) : null;
+  const pc = rm === 'dep' && !st?.x ? patternChange(l?.s, b.crs, b.tt.get(x.key)) : null;
+  const why = l?.reason || shortReason(l?.s?.r) || st?.reason || '';
+  const bands = [];
+  const note = (text, warn = false) => bands.push({ kind: 'note', text, warn });
+  if (st?.x) {
+    const w = xWords(x, l?.s, st);
+    if (st.ends) note(alteration(why), true);
+    else if (w) { note(w); note(alteration(why), true); }
+    else note(causeOnly(why) || 'Cancelled');
+  } else {
+    if (termAt && !termAt.here) bands.push({ kind: 'band', text: `Terminates at ${termAt.name}` });
+    if (termAt?.here) bands.push({ kind: 'band', text: 'Terminates here' });
+    if (pc && !pc.x) bands.push({ kind: 'band', text: patternLabel(pc), beta: true, more: patternWords(pc) });
+    if (pc?.x || (termAt && !termAt.here)) note(alteration(why), true);
+    else if (st?.reason) note(causeOnly(st.reason), true);
+  }
+  const cut = (orig, term) => (term && (term.here || term.name !== orig) ? (term.here ? 'Terminates here' : term.name) : null);
+  const parts = passing ? [`${x.origin} to ${x.dest}`] : endParts(other);
+  return {
+    key: x.key, mode: rm, time: fmtWall(timeOf(x)), struck: !!st?.x,
+    live: st && !st.x ? { text: st.text, cls: st.cls } : null,
+    icon: isShip(x) ? 'ferry' : x.flags.includes('B') ? 'bus' : 'train',
+    cat: kind === 'freight' ? 'frt' : kind === 'ecs' ? 'ecs' : trainCat(x),
+    op: kind === 'freight' ? 'Freight' : kind === 'ecs' ? 'Not in service' : x.flags.includes('B') ? 'Rail replacement bus' : (operatorName(x.atoc) || svcName(x)),
+    hc: x.hc || '',
+    tag: passing ? 'Passes' : gone && !st?.x ? (rm === 'dep' ? 'Departed' : 'Arrived') : null,
+    tag2: passing && gone && !st?.x ? 'Passed' : null,
+    dest: parts, destCut: passing ? null : st?.ends ? 'Terminates here' : cut(other, termAt),
+    split: parts.length > 1 ? (rm !== 'dep'
+      ? `This train comes in two parts that join on the way: one from ${parts.slice(0, -1).join(', ')} and the other from ${parts.at(-1)}.`
+      : `This train divides on the way: one part goes to ${parts.slice(0, -1).join(', ')} and the other to ${parts.at(-1)}. Check the coach sequence in Journey information for which part to sit in.`) : null,
+    to: arrTerm ? { dest: x.dest, cut: cut(x.dest, arrTerm) } : null,
+    busy: lvl || 0, busyWord: OCC_WORD[lvl] || '',
+    endsHere: rm === 'arr' && !passing && !has(x.depW),
+    plat: l?.plat || x.plat || '', platChanged: !!(l?.plat && x.plat && l.plat !== x.plat),
+    coaches: kind === 'pax' ? coachCount(x, l) : 0,
+    past: gone, x: !!st?.x, ends: !!st?.ends, other: passing || kind === 'freight' || kind === 'ecs',
+    bands,
+  };
+}
+/** Station notices, as bannersHtml lists them. */
+function noticesModel() {
+  const out = b.msgs.map((m) => ({ text: plainText(m), kind: 'warn' }));
+  const t = b.tflInfo;
+  if (t) {
+    t.disruptions.forEach((d) => out.push({ text: plainText(d.text), kind: 'warn' }));
+    t.status.forEach((l) => out.push({ text: `${l.name}: ${l.desc}. ${reasonText(l)}`, bold: `${l.name}: ${l.desc}.`, kind: l.sev <= 6 ? 'bad' : 'warn' }));
+  }
+  return out;
+}
+export const boardApp = {
+  host: null,
+  /** Opens (or refreshes) the board for a station; view 'dep' or 'arr'. */
+  async open(crs, view) {
+    if (view && view !== VIEW.v) { VIEW.v = view; storage.set('trakz.boardView', VIEW.v); }
+    const host = (boardApp.host ??= document.createElement('div'));
+    if (b.el !== host || b.crs !== crs || !b.calls.length) await openBoard(host, crs);
+    else await refresh();
+    return boardApp.model();
+  },
+  model() {
+    const st = state.stationByCrs.get(b.crs);
+    const c = center();
+    const dayOf = (w) => new Date(dateWallMs(wallDate(w))).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'long', ...(wallDate(w).slice(0, 4) === wallDate(wallNow()).slice(0, 4) ? {} : { year: 'numeric' }) }).replace(',', '');
+    const when = `${b.at === null || wallDate(c) === wallDate(wallNow()) ? 'Today' : new Date(dateWallMs(wallDate(c))).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })}, ${fmtWall(c)}`;
+    const rows = b.crs && !isStop(b.crs) ? visible() : [];
+    const empty = !b.crs ? 'Search for a station to see its departures and arrivals.'
+      : b.loading && !b.calls.length ? 'Loading the timetable…'
+      : b.error ? `Couldn't load this station (${b.error}).`
+      : !rows.length ? `No trains${b.filter.before || b.filter.after || b.filter.op ? ' match the filter' : modesText() !== 'All' ? ' for the means of transport chosen' : ''} in this time range.` : null;
+    return {
+      crs: b.crs, name: st?.n || '', stop: !!(b.crs && isStop(b.crs)), view: VIEW.v, live: b.live, at: b.at,
+      when: b.live ? 'Live' : when, filter: filterText(), day: dayOf(c), updated: updatedText(), loading: b.loading,
+      empty, notices: noticesModel(), rows: rows.map(rowModel),
+    };
+  },
+  async act(name, arg) {
+    const via = async () => { if (b.filter.before || b.filter.after) await loadVia(); };
+    if (name === 'view') {
+      if (VIEW.v !== arg) {
+        VIEW.v = arg === 'arr' ? 'arr' : 'dep';
+        storage.set('trakz.boardView', VIEW.v);
+        const f = b.filter.before || b.filter.after;
+        if (f) { b.filter.before = VIEW.v === 'arr' ? f : null; b.filter.after = VIEW.v === 'arr' ? null : f; await loadVia(); }
+      }
+    } else if (name === 'now') { b.at = null; b.span = 2; b.early = 0; await load(); await via(); }
+    else if (name === 'earlier') { b.early += 1; await refresh(); }
+    else if (name === 'later') { b.span += 2; await refresh(); }
+    else if (name === 'when') {
+      // arg: { at: wall ms or null, live: bool }, as the Date/Time page's Apply
+      if (arg.live !== b.live) { b.live = !!arg.live; storage.set('trakz.boardLive', b.live); schedule(); }
+      b.at = arg.at ?? null; b.span = 2; b.early = 0;
+      await load(); await via();
+    } else if (name === 'filter') await boardApp.setFilter(arg);
+    else if (name === 'refresh') await refresh();
+    return boardApp.model();
+  },
+  /** What the Filter page shows. */
+  filterState() {
+    const fdir = VIEW.v === 'arr' ? 'before' : 'after';
+    const via = b.filter.before || b.filter.after;
+    const ops = [...new Set(b.calls.map((x) => x.atoc).filter(Boolean))].sort((p, q) => (operatorName(p) || p).localeCompare(operatorName(q) || q));
+    return {
+      dir: fdir, station: via || null, stationName: via ? state.stationByCrs.get(via)?.n || via : '',
+      help: VIEW.v === 'arr' ? 'Only trains that called there before arriving here' : 'Only trains that call there after leaving here',
+      op: b.filter.op, ops: ops.map((o) => ({ code: o, name: operatorName(o) || o })),
+      modes: RAIL_KEYS.map((k) => ({ key: k, name: MODE_NAMES[k], on: !!b.modes[k] })),
+      show: SHOW.map(([k, n]) => ({ key: k, name: n, on: !!b.show[k] })),
+    };
+  },
+  /** The Filter page's Apply: { station, op, modes: {key: bool}, show: {key: bool} }. */
+  async setFilter(f) {
+    const modes = { ...b.modes, ...(f.modes || {}) };
+    const show = { ...b.show, ...(f.show || {}) };
+    const modesChanged = JSON.stringify(modes) !== JSON.stringify(b.modes);
+    const showChanged = JSON.stringify(show) !== JSON.stringify(b.show);
+    b.modes = modes; storage.set('trakz.boardModes', b.modes);
+    b.show = show; storage.set('trakz.boardShow', b.show);
+    b.filter.op = f.op || null;
+    if (showChanged && wantOthers() && !b.others.length && b.calls.length) {
+      const c = center();
+      const { dates = [] } = await ttIndex();
+      b.others = await stationOthers(b.crs, [wallDate(c - 86_400_000), wallDate(c), wallDate(c + 86_400_000)].filter((d) => dates.includes(d))).catch(() => []);
+    }
+    if (modesChanged) await refresh();
+    const st = f.station && state.stationByCrs.has(f.station) ? f.station : null;
+    b.filter.before = VIEW.v === 'arr' ? st : null;
+    b.filter.after = VIEW.v === 'arr' ? null : st;
+    await loadVia();
+  },
+};

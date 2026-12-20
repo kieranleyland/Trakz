@@ -4511,6 +4511,11 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       };
     },
     recents() { return storage.get('trakz.recentRoutes', []); },
+    // Departures, from the site's own board (board.js): the app draws what this returns
+    async board(crs, view) { return (await import('./board.js')).boardApp.open(crs, view); },
+    async boardModel() { return (await import('./board.js')).boardApp.model(); },
+    async boardAct(name, arg) { return (await import('./board.js')).boardApp.act(name, arg); },
+    async boardFilter() { return (await import('./board.js')).boardApp.filterState(); },
   };
   window.trakzApp = {
     run(id, fn, args) {
