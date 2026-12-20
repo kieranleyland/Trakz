@@ -99,7 +99,11 @@ export async function runStomp(socket, { login, passcode, destination, clientId,
     }
   });
 
-  signal?.addEventListener('abort', () => reader.cancel().catch(() => {}));
+  // Closing on purpose (rotation): say goodbye, so Network Rail frees the session at once instead of holding it
+  // (sessions it still holds count against the account and new logins fail with "AMQ339009 Exception getting session")
+  signal?.addEventListener('abort', () => {
+    send(frame('DISCONNECT', {})).catch(() => {}).finally(() => setTimeout(() => reader.cancel().catch(() => {}), 500));
+  });
 
   const headers = { 'accept-version': '1.2', host: '/', login, passcode, 'heart-beat': `${heartbeatMs},${heartbeatMs}` };
   if (clientId) headers['client-id'] = clientId;

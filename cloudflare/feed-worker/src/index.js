@@ -334,8 +334,17 @@ export class TrakzHub extends DurableObject {
   async connectLoop(feed, destination, handle, gen, signal) {
     const hostname = this.env.NR_STOMP_HOST || 'publicdatafeeds.networkrail.co.uk';
     const port = Number(this.env.NR_STOMP_PORT) || 61618;
-    let backoff = 1_000;
+    // The wait before the next try is kept across rotations, so a refused login isn't retried every few seconds
+    this.backoff ??= {};
+    this.nextTry ??= {};
+    if (feed === 'trust') await new Promise((r) => setTimeout(r, 5_000)); // not both logins at the same moment
     while (this.running && gen === this.gen && !signal.aborted) {
+      const wait = (this.nextTry[feed] || 0) - Date.now();
+      if (wait > 0) {
+        this.setStatus(feed, this.feeds[feed]?.state === 'error' ? 'error' : 'waiting', `${(this.feeds[feed]?.detail || '').replace(/ \(next try.*\)$/, '')} (next try in ${Math.ceil(wait / 1000)}s)`.trim());
+        await new Promise((r) => { const t = setTimeout(r, wait); signal.addEventListener('abort', () => { clearTimeout(t); r(); }); });
+        if (signal.aborted) return;
+      }
       this.setStatus(feed, 'connecting', `${hostname}:${port}`);
       try {
         await runStomp(connect({ hostname, port }), {
@@ -347,7 +356,7 @@ export class TrakzHub extends DurableObject {
           // (a restarted worker) refuses the new one ("AMQ339009 Exception getting session")
           clientId: `trakz-cf-${feed}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
           onConnected: () => {
-            backoff = 1_000;
+            this.backoff[feed] = 0;
             this.setStatus(feed, 'connected', destination);
           },
           onMessage: (body) => {
@@ -363,9 +372,11 @@ export class TrakzHub extends DurableObject {
       } catch (err) {
         if (signal.aborted) return;
         this.setStatus(feed, 'error', err.message);
+        // A refused session: give the broker time to let go of old ones (2, 4, 8, then 15 minutes)
+        if (/AMQ339009|session/i.test(err.message)) this.backoff[feed] = Math.max(this.backoff[feed] || 0, 60_000);
       }
-      await new Promise((r) => setTimeout(r, backoff));
-      backoff = Math.min(backoff * 2, 60_000);
+      this.backoff[feed] = Math.min(Math.max((this.backoff[feed] || 0) * 2, 2_000), 15 * 60_000);
+      this.nextTry[feed] = Date.now() + this.backoff[feed];
     }
   }
 
