@@ -1505,6 +1505,8 @@ function optionsHtml() {
 
 function wireOptions(el) {
   const save = () => storage.set('trakz.routeOpts', route.opts);
+  // A stopover chosen: back to where this page was opened from (the results plan again), as Transfer time does
+  const viaChosen = () => { if (route.optDirect) close(); else { route.optPage = 'opts'; render(); } };
   const close = () => { route.optPage = null; route.optDirect = false; if (route.showResults) search(true); else render(); window.scrollTo(0, 0); };
   el.querySelector('[data-optback]').onclick = () => { if (route.optPage === 'opts' || route.optDirect) close(); else { route.optPage = 'opts'; render(); } };
   el.querySelector('[data-optdone]')?.addEventListener('click', close);
@@ -1529,7 +1531,7 @@ function wireOptions(el) {
     const key = inp.dataset.end;
     if (key === 'via') { route.via = code || null; route.showVia = !!code; if (!code) route.viaMins = 0; }
     else { route.via2 = code || null; if (!code) route.via2Mins = 0; route.addVia2 = !code ? route.addVia2 : false; }
-    render();
+    if (code) viaChosen(); else render();
   }));
   el.querySelector('[data-act="no-via"]')?.addEventListener('click', () => { route.via = null; route.viaMins = 0; route.showVia = false; render(); });
   el.querySelectorAll('[data-delvia]').forEach((b) => (b.onclick = () => {
