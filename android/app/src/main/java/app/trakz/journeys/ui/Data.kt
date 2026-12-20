@@ -27,7 +27,7 @@ data class Service(
 
 data class Board(val at: String?, val messages: List<String>, val services: List<Service>)
 
-data class Station(val crs: String, val name: String)
+data class Station(val crs: String, val name: String, val lat: Double = Double.NaN, val lon: Double = Double.NaN)
 
 val OPERATORS = mapOf(
     "AW" to "Transport for Wales", "CC" to "c2c", "CH" to "Chiltern Railways", "CS" to "Caledonian Sleeper", "EM" to "East Midlands Railway",
@@ -91,7 +91,7 @@ object Api {
         val f = File(ctx.filesDir, "stations.json")
         val text = runCatching { get("/data/stations.json").also { f.writeText(it) } }.getOrElse { if (f.exists()) f.readText() else "[]" }
         val a = JSONArray(text)
-        (0 until a.length()).map { a.getJSONObject(it) }.map { Station(it.optString("c"), it.optString("n")) }
+        (0 until a.length()).map { a.getJSONObject(it) }.map { Station(it.optString("c"), it.optString("n"), it.optDouble("la"), it.optDouble("lo")) }
             .filter { it.crs.length == 3 }.sortedBy { it.name }.also { stations = it }
     }
 }

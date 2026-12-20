@@ -4484,6 +4484,24 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       return a < 0 || b < 0 ? [] : calls.slice(a, b + 1).map((c) => ({ crs: c.crs, name: c.name || name(c.crs), arrW: c.arrW, depW: c.depW, plat: c.plat || '' }));
     },
     stations() { return [...state.stationByCrs.values()].map((s) => [s.c, s.n]); },
+    /** A train on the live map: where it's going, who runs it, its next stop and how many coaches. */
+    async trainCard(uid, date, nowW) {
+      const svc = await service(uid, date).catch(() => null);
+      if (!svc) return null;
+      const calls = (svc.calls || []).filter((c) => !c.isPass && c.crs);
+      const next = calls.find((c) => (c.arrW ?? c.depW ?? 0) >= nowW) || null;
+      let coaches = 0;
+      try {
+        const key = `${uid}@${date}`;
+        const got = await fetch(`/api/consist?keys=${encodeURIComponent(key)}`).then((r) => (r.ok ? r.json() : {}));
+        const seg = segFor(got?.[key], wallNow());
+        coaches = seg ? seg.u.reduce((m, u) => m + (isLoco(u) ? 0 : u[2] || 0), 0) : 0;
+      } catch { /* not published */ }
+      return {
+        dest: calls.at(-1)?.name || name(calls.at(-1)?.crs), op: operatorName(svc.atoc), coaches,
+        next: next ? { crs: next.crs, name: next.name || name(next.crs), arrW: next.arrW, depW: next.depW, plat: next.plat || '', last: next === calls.at(-1) } : null,
+      };
+    },
     recents() { return storage.get('trakz.recentRoutes', []); },
   };
   window.trakzApp = {

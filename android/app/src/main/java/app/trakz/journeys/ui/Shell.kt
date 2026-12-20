@@ -56,7 +56,7 @@ enum class Tab(val label: String, val hash: String?, val icon: ImageVector) {
     PLANNER("Planner", null, Icons.planner),
     SAVED("Saved", null, Icons.saved),
     DEPARTURES("Departures", null, Icons.departures),
-    MAP("Live map", "#map", Icons.map),
+    MAP("Live map", null, Icons.map),
 }
 
 /** Which screen is showing. The website calls in (through MainActivity's bridge) when it moves between pages. */
@@ -70,6 +70,8 @@ object Nav {
     var wantStd: String? = null
     /** A journey to open on the Planner (a link from the website to "#route/FROM/TO"). */
     var wantRoute by mutableStateOf<Pair<String, String>?>(null)
+    /** A train to show on the live map (uid@date), from a journey's link. */
+    var mapFocus by mutableStateOf<String?>(null)
     internal var web: WebView? = null
     private var lastTab = Tab.PLANNER
     val native: Boolean get() = tab.hash == null && webPage == null
@@ -94,18 +96,18 @@ object Nav {
             }
             "board-web" -> { if (webPage == null) webPage = "#board"; tab = Tab.DEPARTURES }
             "trips" -> { webPage = null; tab = Tab.SAVED }
-            "map" -> { webPage = null; tab = Tab.MAP }
+            "map" -> { webPage = null; tab = Tab.MAP; arg?.takeIf { '@' in it }?.let { mapFocus = it } }
             "home", "route" -> {
                 val r = arg?.split('/')
                 if (kind == "route" && r != null && r.size == 2 && r.all { it.length == 3 }) { wantRoute = r[0].uppercase() to r[1].uppercase(); webPage = null; tab = Tab.PLANNER }
                 // The planner's own updates (it writes #route/FROM/TO while searching) don't change the screen
-                if (webPage != null || tab == Tab.MAP) { webPage = null; tab = Tab.PLANNER }
+                if (webPage != null) { webPage = null; tab = Tab.PLANNER }
             }
-            else -> if (webPage == null && tab != Tab.MAP) webPage = "#$kind"
+            else -> if (webPage == null) webPage = "#$kind"
         }
     }
     /** Arrivals at a station: the website's board, inside Departures. */
-    fun webArrivals(c: String) = openWeb("#board/$c/arr")
+    fun webArrivals(c: String) { crs = c; tab = Tab.DEPARTURES; openWeb("#board/$c/arr") }
     fun leaveDepartures() = go(lastTab.takeIf { it != Tab.DEPARTURES } ?: Tab.PLANNER)
     private fun q(s: String) = "'" + s.replace("'", "") + "'"
 }
@@ -154,6 +156,7 @@ private fun App(a: ComponentActivity, webRoot: View, web: WebView) {
                     when (t) {
                         Tab.PLANNER -> Planner()
                         Tab.SAVED -> Saved()
+                        Tab.MAP -> LiveMap()
                         else -> Departures()
                     }
                 }
