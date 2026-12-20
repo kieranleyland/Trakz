@@ -164,18 +164,25 @@ object LiveFeed {
 // ---------- The map ----------
 
 private fun arrowBitmap(): Bitmap {
-    val b = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+    // As the website's: 64 px at 2x (32 on screen before icon-size)
+    val b = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { density = 320 }
     val c = ACanvas(b)
     val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK }
-    c.drawPath(Path().apply { moveTo(24f, 4f); lineTo(40f, 42f); lineTo(24f, 33f); lineTo(8f, 42f); close() }, p)
+    c.drawPath(Path().apply { moveTo(32f, 11f); lineTo(51f, 51f); lineTo(32f, 41f); lineTo(13f, 51f); close() }, p)
     return b
 }
 private fun dotBitmap(): Bitmap {
-    val b = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
-    ACanvas(b).drawCircle(16f, 16f, 11f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK })
+    val b = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { density = 320 }
+    ACanvas(b).drawCircle(32f, 32f, 13f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK })
     return b
 }
-private fun tagBitmap(colour: Int): Bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(colour) }
+/** The square tag behind a headcode, as the website's (a soft shadow under it). */
+private fun tagBitmap(colour: Int): Bitmap {
+    val b = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { density = 320 }
+    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colour; setShadowLayer(5f, 0f, 1f, android.graphics.Color.argb(56, 0, 0, 0)) }
+    ACanvas(b).drawRect(6f, 5f, 58f, 57f, p)
+    return b
+}
 
 private class MapState {
     var map: MapLibreMap? = null
@@ -279,6 +286,7 @@ fun LiveMap() {
                     }
                     src.setGeoJson(FeatureCollection.fromFeatures(feats))
                     st.style?.getLayer("sel")?.let { (it as CircleLayer).setFilter(Expression.eq(Expression.get("id"), Expression.literal(st.selected ?: ""))) }
+                    st.style?.getLayer("trains")?.setProperties(trainSize(st.selected ?: ""))
                     if (st.follow) LiveFeed.trains[st.selected]?.let { t -> if (t.lat != null && t.lon != null) st.map?.easeCamera(CameraUpdateFactory.newLatLng(LatLng(t.lat, t.lon)), 900) }
                 }
             }
@@ -289,6 +297,8 @@ fun LiveMap() {
 
     Column(Modifier.fillMaxSize().background(p.bg)) {
         Row(Modifier.fillMaxWidth().background(p.card).padding(16.dp, 12.dp, 16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconBtn(Icons.back, "Back to home") { Nav.goHome() }
+            Spacer(Modifier.width(4.dp))
             Box(Modifier.height(44.dp).weight(1f), contentAlignment = Alignment.CenterStart) {
                 Text("Live map", style = text(20, 800), color = p.ink, modifier = Modifier.padding(start = 4.dp))
             }
@@ -329,6 +339,13 @@ private fun CtrlBtn(t: String, label: String, onClick: () -> Unit) {
     }
 }
 
+/** Arrow size by zoom, as the website's: the selected train larger. */
+private fun trainSize(sel: String): org.maplibre.android.style.layers.PropertyValue<Expression> {
+    fun pick(on: Float, off: Float) = Expression.switchCase(Expression.eq(Expression.get("id"), Expression.literal(sel)), Expression.literal(on), Expression.literal(off))
+    return PropertyFactory.iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(),
+        Expression.stop(5, pick(1f, .62f)), Expression.stop(9, pick(1.3f, .9f)), Expression.stop(13, pick(1.5f, 1.15f))))
+}
+
 private fun setUp(style: Style, p: Palette, ctx: Context) {
     style.addImage("arrow", arrowBitmap(), true)
     style.addImage("dot", dotBitmap(), true)
@@ -357,18 +374,17 @@ private fun setUp(style: Style, p: Palette, ctx: Context) {
         PropertyFactory.iconRotate(Expression.max(Expression.get("hd"), Expression.literal(0))),
         PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
         PropertyFactory.iconColor(Expression.toColor(Expression.get("color"))),
-        PropertyFactory.iconHaloColor(android.graphics.Color.WHITE), PropertyFactory.iconHaloWidth(1.4f),
-        PropertyFactory.iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(),
-            Expression.stop(5, 0.32f), Expression.stop(9, 0.45f), Expression.stop(13, 0.6f))),
+        PropertyFactory.iconHaloColor(android.graphics.Color.parseColor(if (p.dark) "#f1f3f5" else "#1d1b20")), PropertyFactory.iconHaloWidth(1.6f),
+        trainSize(""),
         PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
     ))
     // Zoomed in: each train's headcode on a square tag beside it
     style.addLayer(SymbolLayer("tags", "trains").withProperties(
         PropertyFactory.textField(Expression.get("descr")), PropertyFactory.textFont(font), PropertyFactory.textSize(12f),
-        PropertyFactory.textColor(p.ink.toArgb()), PropertyFactory.textAnchor(Property.TEXT_ANCHOR_LEFT),
-        PropertyFactory.textOffset(arrayOf(1.5f, 0f)),
-        PropertyFactory.iconImage("tag"), PropertyFactory.iconTextFit(Property.ICON_TEXT_FIT_BOTH),
-        PropertyFactory.iconTextFitPadding(arrayOf(3f, 6f, 3f, 6f)),
+        PropertyFactory.textColor(android.graphics.Color.parseColor(if (p.dark) "#edebe6" else "#1a1c1e")), PropertyFactory.textAnchor(Property.TEXT_ANCHOR_LEFT),
+        PropertyFactory.textJustify(Property.TEXT_JUSTIFY_LEFT), PropertyFactory.textOffset(arrayOf(1.6f, 0f)),
+        PropertyFactory.iconImage("tag"), PropertyFactory.iconAnchor(Property.ICON_ANCHOR_LEFT), PropertyFactory.iconTextFit(Property.ICON_TEXT_FIT_BOTH),
+        PropertyFactory.iconTextFitPadding(arrayOf(5f, 9f, 6f, 9f)),
     ).apply { minZoom = 9f })
     style.addLayer(CircleLayer("me", "me").withProperties(
         PropertyFactory.circleRadius(7f), PropertyFactory.circleColor(android.graphics.Color.parseColor("#1a73e8")),

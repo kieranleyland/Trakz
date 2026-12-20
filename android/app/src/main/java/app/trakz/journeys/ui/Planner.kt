@@ -190,6 +190,8 @@ fun Planner() {
             else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 item(key = "head") {
                     Row(Modifier.fillMaxWidth().background(p.card).padding(16.dp, 12.dp, 16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconBtn(Icons.back, "Back to home") { Nav.goHome() }
+                        Spacer(Modifier.width(4.dp))
                         Box(Modifier.height(44.dp).weight(1f), contentAlignment = Alignment.CenterStart) {
                             Text("Plan a journey", style = text(20, 800), color = p.ink, modifier = Modifier.padding(start = 4.dp))
                         }
@@ -507,6 +509,8 @@ fun Saved() {
         else LazyColumn(Modifier.fillMaxSize().background(p.bg), contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "head") {
                 Row(Modifier.fillMaxWidth().background(p.card).padding(16.dp, 12.dp, 16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconBtn(Icons.back, "Back to home") { Nav.goHome() }
+                    Spacer(Modifier.width(4.dp))
                     Box(Modifier.height(44.dp).weight(1f), contentAlignment = Alignment.CenterStart) {
                         Text("Saved journeys", style = text(20, 800), color = p.ink, modifier = Modifier.padding(start = 4.dp))
                     }

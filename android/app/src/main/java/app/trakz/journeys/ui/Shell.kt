@@ -52,6 +52,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
+const val HOME = "#home"
+
 enum class Tab(val label: String, val hash: String?, val icon: ImageVector) {
     PLANNER("Planner", null, Icons.planner),
     SAVED("Saved", null, Icons.saved),
@@ -69,7 +71,7 @@ object Nav {
     /** The native Settings screen, over the tabs. */
     var settings by mutableStateOf(false)
     /** A page from the website shown over the current tab (arrivals, settings: not native yet). */
-    var webPage by mutableStateOf<String?>(null)
+    var webPage by mutableStateOf<String?>(HOME)
     /** A train to open once the board loads: its departure time here (HH:MM). */
     var wantStd: String? = null
     /** A journey to open on the Planner (a link from the website to "#route/FROM/TO"). */
@@ -79,6 +81,9 @@ object Nav {
     internal var web: WebView? = null
     private var lastTab = Tab.PLANNER
     val native: Boolean get() = tab.hash == null && webPage == null
+    val atHome: Boolean get() = webPage == HOME
+    /** The home page (the website's, as on the site): Back from a tab comes here. */
+    fun goHome() { settings = false; openWeb(HOME) }
 
     fun go(t: Tab) {
         if (t == tab && webPage == null) return
@@ -101,18 +106,19 @@ object Nav {
             "board-web" -> { if (webPage == null) webPage = "#board"; tab = Tab.DEPARTURES }
             "trips" -> { webPage = null; tab = Tab.SAVED }
             "map" -> { webPage = null; tab = Tab.MAP; arg?.takeIf { '@' in it }?.let { mapFocus = it } }
-            "home", "route" -> {
+            "home" -> webPage = HOME
+            "route" -> {
                 val r = arg?.split('/')
-                if (kind == "route" && r != null && r.size == 2 && r.all { it.length == 3 }) { wantRoute = r[0].uppercase() to r[1].uppercase(); webPage = null; tab = Tab.PLANNER }
+                if (r != null && r.size == 2 && r.all { it.length == 3 }) { wantRoute = r[0].uppercase() to r[1].uppercase(); webPage = null; tab = Tab.PLANNER }
                 // The planner's own updates (it writes #route/FROM/TO while searching) don't change the screen
-                if (webPage != null) { webPage = null; tab = Tab.PLANNER }
+                if (webPage != null) { if (tab != Tab.DEPARTURES) lastTab = tab; webPage = null; tab = Tab.PLANNER }
             }
             else -> if (webPage == null) webPage = "#$kind"
         }
     }
     /** Arrivals at a station: the website's board (the live feed's key covers departures only), inside Departures. */
     fun webArrivals(c: String) { crs = c; tab = Tab.DEPARTURES; openWeb("#board/$c/arr") }
-    fun leaveDepartures() = go(lastTab.takeIf { it != Tab.DEPARTURES } ?: Tab.PLANNER)
+    fun leaveDepartures() = goHome()
     private fun q(s: String) = "'" + s.replace("'", "") + "'"
 }
 
@@ -134,14 +140,15 @@ private fun App(a: ComponentActivity, webRoot: View, web: WebView) {
     val native = Nav.native
     // Back on the website's pages: the site closes what's on top; a page over a tab goes back to the tab
     BackHandler(enabled = !native) {
-        if (Nav.webPage != null) { Nav.webPage = null; return@BackHandler }
+        if (Nav.atHome) { a.finish(); return@BackHandler }
+        if (Nav.webPage != null) { Nav.goHome(); return@BackHandler }
         web.evaluateJavascript("window.trakzBack ? window.trakzBack() : null") { v ->
             if (v == "true") return@evaluateJavascript
-            if (v == "null" && web.canGoBack()) web.goBack() else Nav.go(Tab.PLANNER)
+            if (v == "null" && web.canGoBack()) web.goBack() else Nav.goHome()
         }
     }
-    // Back on a native tab: Departures and Saved go to the Planner; Back on the Planner leaves the app
-    BackHandler(enabled = native && Nav.tab != Tab.PLANNER) { if (Nav.tab == Tab.DEPARTURES) Nav.leaveDepartures() else Nav.go(Tab.PLANNER) }
+    // Back on a native tab goes home, as each page's back button
+    BackHandler(enabled = native) { Nav.goHome() }
     Column(Modifier.fillMaxSize().background(p.card).imePadding()) {
         Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding().background(p.bg)) {
             AndroidView(factory = { (webRoot.parent as? ViewGroup)?.removeView(webRoot); webRoot }, modifier = Modifier.fillMaxSize())
@@ -150,12 +157,11 @@ private fun App(a: ComponentActivity, webRoot: View, web: WebView) {
                 enter = fadeIn(tween(220)) + scaleIn(tween(260, easing = FastOutSlowInEasing), initialScale = .96f),
                 exit = fadeOut(tween(180)) + scaleOut(tween(200), targetScale = .98f),
             ) {
-                // Between tabs: a quick cross-fade with a slight lift, as Android's own apps
+                // Between tabs: a quick cross-fade over the page colour, so the website underneath never shows
                 androidx.compose.animation.AnimatedContent(
                     targetState = Nav.tab,
-                    transitionSpec = {
-                        (fadeIn(tween(220, delayMillis = 60)) + androidx.compose.animation.slideInVertically(tween(260)) { it / 40 }) togetherWith fadeOut(tween(120))
-                    },
+                    modifier = Modifier.fillMaxSize().background(p.bg),
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
                     label = "tab",
                 ) { t ->
                     when (t) {
@@ -172,7 +178,8 @@ private fun App(a: ComponentActivity, webRoot: View, web: WebView) {
                 exit = androidx.compose.animation.slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(200)),
             ) { Settings(onBack = { Nav.settings = false }) }
         }
-        BottomBar()
+        // No menu on the home page, as the website
+        androidx.compose.animation.AnimatedVisibility(!Nav.atHome, enter = androidx.compose.animation.expandVertically(), exit = androidx.compose.animation.shrinkVertically()) { BottomBar() }
     }
 }
 
@@ -182,11 +189,11 @@ private fun BottomBar() {
     val haptic = LocalHapticFeedback.current
     Column(Modifier.fillMaxWidth().background(p.card).navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
-        BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(60.dp)) {
             val w = maxWidth / Tab.entries.size
             val x by animateDpAsState(w * Nav.tab.ordinal, tween(280, easing = FastOutSlowInEasing), label = "tab")
             // The line over the current tab slides across, as on the website
-            Box(Modifier.offset(x = x + w * .15f).width(w * .7f).height(3.dp).background(p.accent))
+            Box(Modifier.offset(x = x + w * .2f).width(w * .6f).height(3.dp).background(p.accent))
             Row(Modifier.fillMaxSize()) {
                 for (t in Tab.entries) {
                     val on = Nav.tab == t
@@ -198,9 +205,9 @@ private fun BottomBar() {
                         ) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); Nav.go(t) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Spacer(Modifier.height(11.dp))
+                        Spacer(Modifier.height(10.dp))
                         Icon(t.icon, contentDescription = null, tint = c, modifier = Modifier.size(24.dp))
-                        Text(t.label, style = text(12, if (on) 800 else 600), color = c, modifier = Modifier.padding(top = 3.dp))
+                        Text(t.label, style = text(12, if (on) 800 else 600, 16), color = c, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             }

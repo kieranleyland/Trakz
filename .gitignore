@@ -15,3 +15,4 @@ android/local.properties
 android/.gradle/
 android/**/build/
 android/.kotlin/
+android/app/src/test/snapshots/
