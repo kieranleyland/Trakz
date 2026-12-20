@@ -105,7 +105,7 @@ data class PBox(
     override val x: Float, override val y: Float, override val w: Float, override val h: Float, val path: List<Int>,
     val bg: Color?, val bgi: String?, val bgs: String?, val bgp: String?, val bd: List<Pair<Float, Color>?>?, val rad: Float, val op: Float, val rot: Float = 0f,
     val click: Boolean, val href: String?, val pos: String?, val pt: Float?, val pb: Float?, val vy: Float,
-    val input: PInput?, val sx: Float?, val kids: List<PItem>, val map: Boolean = false, val clip: Boolean = false,
+    val input: PInput?, val sx: Float?, val kids: List<PItem>, val map: Boolean = false, val clip: Boolean = false, val ct: Float? = null, val cb: Float? = null,
 ) : PItem
 data class PPage(val bg: Color?, val root: PBox, val h: Float, val w: Float, val sy: Float, val vh: Float, val lay: String)
 
@@ -157,6 +157,7 @@ private fun item(o: JSONObject): PItem? {
         o.f("rad"), o.optDouble("op", 1.0).toFloat(), o.f("rot"), o.optInt("c") == 1, o.optString("hr").takeIf { it.isNotEmpty() },
         o.optString("pos").takeIf { it.isNotEmpty() }, if (o.has("pt") && !o.isNull("pt")) o.f("pt") else null, if (o.has("pb") && !o.isNull("pb")) o.f("pb") else null, o.f("vy"),
         inp, if (o.has("sx")) o.f("sx") else null, if (k == null) emptyList() else (0 until k.length()).mapNotNull { k.optJSONObject(it)?.let(::item) }, o.optInt("map") == 1, o.optInt("clip") == 1,
+        if (o.has("ct")) o.f("ct") else null, if (o.has("cb")) o.f("cb") else null,
     )
 }
 
@@ -242,8 +243,9 @@ private fun fixedOf(b: PBox): List<PBox> = b.kids.filterIsInstance<PBox>().flatM
 /** Where a sticky part is drawn as the page scrolls (in CSS px from the page's top), or null to leave it. */
 private fun stickyY(b: PBox, scrollPx: Float, vh: Float): Float? = when {
     b.pos != "sticky" -> null
-    b.pt != null -> max(b.y, scrollPx + b.pt)
-    b.pb != null -> min(b.y, scrollPx + vh - b.pb - b.h)
+    // As the browser: stuck while its place is off screen, but never outside its parent
+    b.pt != null -> min((b.cb ?: Float.MAX_VALUE) - b.h, max(b.y, scrollPx + b.pt))
+    b.pb != null -> max(b.ct ?: -Float.MAX_VALUE, min(b.y, scrollPx + vh - b.pb - b.h))
     else -> null
 }
 
@@ -287,7 +289,8 @@ private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Arr
     if (b.clip && !isSticky) {
         // A part that cuts off what overflows it (leg bars): its contents drawn inside its own bounds
         Box(z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((b.y + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, b.h.dp).clipToBounds()) {
-            b.kids.forEach { k -> Item(k, dx - b.x, { ddy() - b.y }, act, zz, sticky) }
+            // Inside, places are from this box's own corner (the box itself already moved with sticky parts)
+            b.kids.forEach { k -> Item(k, -b.x, { -b.y }, act, zz, sticky) }
         }
         return
     }

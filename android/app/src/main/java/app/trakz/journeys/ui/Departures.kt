@@ -153,7 +153,7 @@ fun Departures() {
         ) { svc ->
             if (svc != null && trainMap) Box(Modifier.fillMaxSize()) {
                 // The train's own map: its journey along the line and where it is now (not the live map)
-                PageMap("train", Modifier.fillMaxSize())
+                PageMap("train", Modifier.fillMaxSize(), noteStart = 68.dp)
                 Box(Modifier.padding(12.dp).size(44.dp).background(p.card).border(1.dp, p.chipBd).clickable { trainMap = false; scope.launch { runCatching { WebCalls.call("trainTab", "journey") } } }, contentAlignment = Alignment.Center) {
                     Icon(Icons.back, "Back to the train", tint = p.ink, modifier = Modifier.size(20.dp))
                 }

@@ -4694,7 +4694,8 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
         const pcs = getComputedStyle(e);
         if (!w || !h || [...e.children].some((c) => getComputedStyle(c).display !== 'none')) return null;
         const left = pcs.justifyItems === 'center' || pcs.textAlign === 'center' ? r.left + (r.width - w) / 2 : r.left + n(pcs.paddingLeft);
-        return box(e, cs, { left, top: r.top + n(pcs.paddingTop), width: w, height: h }, base);
+        const top = pcs.alignItems === 'center' ? r.top + (r.height - h) / 2 : r.top + n(pcs.paddingTop);
+        return box(e, cs, { left, top, width: w, height: h }, base);
       }
       const left = cs.left !== 'auto' ? r.left + n(cs.left) : r.right - n(cs.right) - w;
       const top = cs.top !== 'auto' ? r.top + n(cs.top) : r.bottom - n(cs.bottom) - h;
@@ -4725,7 +4726,14 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       if (e.matches(CLICK) || e.onclick || e.onpointerdown) o.c = 1;
       if (tag === 'a' && e.getAttribute('href')) o.hr = e.getAttribute('href');
       if (bgiOk(cs)) { o.bgs = cs.backgroundSize; o.bgp = cs.backgroundPosition; o.bgr = cs.backgroundRepeat; }
-      if (cs.position === 'fixed' || cs.position === 'sticky') { o.pos = cs.position; o.pt = cs.top === 'auto' ? null : n(cs.top); o.pb = cs.bottom === 'auto' ? null : n(cs.bottom); o.vy = n(r.top); }
+      const stk = sticky.get(e);
+      if (stk) {
+        // Measured where it sits in the page (stuck parts are unstuck while measuring); the app sticks it as you scroll,
+        // within its parent, as the browser does
+        Object.assign(o, { pos: 'sticky', pt: stk.pt, pb: stk.pb, vy: n(r.top) });
+        const pr = e.parentElement.getBoundingClientRect();
+        o.ct = n(pr.top - base.y); o.cb = n(pr.bottom - base.y);
+      } else if (cs.position === 'fixed') { o.pos = 'fixed'; o.pt = cs.top === 'auto' ? null : n(cs.top); o.pb = cs.bottom === 'auto' ? null : n(cs.bottom); o.vy = n(r.top); }
       if (tag === 'input' || tag === 'select' || tag === 'textarea') {
         o.in = { end: e.dataset?.end || undefined, t: tag === 'input' ? (e.type || 'text') : tag, v: e.value, ph: e.placeholder || '', f: font(cs), col: cs.color, al: cs.textAlign, pl: n(cs.paddingLeft), pr: n(cs.paddingRight), on: e.checked || false, foc: e === document.activeElement };
         if (tag === 'select') o.in.opts = [...e.options].map((x) => [x.value, x.text]);
@@ -4751,7 +4759,24 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
           const txt = cs.whiteSpace.startsWith('pre') ? t : t.replace(/\s+/g, ' ');
           const tt = cs.textTransform === 'uppercase' ? txt.toUpperCase() : txt;
           const ell = cs.textOverflow === 'ellipsis' ? n(r.right - n(cs.paddingRight) - x1) : 0;
-          k.push({ mw: ell, t: tt.trim(), x: n(x1 - nb.x), y: n(y1 - nb.y), w: n(x2 - x1), h: n(y2 - y1), l: rects.length, f: font(cs), col: cs.color, dec: cs.textDecorationLine !== 'none' ? cs.textDecorationLine : null, al: cs.textAlign });
+          const run = (str, q1, q2, l) => ({ mw: ell, t: str, x: n(q1.x - nb.x), y: n(q1.y - nb.y), w: n(q2.x - q1.x), h: n(q2.y - q1.y), l, f: font(cs), col: cs.color, dec: cs.textDecorationLine !== 'none' ? cs.textDecorationLine : null, al: cs.textAlign });
+          if (rects.length > 1 && !cs.whiteSpace.startsWith('pre') && cs.textTransform !== 'uppercase') {
+            // Wrapped text: one run per line, each where the browser put it (a line can start after a link)
+            const lines = [];
+            const re = /\S+\s*/g;
+            let m;
+            while ((m = re.exec(t))) {
+              rg.setStart(c, m.index); rg.setEnd(c, m.index + m[0].trimEnd().length);
+              const q = [...rg.getClientRects()].filter((z) => z.width > 0).at(-1);
+              if (!q) continue;
+              const ln = lines.at(-1);
+              if (ln && Math.abs(ln.top - q.top) < 2) { ln.s += m[0]; ln.r = Math.max(ln.r, q.right); ln.b = Math.max(ln.b, q.bottom); }
+              else lines.push({ s: m[0], top: q.top, l: q.left, r: q.right, b: q.bottom });
+            }
+            lines.forEach((ln) => k.push(run(ln.s.replace(/\s+/g, ' ').trim(), { x: ln.l, y: ln.top }, { x: ln.r, y: ln.b }, 1)));
+            return;
+          }
+          k.push(run(tt.trim(), { x: x1, y: y1 }, { x: x2, y: y2 }, rects.length));
         } else if (c.nodeType === 1) {
           const ch = walk(c, [...path, [...e.children].indexOf(c)], nb);
           if (ch) k.push(ch);
@@ -4763,7 +4788,15 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     };
     const rr = root.getBoundingClientRect();
     const base = { x: rr.left, y: rr.top + sy - sy - (rr.top + sy) + rr.top };
-    const out = walk(root, [], { x: rr.left, y: rr.top });
+    // Sticky parts are measured unstuck (where they sit in the page), so the app can stick them as it scrolls
+    const sticky = new Map();
+    for (const e of root.querySelectorAll('*')) {
+      const c = getComputedStyle(e);
+      if (c.position === 'sticky') sticky.set(e, { pt: c.top === 'auto' ? null : n(c.top), pb: c.bottom === 'auto' ? null : n(c.bottom), was: e.style.position });
+    }
+    sticky.forEach((v, e) => { e.style.position = 'static'; });
+    let out;
+    try { out = walk(root, [], { x: rr.left, y: rr.top }); } finally { sticky.forEach((v, e) => { e.style.position = v.was; }); pageObs?.takeRecords(); }
     // Floating parts the site attaches to the body (the station list while typing) are drawn over the page
     if (out) [...document.body.children].forEach((c, i) => {
       if (c === root || c.contains(root) || c.tagName === 'SCRIPT') return;

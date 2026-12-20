@@ -47,7 +47,7 @@ import org.json.JSONObject
 
 /** The journey's map in the page's map slot: the site's lines and stops, drawn by Mapbox natively. */
 @Composable
-fun PageMap(key: String, modifier: Modifier) {
+fun PageMap(key: String, modifier: Modifier, noteStart: androidx.compose.ui.unit.Dp = 12.dp) {
     val ctx = LocalContext.current
     val p = P
     var token by remember { mutableStateOf(MapToken.cached(ctx)) }
@@ -79,7 +79,7 @@ fun PageMap(key: String, modifier: Modifier) {
     androidx.compose.foundation.layout.Box(modifier) {
         AndroidView({ view }, Modifier.fillMaxSize())
         if (note.isNotEmpty()) androidx.compose.material3.Text(
-            note, Modifier.padding(start = 12.dp, top = 12.dp, end = 56.dp).shadow(4.dp).background(p.card).padding(horizontal = 10.dp, vertical = 6.dp),
+            note, Modifier.padding(start = noteStart, top = 12.dp, end = 56.dp).shadow(4.dp).background(p.card).padding(horizontal = 10.dp, vertical = 6.dp),
             color = p.ink, fontFamily = Figtree, fontWeight = androidx.compose.ui.text.font.FontWeight(600), fontSize = 12.sp, lineHeight = 16.sp,
         )
     }

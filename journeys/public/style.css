@@ -2870,6 +2870,7 @@ html.live-map .page, html.live-map .site-foot { display: none; }
 /* Inside the Android app: the app draws the menu itself */
 html.native-tabs .db-tabbar { display: none !important; }
 html.native-tabs .jp-site .page { padding-bottom: 16px; }
+html.native-tabs .jd-foot { bottom: 0; }
 
 /* Coach sequence: each coach as a card (number, class, how full, what it has), as the Android app draws it */
 .db-strip { background: var(--paper, var(--md-surface)); }
