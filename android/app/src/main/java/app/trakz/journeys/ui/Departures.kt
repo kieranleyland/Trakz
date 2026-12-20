@@ -138,7 +138,7 @@ fun Departures() {
     androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
     var trainMap by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = train != null && !trainMap) { train = null }
-    androidx.activity.compose.BackHandler(enabled = trainMap) { trainMap = false; scope.launch { runCatching { WebCalls.call("trainTab", "journey") } } }
+    androidx.activity.compose.BackHandler(enabled = trainMap) { trainMap = false; scope.launch { parseTree(runCatching { WebCalls.call("trainTab", "journey") }.getOrNull())?.let { train = it } } }
 
     Box(Modifier.fillMaxSize().background(p.bg)) {
         AnimatedContent(
@@ -154,7 +154,7 @@ fun Departures() {
             if (svc != null && trainMap) Box(Modifier.fillMaxSize()) {
                 // The train's own map: its journey along the line and where it is now (not the live map)
                 PageMap("train", Modifier.fillMaxSize(), noteStart = 68.dp)
-                Box(Modifier.padding(12.dp).size(44.dp).background(p.card).border(1.dp, p.chipBd).clickable { trainMap = false; scope.launch { runCatching { WebCalls.call("trainTab", "journey") } } }, contentAlignment = Alignment.Center) {
+                Box(Modifier.padding(12.dp).size(44.dp).background(p.card).border(1.dp, p.chipBd).clickable { trainMap = false; scope.launch { parseTree(runCatching { WebCalls.call("trainTab", "journey") }.getOrNull())?.let { train = it } } }, contentAlignment = Alignment.Center) {
                     Icon(Icons.back, "Back to the train", tint = p.ink, modifier = Modifier.size(20.dp))
                 }
             }
