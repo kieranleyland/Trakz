@@ -59,6 +59,14 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -82,6 +90,9 @@ fun minsLate(std: String?, et: String?): Int {
 }
 fun ago(at: Long, now: Long): String = ((now - at) / 60_000).let { if (it < 1) "Updated now" else "Updated $it min ago" }
 
+/** The last board shown, so coming back to Departures draws it straight away. */
+object BoardCache { var model: BoardModel? = null }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Departures() {
@@ -90,37 +101,49 @@ fun Departures() {
     val scope = rememberCoroutineScope()
     if (Nav.crs == null) Nav.crs = Recents.get(ctx).firstOrNull()
     val crs = Nav.crs
-    val arr = Nav.arr
     var searching by rememberSaveable { mutableStateOf(crs == null) }
-    var board by remember(crs, arr) { mutableStateOf<Board?>(null) }
-    var failed by remember(crs, arr) { mutableStateOf<String?>(null) }
+    var model by remember { mutableStateOf(BoardCache.model?.takeIf { it.crs == crs }) }
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
-    var loadedAt by remember(crs, arr) { mutableLongStateOf(0L) }
+    var openSvc by remember { mutableStateOf<Service?>(null) }
+    var openedAt by remember { mutableLongStateOf(0L) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var openId by rememberSaveable(crs, arr) { mutableStateOf<String?>(null) }
-    var names by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    LaunchedEffect(Unit) { names = Api.stations(ctx).associate { it.crs to it.name } }
 
-    suspend fun load() {
-        val c = crs ?: return
-        runCatching { Api.board(c, arr) }
-            .onSuccess { board = it; failed = null; loadedAt = System.currentTimeMillis() }
-            .onFailure { if (board == null) failed = "Live ${if (arr) "arrivals" else "departures"} couldn't be loaded. Pull down to try again." }
+    fun took(json: String?) { json?.let(::parseBoard)?.let { model = it; BoardCache.model = it } }
+    suspend fun ask(fn: String, vararg args: Any?) = took(runCatching { WebCalls.call(fn, *args) }.getOrNull())
+    fun act(name: String, arg: Any? = null) { scope.launch { ask("boardAct", name, arg) } }
+
+    // The site's board: opened for this station, then read again every few seconds (the site keeps it live)
+    LaunchedEffect(crs) {
+        if (crs == null) return@LaunchedEffect
+        Recents.add(ctx, crs)
+        ask("board", crs, if (Nav.arr) "arr" else null)
+        while (true) { delay(5_000); ask("boardModel"); now = System.currentTimeMillis() }
     }
-    // Live: refreshed every 30 seconds while it's on screen
-    LaunchedEffect(crs, arr) { if (crs != null) { Recents.add(ctx, crs); while (true) { load(); delay(30_000) } } }
-    LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
+    val arr = model?.view == "arr"
+    LaunchedEffect(arr) { Nav.arr = arr }
 
-    // Opened for one train (from the live map or a journey): its page, once the board has it
-    LaunchedEffect(board) {
+    // A train's page: its live details from the departures feed
+    fun openRow(r: BoardRow) {
+        val c = crs ?: return
+        scope.launch {
+            val b = runCatching { Api.board(c, r.mode == "arr") }.getOrNull() ?: return@launch
+            val first = r.dest.firstOrNull().orEmpty()
+            b.services.firstOrNull { it.std == r.time && (it.dest.contains(first) || it.origin.contains(first) || first.contains(it.dest)) }
+                ?.let { openSvc = it; openedAt = System.currentTimeMillis() }
+        }
+    }
+    // Opened for one train (from the live map or a journey)
+    LaunchedEffect(model) {
         val want = Nav.wantStd ?: return@LaunchedEffect
-        board?.services?.firstOrNull { it.std == want }?.let { openId = it.id; Nav.wantStd = null }
+        model?.rows?.firstOrNull { it.time == want }?.let { Nav.wantStd = null; openRow(it) }
     }
     androidx.activity.compose.BackHandler(enabled = searching && crs != null) { searching = false }
-    val open = board?.services?.firstOrNull { it.id == openId }
+    androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
+
     Box(Modifier.fillMaxSize().background(p.bg)) {
         AnimatedContent(
-            targetState = open,
+            targetState = openSvc,
             contentKey = { it?.id },
             transitionSpec = {
                 val tw = tween<androidx.compose.ui.unit.IntOffset>(320, easing = FastOutSlowInEasing)
@@ -129,28 +152,45 @@ fun Departures() {
             },
             label = "train",
         ) { svc ->
-            if (svc != null) TrainPage(svc, names[crs] ?: crs ?: "", loadedAt, now, arr, onBack = { openId = null })
-            else Column(Modifier.fillMaxSize()) {
-                Header(names[crs] ?: crs, onBack = { Nav.leaveDepartures() }, onSearch = { searching = true })
-                if (crs != null) ModeSwitch(arr) { if (it) Nav.webArrivals(crs) else Nav.arr = false }
-                PullToRefreshBox(
-                    isRefreshing = refreshing,
-                    onRefresh = { scope.launch { refreshing = true; load(); refreshing = false } },
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    val b = board
+            if (svc != null) TrainPage(svc, model?.name ?: crs.orEmpty(), openedAt, now, arr, onBack = { openSvc = null })
+            else PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = { scope.launch { refreshing = true; ask("boardAct", "refresh", null); refreshing = false } },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                val m = model
+                LazyColumn(Modifier.fillMaxSize().background(p.bg), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item(key = "top") {
+                        BoardTop(
+                            name = m?.name?.takeIf { it.isNotEmpty() }, arr = arr, live = m?.live ?: true, whenText = m?.whenText ?: "Live",
+                            filter = m?.filter ?: "None", onBack = { Nav.leaveDepartures() }, onSearch = { searching = true },
+                            onView = { v -> if ((v == "arr") != arr) act("view", v) }, onWhen = { page = "when" }, onFilter = { page = "filter" },
+                        )
+                    }
+                    item(key = "line") { Box(Modifier.fillMaxWidth().height(1.dp).background(p.line2)) }
+                    if (m != null && !m.live && crs != null) item(key = "dateline") {
+                        Row(Modifier.fillMaxWidth().padding(16.dp, 10.dp, 16.dp, 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(m.day, style = text(14, 700, 20), color = p.ink, modifier = Modifier.weight(1f))
+                            BdBtn("Now") { act("now") }
+                            BdBtn("Earlier") { act("earlier") }
+                        }
+                    }
+                    item(key = "gap") { Spacer(Modifier.height(12.dp)) }
                     when {
-                        crs == null -> Hint("Choose a station to see its departures.")
-                        failed != null -> Hint(failed!!)
-                        b == null -> Hint(if (arr) "Loading arrivals…" else "Loading departures…")
-                        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                            item(key = "updated") {
-                                Text(ago(loadedAt, now), style = text(13), color = p.sub, modifier = Modifier.padding(16.dp, 10.dp, 16.dp, 6.dp))
+                        crs == null -> item(key = "none") { Hint("Search for a station to see its departures and arrivals.") }
+                        m == null -> item(key = "none") { Hint("Loading the timetable…") }
+                        m.empty != null && m.rows.isEmpty() -> item(key = "none") { Hint(m.empty) }
+                        else -> {
+                            if (m.notices.isNotEmpty()) item(key = "notices") { Notices(m.notices) }
+                            items(m.rows, key = { it.key + it.mode }) { r ->
+                                BoardCard(r, Modifier.animateItem().padding(12.dp, 0.dp, 12.dp, 10.dp)) { openRow(r) }
                             }
-                            if (b.messages.isNotEmpty()) item(key = "msgs") { Messages(b.messages) }
-                            if (b.services.isEmpty()) item(key = "none") { Hint(if (arr) "No arrivals in the next two hours." else "No departures in the next two hours.") }
-                            items(b.services, key = { it.id }) { s ->
-                                Row_(s, arr, Modifier.animateItem()) { openId = s.id }
+                            item(key = "later") {
+                                Box(
+                                    Modifier.padding(12.dp, 0.dp).fillMaxWidth().height(44.dp).background(p.card).border(1.dp, p.chipBd)
+                                        .clickable { act("later") },
+                                    contentAlignment = Alignment.Center,
+                                ) { Text(if (arr) "Later arrivals" else "Later departures", style = text(14, 600, 14), color = p.ink) }
                             }
                         }
                     }
@@ -158,11 +198,234 @@ fun Departures() {
             }
         }
         AnimatedVisibility(
+            visible = page != null && openSvc == null,
+            enter = fadeIn(tween(160)) + slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 3 },
+            exit = fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { it / 3 },
+        ) {
+            val m = model
+            if (page == "filter") FilterPage(onClose = { page = null }, onApply = { f -> page = null; act("filter", f) })
+            else WhenPage(m?.live ?: true, m?.at, onClose = { page = null }, onApply = { at, live -> page = null; act("when", org.json.JSONObject().put("at", at ?: org.json.JSONObject.NULL).put("live", live)) })
+        }
+        AnimatedVisibility(
             visible = searching,
             enter = fadeIn(tween(160)) + slideInVertically(tween(240, easing = FastOutSlowInEasing)) { -it / 12 },
             exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it / 12 },
         ) {
-            StationSearch(onPick = { Nav.crs = it; openId = null; searching = false }, onClose = { searching = false })
+            StationSearch(onPick = { Nav.crs = it; openSvc = null; searching = false; model = null }, onClose = { searching = false })
+        }
+    }
+}
+
+/** Title bar (back, the station), Departures | Arrivals, then Date/Time and Filter: as the site's board. */
+@Composable
+internal fun BoardTop(
+    name: String?, arr: Boolean, live: Boolean, whenText: String, filter: String, onBack: () -> Unit, onSearch: () -> Unit,
+    onView: (String) -> Unit, onWhen: () -> Unit, onFilter: () -> Unit,
+) {
+    val p = P
+    Column(Modifier.fillMaxWidth().background(p.card)) {
+        Row(Modifier.fillMaxWidth().height(67.dp).padding(start = 16.dp, end = 16.dp, top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconBtn(Icons.back, "Back to home", onBack)
+            Spacer(Modifier.width(4.dp))
+            Box(Modifier.weight(1f).height(40.dp).clickable(onClick = onSearch).padding(start = 4.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
+                Text(
+                    name ?: "Station, headcode or unit number", style = head(20, 700, 28), color = if (name != null) p.ink else p.sub,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        // Tabs: a red line under the chosen one and along the bottom
+        Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+            listOf("dep" to "Departures", "arr" to "Arrivals").forEach { (v, label) ->
+                val on = (v == "arr") == arr
+                Column(Modifier.weight(1f).clickable { onView(v) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(label, style = text(16, if (on) 800 else 600, 22), color = if (on) p.ink else p.sub, modifier = Modifier.padding(vertical = 12.dp))
+                    Box(Modifier.fillMaxWidth().height(3.dp).background(if (on) p.late else Color.Transparent))
+                }
+            }
+        }
+        Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(1.dp).background(p.late))
+        Column(Modifier.padding(16.dp, 10.dp, 16.dp, 14.dp).fillMaxWidth().background(p.bg)) {
+            OptRow(Icons.cal, "Date/Time", if (live) "Live" else whenText, onWhen)
+            Box(Modifier.padding(start = 38.dp).fillMaxWidth().height(1.dp).background(p.line2))
+            OptRow(Icons.funnel, "Filter", filter, onFilter)
+        }
+    }
+}
+
+@Composable
+private fun OptRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String, onClick: () -> Unit) {
+    val p = P
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClick = onClick).padding(start = 12.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(icon, null, tint = p.sub2, modifier = Modifier.size(16.dp))
+        Text(label, style = text(14, 600, 20), color = p.ink)
+        Text(value, style = text(14, 500, 20), color = p.sub2, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        Icon(Icons.chev, null, tint = p.ink, modifier = Modifier.size(16.dp))
+    }
+}
+
+@Composable
+fun BdBtn(label: String, on: Boolean = false, onClick: () -> Unit) {
+    val p = P
+    Box(
+        Modifier.height(36.dp).background(if (on) p.ink else p.card).border(1.dp, if (on) p.ink else p.chipBd).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, style = text(13, 600, 13), color = if (on) p.card else p.ink) }
+}
+
+/** "N notices for this station", opened to read them. */
+@Composable
+internal fun Notices(list: List<BoardNotice>) {
+    val p = P
+    var open by rememberSaveable { mutableStateOf(false) }
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, tween(200), label = "chev")
+    Column(Modifier.padding(12.dp, 0.dp, 12.dp, 10.dp).fillMaxWidth().background(p.amber).animateContentSize(tween(220))) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { open = !open }.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.warnI, null, tint = p.amberInk, modifier = Modifier.size(16.dp))
+            Text("${list.size} ${if (list.size == 1) "notice" else "notices"} for this station", style = text(13, 600, 18), color = p.amberInk, modifier = Modifier.weight(1f))
+            Icon(Icons.chevDown, null, tint = p.amberInk, modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = turn })
+        }
+        if (open) list.forEach { n ->
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color.Black.copy(alpha = .08f)))
+            Text(
+                buildAnnotatedString {
+                    val b = n.bold
+                    if (b != null && n.text.startsWith(b)) { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(b) }; append(n.text.removePrefix(b)) }
+                    else append(n.text)
+                },
+                style = text(13, 400, 18), color = p.msgInk, modifier = Modifier.padding(14.dp, 8.dp, 14.dp, 10.dp),
+            )
+        }
+    }
+}
+
+/** One train on the board, drawn as the site's card. */
+@Composable
+internal fun BoardCard(r: BoardRow, modifier: Modifier, onClick: () -> Unit) {
+    val p = P
+    var why by rememberSaveable(r.key) { mutableStateOf<String?>(null) }
+    Column(modifier.fillMaxWidth().background(p.card).clickable(onClick = onClick)) {
+        Row(Modifier.fillMaxWidth().graphicsLayer { alpha = if (r.past) .6f else 1f }.padding(14.dp, 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.width(48.dp)) {
+                Text(
+                    r.time, style = text(16, 700, 21).copy(textDecoration = if (r.struck) TextDecoration.LineThrough else null),
+                    color = if (r.struck) p.sub else p.ink,
+                )
+                r.liveText?.let { t ->
+                    val word = !t.any { it.isDigit() }
+                    Text(t, style = text(if (word) 12 else 16, 700, 21), maxLines = 1, color = when (r.liveCls) { "ok" -> p.ok; "warn", "late", "bad" -> p.late; else -> p.ink })
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(when (r.icon) { "bus" -> Icons.bus; "ferry" -> Icons.ferry; else -> Icons.train }, null, tint = p.sub2, modifier = Modifier.size(16.dp))
+                    Text(r.op, style = text(12, 600, 16), color = p.sub2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    listOfNotNull(r.tag, r.tag2).forEach { Text(it, style = text(12, 600, 18), color = p.sub, modifier = Modifier.background(p.highest).padding(horizontal = 8.dp, vertical = 1.dp)) }
+                }
+                val destStyle = text(18, 700, 23)
+                val strike = r.x && !r.ends
+                if (r.destCut != null) Column {
+                    Text(r.dest.joinToString(" and "), style = destStyle.copy(textDecoration = TextDecoration.LineThrough), color = p.sub)
+                    Text(r.destCut, style = text(18, 600, 23), color = p.late)
+                } else Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f, fill = false)) {
+                        r.dest.forEachIndexed { i, d ->
+                            Text(
+                                if (i > 0) "and $d" else d, style = destStyle.copy(textDecoration = if (strike) TextDecoration.LineThrough else null),
+                                color = if (r.x) p.sub2 else p.ink,
+                            )
+                        }
+                    }
+                    if (r.split != null) Box(Modifier.size(32.dp).clickable { why = if (why == r.split) null else r.split }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.info, "Why two destinations", tint = p.ink, modifier = Modifier.size(20.dp))
+                    }
+                }
+                if (r.toDest != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("to", style = text(15, 500, 20), color = p.sub)
+                    if (r.toCut != null) Column {
+                        Text(r.toDest, style = text(15, 500, 20).copy(textDecoration = TextDecoration.LineThrough), color = p.sub)
+                        Text(r.toCut, style = text(15, 600, 20), color = p.late)
+                    } else Text(r.toDest, style = text(15, 500, 20), color = p.sub)
+                }
+                if (r.busy > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Busy(r.busy)
+                    Text(r.busyWord, style = text(12, 400, 16), color = p.sub2)
+                }
+                if (r.endsHere) Text("Terminates here", style = text(12, 400, 16), color = p.sub)
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (r.plat.isNotEmpty()) {
+                    val dim = r.past || r.x
+                    Text(
+                        "Pl. ${r.plat}", style = text(13, 700, 18),
+                        color = when { r.platChanged && !dim -> Color.White; dim -> p.sub2; else -> p.platInk },
+                        modifier = Modifier.background(when { r.platChanged && !dim -> p.late; dim -> p.platPast; else -> p.plat }).padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+                if (r.coaches > 0) Row(
+                    Modifier.graphicsLayer { alpha = if (r.past || r.x) .6f else 1f }.padding(top = 0.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text("${r.coaches}", style = text(13, 700, 16), color = p.sub)
+                    Icon(Icons.car, "${r.coaches} coaches", tint = p.sub, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+        why?.let { Text(it, style = text(12, 400, 17), color = p.bandInk, modifier = Modifier.fillMaxWidth().background(p.whyBg).padding(14.dp, 10.dp, 14.dp, 12.dp)) }
+        r.bands.forEachIndexed { i, b ->
+            val nextNote = r.bands.getOrNull(i + 1)?.kind == "note"
+            if (b.kind == "note") {
+                val bg = if (b.warn) p.amber else p.errBg
+                val ink = if (b.warn) p.amberInk else p.errInk
+                Row(
+                    Modifier.padding(start = 12.dp, end = 12.dp, bottom = if (nextNote && b.kind == "note") 6.dp else 12.dp).fillMaxWidth().background(bg).padding(14.dp, 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(Modifier.size(22.dp).background(if (b.warn) p.amberInk else p.errNi, CircleShape), contentAlignment = Alignment.Center) {
+                        Text("!", style = text(14, 800, 14), color = if (b.warn) p.amber else p.errNiInk)
+                    }
+                    Text(b.text, style = text(16, 700, 21), color = ink)
+                }
+            } else {
+                var more by rememberSaveable(r.key + b.text) { mutableStateOf(false) }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 40.dp).background(p.bandBg).padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.warnI, null, tint = p.bandInk, modifier = Modifier.size(14.dp))
+                    Row(Modifier.weight(1f).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(b.text, style = text(12, 600, 16), color = p.bandInk, modifier = Modifier.weight(1f, fill = false))
+                        if (b.beta) Text("Beta", style = text(11, 600, 16), color = p.bandInk.copy(alpha = .8f), modifier = Modifier.padding(start = 6.dp).border(1.dp, p.bandInk.copy(alpha = .8f)).padding(horizontal = 6.dp))
+                    }
+                    if (b.more != null) Box(Modifier.size(40.dp).clickable { more = !more }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.info, "More about this", tint = p.bandInk, modifier = Modifier.size(20.dp))
+                    }
+                }
+                if (more && b.more != null) Text(b.more, style = text(12, 400, 17), color = p.bandInk, modifier = Modifier.fillMaxWidth().background(p.whyBg).padding(14.dp, 10.dp, 14.dp, 12.dp))
+            }
+        }
+    }
+}
+
+/** How busy: three people, coloured by level (the site's .occ). */
+@Composable
+fun Busy(level: Int) {
+    val p = P
+    val on = when (level) { 1 -> p.ink; 2 -> p.warn; else -> p.late }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(39.dp).height(17.dp)) {
+            (1..3).forEach { i ->
+                Icon(Icons.person, null, tint = if (i <= level) on else p.outline, modifier = Modifier.offset(x = (12 * (i - 1)).dp).width(15.dp).height(17.dp))
+            }
+        }
+        if (level == 4) Box(Modifier.padding(start = 4.dp).size(14.dp).background(p.late, CircleShape), contentAlignment = Alignment.Center) {
+            Text("!", style = text(10, 800, 10), color = Color.White)
         }
     }
 }
@@ -172,99 +435,10 @@ fun Hint(t: String) {
     Text(t, style = text(15), color = P.sub, modifier = Modifier.fillMaxWidth().padding(24.dp))
 }
 
-/** The top bar: back, then the station (tap to change it), in the same place as every page's title. */
-@Composable
-private fun Header(name: String?, onBack: () -> Unit, onSearch: () -> Unit) {
-    val p = P
-    Row(Modifier.fillMaxWidth().background(p.card).padding(16.dp, 12.dp, 16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconBtn(Icons.back, "Back", onBack)
-        Spacer(Modifier.width(4.dp))
-        Row(
-            Modifier.weight(1f).height(44.dp).clickable(onClick = onSearch).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                name ?: "Station name", style = text(20, if (name != null) 700 else 500), color = if (name != null) p.ink else p.sub,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-            )
-            Icon(Icons.search, contentDescription = "Change station", tint = p.sub, modifier = Modifier.size(22.dp))
-        }
-    }
-}
-
 @Composable
 fun IconBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     Box(Modifier.size(44.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = label, tint = P.ink, modifier = Modifier.size(24.dp))
-    }
-}
-
-/** Departures | Arrivals, with a sliding pill. */
-@Composable
-private fun ModeSwitch(arr: Boolean, onPick: (Boolean) -> Unit) {
-    val p = P
-    val at by androidx.compose.animation.core.animateFloatAsState(if (arr) 1f else 0f, tween(220, easing = FastOutSlowInEasing), label = "mode")
-    Row(Modifier.fillMaxWidth().background(p.card).padding(16.dp, 0.dp, 16.dp, 12.dp)) {
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(40.dp).background(p.chip)) {
-            val half = maxWidth / 2
-            Box(Modifier.offset(x = half * at).width(half).fillMaxHeight().padding(3.dp).background(p.card))
-            Row(Modifier.fillMaxSize()) {
-                listOf(false to "Departures", true to "Arrivals").forEach { (a, label) ->
-                    Box(Modifier.weight(1f).fillMaxHeight().clickable { if (a != arr) onPick(a) }, contentAlignment = Alignment.Center) {
-                        Text(label, style = text(14, if (a == arr) 700 else 600), color = if (a == arr) p.ink else p.sub)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Messages(list: List<String>) {
-    val p = P
-    var all by remember { mutableStateOf(false) }
-    Column(
-        Modifier.padding(16.dp, 4.dp, 16.dp, 10.dp).fillMaxWidth().background(if (p.dark) Color(0xFF3D2E12) else Color(0xFFFCEFD2))
-            .clickable { all = !all }.animateContentSize(tween(220)).padding(12.dp),
-    ) {
-        val ink = if (p.dark) Color(0xFFF5D9A0) else Color(0xFF5A3B00)
-        (if (all) list else list.take(1)).forEach { Text(it, style = text(14), color = ink, modifier = Modifier.padding(bottom = 4.dp)) }
-        if (list.size > 1) Text(if (all) "Show less" else "${list.size - 1} more", style = text(13, 700), color = ink)
-    }
-}
-
-/** One departure: time and how it's running, where it's going and who runs it, then platform and coaches. */
-@Composable
-private fun Row_(s: Service, arr: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val p = P
-    val (state, colour) = running(s)
-    Column(modifier.fillMaxWidth().background(p.card).clickable(onClick = onClick)) {
-        Row(Modifier.padding(16.dp, 12.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.width(66.dp)) {
-                Text(s.std ?: "", style = text(17, 700), color = if (s.cancelled) p.sub else p.ink)
-                Text(state, style = text(13, 600), color = colour, maxLines = 1)
-            }
-            Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(if (arr) "From ${s.origin}" else s.dest, style = text(17, 700, 22), color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(operatorName(s.op), style = text(13), color = p.sub, modifier = Modifier.padding(top = 2.dp))
-                s.reason?.let {
-                    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Top) {
-                        Icon(Icons.alert, null, tint = if (s.cancelled) p.late else p.warn, modifier = Modifier.size(16.dp).padding(top = 1.dp))
-                        Text(it, style = text(13, 500, 18), color = if (s.cancelled) p.late else p.warn, modifier = Modifier.padding(start = 6.dp))
-                    }
-                }
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Plat(s.plat, s.cancelled)
-                s.coaches?.takeIf { it > 0 }?.let { n ->
-                    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("$n", style = text(13, 700), color = p.sub)
-                        Icon(Icons.coach, "$n coaches", tint = p.sub, modifier = Modifier.padding(start = 3.dp).size(16.dp))
-                    }
-                }
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
     }
 }
 
