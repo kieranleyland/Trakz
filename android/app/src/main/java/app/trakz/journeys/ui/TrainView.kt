@@ -138,7 +138,7 @@ private fun Block(e: WEl) {
     when {
         e.has("db-split") || e.has("db-main") -> e.els.forEach { Block(it) }
         e.has("db-side") || e.has("db-mapslot") || e.has("db-outline") -> {}
-        e.has("x-note") || e.has("bd-note") -> Note(e.text.removePrefix("!").trim(), warn = e.has("warn"), modifier = Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
+        e.has("x-note") || e.has("bd-note") -> Note(e.text.removePrefix("!").trim(), warn = e.has("warn"), full = e.has("jd-note"), modifier = if (e.has("jd-note")) Modifier else Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
         e.has("jd-band") -> Row(
             Modifier.fillMaxWidth().background(if (e.has("bad")) p.errBg else p.bandBg).padding(18.dp, 12.dp, 16.dp, 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -194,10 +194,10 @@ private fun Block(e: WEl) {
 }
 
 @Composable
-private fun Note(t: String, warn: Boolean, modifier: Modifier = Modifier) {
+private fun Note(t: String, warn: Boolean, full: Boolean = false, modifier: Modifier = Modifier) {
     val p = P
     Row(
-        modifier.fillMaxWidth().background(if (warn) p.amber else p.errBg).padding(14.dp, 12.dp),
+        modifier.fillMaxWidth().background(if (warn) p.amber else p.errBg).padding(if (full) 20.dp else 14.dp, if (full) 16.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.size(22.dp).background(if (warn) p.amberInk else p.errNi, CircleShape), contentAlignment = Alignment.Center) {

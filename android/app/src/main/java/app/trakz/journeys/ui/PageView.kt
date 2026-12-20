@@ -42,6 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -103,7 +105,7 @@ data class PBox(
     override val x: Float, override val y: Float, override val w: Float, override val h: Float, val path: List<Int>,
     val bg: Color?, val bgi: String?, val bgs: String?, val bgp: String?, val bd: List<Pair<Float, Color>?>?, val rad: Float, val op: Float, val rot: Float = 0f,
     val click: Boolean, val href: String?, val pos: String?, val pt: Float?, val pb: Float?, val vy: Float,
-    val input: PInput?, val sx: Float?, val kids: List<PItem>, val map: Boolean = false,
+    val input: PInput?, val sx: Float?, val kids: List<PItem>, val map: Boolean = false, val clip: Boolean = false,
 ) : PItem
 data class PPage(val bg: Color?, val root: PBox, val h: Float, val w: Float, val sy: Float, val vh: Float, val lay: String)
 
@@ -154,7 +156,7 @@ private fun item(o: JSONObject): PItem? {
         if (bdA == null) null else (0 until bdA.length()).map { i -> bdA.optJSONArray(i)?.let { a -> a.optDouble(0).toFloat() to (color(a.optString(1)) ?: Color.Transparent) } },
         o.f("rad"), o.optDouble("op", 1.0).toFloat(), o.f("rot"), o.optInt("c") == 1, o.optString("hr").takeIf { it.isNotEmpty() },
         o.optString("pos").takeIf { it.isNotEmpty() }, if (o.has("pt") && !o.isNull("pt")) o.f("pt") else null, if (o.has("pb") && !o.isNull("pb")) o.f("pb") else null, o.f("vy"),
-        inp, if (o.has("sx")) o.f("sx") else null, if (k == null) emptyList() else (0 until k.length()).mapNotNull { k.optJSONObject(it)?.let(::item) }, o.optInt("map") == 1,
+        inp, if (o.has("sx")) o.f("sx") else null, if (k == null) emptyList() else (0 until k.length()).mapNotNull { k.optJSONObject(it)?.let(::item) }, o.optInt("map") == 1, o.optInt("clip") == 1,
     )
 }
 
@@ -213,10 +215,11 @@ fun PageBody(cur: PPage, act: (String, Array<Any?>) -> Unit) {
     val density = LocalDensity.current
     LaunchedEffect(cur.lay) { scroll.scrollTo((cur.sy * density.density).roundToInt()) }
     val scrollPx = { scroll.value / density.density }
-    Box(Modifier.fillMaxSize().background(cur.bg ?: P.bg)) {
+    var seenH by remember { mutableStateOf(cur.vh) }
+    Box(Modifier.fillMaxSize().background(cur.bg ?: P.bg).onSizeChanged { seenH = it.height / density.density }) {
         Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
             Box(Modifier.requiredSize(cur.w.dp, max(cur.h, cur.vh).dp)) {
-                Draw(cur.root, 0f, { 0f }, act) { b -> stickyY(b, scrollPx(), cur.vh) }
+                Draw(cur.root, 0f, { 0f }, act) { b -> stickyY(b, scrollPx(), seenH) }
             }
         }
         // Fixed parts (dialogs, bars) stay put on the screen
@@ -271,6 +274,13 @@ private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Arr
         val hs = rememberScrollState()
         Box(z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((b.y + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, b.h.dp).horizontalScroll(hs)) {
             Box(Modifier.requiredSize(b.sx.dp, b.h.dp)) { b.kids.forEach { k -> Item(k, 0f, { 0f }, act, zz, sticky) } }
+        }
+        return
+    }
+    if (b.clip && !isSticky) {
+        // A part that cuts off what overflows it (leg bars): its contents drawn inside its own bounds
+        Box(z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((b.y + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, b.h.dp).clipToBounds()) {
+            b.kids.forEach { k -> Item(k, dx - b.x, { ddy() - b.y }, act, zz, sticky) }
         }
         return
     }

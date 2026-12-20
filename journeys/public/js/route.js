@@ -2940,8 +2940,7 @@ function overviewHtml(j) {
     const n = j.legs[k + 1];
     if (n) bars.push('<span class="jd-chg" aria-hidden="true"></span>');
   });
-  const mids = j.legs.slice(0, -1).map((l) => name(l.to));
-  return `<div class="jd-bars">${bars.join('')}</div><div class="jd-lbl"><span>${fmtWall(j.depW)}</span><span class="mid">${esc(mids.join(' · '))}</span><span>${fmtWall(j.arrW)}</span></div>`;
+  return `<div class="jd-bars">${bars.join('')}</div><div class="jd-lbl"><span>${fmtWall(j.depW)}</span><span class="mid"></span><span>${fmtWall(j.arrW)}</span></div>`;
 }
 
 /** The coach sequence as a strip (front on the left) with the unit numbers under it, from the live allocation. */
