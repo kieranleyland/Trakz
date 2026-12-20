@@ -7,6 +7,8 @@ import { esc, wallNow } from './util.js';
 
 let el = null;
 let frame = null;
+let ready = false;
+let focus = null; // { key, hc }: one train to show and follow, or null for every train
 const theme = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
 
 function counts() {
@@ -19,7 +21,9 @@ function counts() {
   }).catch(() => {});
 }
 
-export function openLiveMap() {
+/** The live map page; with a train (uid@date), only that train, centred on it. */
+export function openLiveMap(train = null) {
+  focus = train;
   document.documentElement.classList.add('live-map');
   if (!el) {
     el = document.createElement('section');
@@ -31,11 +35,16 @@ export function openLiveMap() {
         <p class="lm-sub" data-lm-count></p>
         <p class="lm-hint">Tap a train for its live times and coaches, or a station for its departures.</p>
         <p class="lm-msg" data-lm-msg hidden></p>
+        <button type="button" class="bd-btn lm-all" data-lm-all hidden>Show every train</button>
       </div>`;
     document.body.append(el);
     frame = el.querySelector('iframe');
+    el.querySelector('[data-lm-all]').onclick = () => { location.hash = '#map'; };
   }
   el.hidden = false;
+  el.querySelector('[data-lm-all]').hidden = !focus;
+  el.querySelector('.lm-hint').textContent = focus ? 'Only this train is shown. Tap it for its live times and coaches.' : 'Tap a train for its live times and coaches, or a station for its departures.';
+  send();
   fit();
   counts();
 }
@@ -54,6 +63,11 @@ export function closeLiveMap() {
   if (el) el.hidden = true;
 }
 
+/** Tell the map what to show: one train, or every train. */
+function send() {
+  if (!ready || !frame) return;
+  frame.contentWindow?.postMessage(focus ? { trakz: 'train', key: focus, hc: null, crs: null } : { trakz: 'board', crs: null, keys: null }, location.origin);
+}
 const say = (t) => { const m = el?.querySelector('[data-lm-msg]'); if (m) { m.textContent = t; m.hidden = !t; } };
 
 /** A train on the map: its page from the departures of the stop it calls at next (or where it ended). */
@@ -73,6 +87,7 @@ async function openTrain(key) {
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || !frame || e.source !== frame.contentWindow) return;
   const m = e.data || {};
+  if (m.trakz === 'ready') { ready = true; send(); return; }
   if (m.trakz === 'station' && typeof m.crs === 'string' && state.stationByCrs.has(m.crs)) location.hash = `#board/${m.crs}`;
   else if (m.trakz === 'train') openTrain(m.key);
   else if (m.trakz === 'open' && typeof m.href === 'string' && m.href.startsWith(`${location.origin}/`)) location.href = m.href;

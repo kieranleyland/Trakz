@@ -3577,7 +3577,7 @@ function infoHtml(j, k) {
       <p><span class="db-ic">${ICON.info}</span>${isShip(l.dep) ? 'Sailing' : `Train ${esc(l.dep.hc || '')}`}, ${calls.length} stops from ${esc(calls[0]?.name || '')} to ${esc(calls.at(-1)?.name || '')}</p>
       ${l.dep.flags?.includes('B') ? `<p><span class="db-ic">${ICON.bus}</span>Rail replacement bus</p>` : ''}
       ${facilities(svc).map(([k, t]) => `<p><span class="db-ic db-facic">${FAC_ICON[k]}</span>${esc(t)}</p>`).join('')}
-      <p><span class="db-ic">${ICON.map}</span><a href="${TRAKZ}/#service/${encodeURIComponent(l.dep.uid)}/${l.dep.date}" target="_blank" rel="noopener">Every train on the Trakz live map ↗</a></p>
+      <p><span class="db-ic">${ICON.map}</span><a href="#map/${encodeURIComponent(l.dep.uid)}/${l.dep.date}">This train on the live map</a></p>
     </section>`;
   return splitMap() ? `${head}<div class="db-split"><div class="db-main">${mainCol}</div><aside class="db-side"><div class="db-mapslot" data-map="train"></div></aside></div>` : head + mainCol;
 }

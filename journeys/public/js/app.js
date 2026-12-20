@@ -72,7 +72,7 @@ on('toast', (text) => {
   toastTimer = setTimeout(() => (banner.hidden = true), Math.max(3500, String(text).length * 60));
 });
 // Trains and stations open in Trakz (live positions, departures)
-on('open-service', ({ uid, date }) => window.open(`${TRAKZ}/#service/${encodeURIComponent(uid)}/${date}`, '_blank', 'noopener'));
+on('open-service', ({ uid, date }) => { location.hash = `#map/${encodeURIComponent(uid)}/${date}`; });
 on('select-station', ({ crs }) => { location.hash = `#board/${crs}`; });
 on('back', () => show());
 on('close-panel', () => {});
@@ -90,7 +90,9 @@ function show() {
   if (kind === 'map') {
     document.querySelectorAll('.db-tabbar [data-page]').forEach((x) => x.classList.toggle('on', x.dataset.page === 'map'));
     closeBoard();
-    openLiveMap();
+    let uid = a || '';
+    try { uid = decodeURIComponent(uid); } catch { /* keep as is */ }
+    openLiveMap(uid && /^\d{4}-\d{2}-\d{2}$/.test(b || '') ? `${uid}@${b}` : null);
     return;
   }
   closeLiveMap();

@@ -2842,3 +2842,4 @@ html.live-map .page, html.live-map .site-foot { display: none; }
   .lm-panel { left: 24px; right: auto; top: 24px; width: 360px; padding: 18px 20px; }
   .lm-h { font-size: 24px; line-height: 30px; }
 }
+.lm-all { margin-top: 10px; }
