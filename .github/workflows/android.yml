@@ -1,6 +1,12 @@
 name: Android and Wear OS apps (Trakz APKs)
+# A push only builds (to check it compiles); an update is released to phones only when run by hand with release ticked
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'Release this build to phones (update page and android-latest)'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ['android/**', '.github/workflows/android.yml']
@@ -28,11 +34,13 @@ jobs:
           echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$ANDROID_KEYSTORE"
           gradle --no-daemon assembleRelease && cp app/build/outputs/apk/release/app-release.apk ../Trakz.apk && cp wear/build/outputs/apk/release/wear-release.apk ../TrakzWatch.apk
       - name: Publish as the android-latest release
+        if: github.event_name == 'workflow_dispatch' && inputs.release
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           gh release delete android-latest --yes --cleanup-tag 2>/dev/null || true
           gh release create android-latest Trakz.apk TrakzWatch.apk --title "Trakz for Android and Wear OS (build ${{ github.run_number }})" --notes "Phone: download Trakz.apk and open it (allow installing from this source when asked). Watch (Wear OS): TrakzWatch.apk, installed from a computer with adb over Wi-Fi debugging: adb connect <watch-ip>:<port>, then adb install TrakzWatch.apk."
       - name: Publish to the update page (trakz-app.pages.dev), where the phone app looks for new builds
+        if: github.event_name == 'workflow_dispatch' && inputs.release
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
