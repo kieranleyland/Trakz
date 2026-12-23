@@ -20,7 +20,8 @@ import { locationIndexFromCompact, emptyLocationIndex } from '../../../src/locat
 
 const BROADCAST_MS = 2_000;
 const WATCHDOG_MS = 30_000;
-const PERSIST_MS = 5 * 60_000;
+// Learned berth positions are one storage row each: saved hourly to stay well inside the free tier's daily row allowance
+const PERSIST_MS = 60 * 60_000;
 const TRUST_PERSIST_MS = 15 * 60_000;
 const SNAPSHOT_MS = 5 * 60_000;
 // Durable Objects limit the CPU time of a single invocation. The feed connections run inside one
