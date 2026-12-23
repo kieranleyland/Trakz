@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { makeTube, tubeRunning, closedLines } from '../public/js/tube.js';
+import { makeTube, tubeRunning, closedLines, RAIL_TUBE } from '../public/js/tube.js';
 import { tubeJourneys, bestJourneys } from '../public/js/plan.js';
 
 const net = JSON.parse(fs.readFileSync(new URL('../public/tube/network.json', import.meta.url)));
@@ -65,4 +65,10 @@ test('Waterloo & City is not used when it does not run', () => {
   const shut = new Map([['waterloo-city', { id: 'waterloo-city', sev: 20 }]]);
   assert.equal(wc(mon, shut, mon - 3_600_000), false);
   assert.equal(wc(mon, shut, mon - 86_400_000), true);
+});
+
+test('every London station in the table is on the Tube network', () => {
+  const names = new Set(net.st.map((s) => s[0]));
+  assert.deepEqual(Object.entries(RAIL_TUBE).filter(([, v]) => !names.has(v[0])), []);
+  assert.ok(tube.transfer('KGX', 'ZCW').mins > 10);
 });

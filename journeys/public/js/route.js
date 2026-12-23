@@ -274,12 +274,15 @@ async function search(fit = false) {
       const calls = [here, viaCalls, ...(via2Calls ? [via2Calls] : []), there];
       const stays = [route.viaMins, route.via2Mins].slice(0, pts.length - 2).map((m) => (m || 0) * 60_000);
       const late = stays.reduce((n, x) => n + x, 0) + 6 * H;
-      const parts = await Promise.all(pts.slice(0, -1).map((p, k) => planDeep(p, pts[k + 1], calls[k], calls[k + 1], start, end + (k ? late : 0), k ? [...new Set([...dates, wallDate(end + late)])] : dates, minChange, 2).catch(() => [])));
+      const parts = await Promise.all(pts.slice(0, -1).map(async (p, k) => {
+        const at = [p, pts[k + 1], calls[k], calls[k + 1], start, end + (k ? late : 0), k ? [...new Set([...dates, wallDate(end + late)])] : dates, minChange];
+        return (await Promise.all([planDeep(...at, 2, true), throughLondon(...at)].map((x) => x.catch(() => [])))).flat();
+      }));
       if (seq !== route.seq) return;
       let js = parts[0].filter((x) => !passesTo(x, there));
       for (let k = 1; k < parts.length; k++) {
         const on = k < parts.length - 1 ? parts[k].filter((x) => !passesTo(x, there)) : parts[k];
-        js = joinStops(js, on, stays[k - 1], { minChange, maxWait: stays[k - 1] + 2 * H });
+        js = joinStops(js, on, stays[k - 1], { minChange, maxWait: stays[k - 1] + 2 * H, stopover: true });
       }
       route.rows = bestRows(keep(js));
       await prefetchLocal();
@@ -310,9 +313,12 @@ async function search(fit = false) {
         // As many changes as it takes, always
         {
           render();
-          const deep = await planDeep(from, to, here, there, start, end, dates, minChange, 3).catch(() => []);
+          const [deep, lon] = await Promise.all([
+            planDeep(from, to, here, there, start, end, dates, minChange, 3, true).catch(() => []),
+            throughLondon(from, to, here, there, start, end, dates, minChange).catch(() => []),
+          ]);
           if (seq !== route.seq) return;
-          route.rows = bestRows([...route.rows, ...keep(deep)]);
+          route.rows = bestRows([...route.rows, ...keep(deep), ...keep(lon)]);
         }
       }
       // Across the sea: train to a port, the ferry, train on (Isle of Wight, Ireland, the Netherlands, ...)
@@ -448,7 +454,7 @@ const morningAfter = (w) => dateWallMs(wallDate(w - 3 * H)) + 24 * H + 5 * H;
  * stations on the way (ones the first trains call at, or ones trains into the destination come from) and plan
  * each side again, up to `depth` more times.
  */
-export async function planDeep(from, to, here, there, start, end, dates, minChange, depth = 3) {
+export async function planDeep(from, to, here, there, start, end, dates, minChange, depth = 3, first = false) {
   const base = await planTo(from, to, here, there, start, end, dates, minChange).catch(() => []);
   if ((base.length >= 3 && depth < 3) || depth <= 0 || !base.found) return base; // the top level always looks further
   const S = (c) => state.stationByCrs.get(c);
@@ -465,6 +471,11 @@ export async function planDeep(from, to, here, there, start, end, dates, minChan
     return [...new Set([furthest, busiest].filter(Boolean))];
   };
   const fwd = rank(base.found.reach?.count, b); // trains from here go there, closer to the destination
+  // Nothing yet: also by way of the junction, the station with the most trains (Darlington for Newton Aycliffe)
+  if (!base.length && first) { // only where the journey starts: at every step it would take far too long
+    const junction = [...(base.found.via || new Map())].filter(([x]) => near(x) && base.found.reach?.has(x)).sort((p, q) => q[1].length - p[1].length)[0]?.[0];
+    if (junction && !fwd.includes(junction)) fwd.push(junction);
+  }
   const bwd = rank(base.found.feed?.count, a).filter((x) => !fwd.includes(x)).slice(0, 1); // trains into the destination come from there
   const wait = { minChange, maxWait: direct > 250 ? 5 * H : 2 * H }; // long journeys: rarer trains, longer waits
   const days = (lo, hi) => [...new Set([wallDate(lo), wallDate(hi), wallDate(hi + 6 * H)])];
@@ -587,6 +598,64 @@ async function hubJourneys(from, to, here, there, found, start, end, dates, minC
   return lists.flat();
 }
 
+/**
+ * Long journeys by way of London, planned in two halves: to the terminal that the far end's trains use, then on from
+ * it. Each half has its own changes, so a change (or a walk across Glasgow) before London and a Tube after it can both
+ * be in one journey (High Street to Putney, Newton Aycliffe to Surrey Quays).
+ */
+const TERMINALS = ['EUS', 'KGX', 'STP', 'PAD', 'LST', 'MYB', 'WAT', 'VIC', 'LBG'];
+async function throughLondon(from, to, here, there, start, end, dates, minChange) {
+  const S = (c) => state.stationByCrs.get(c);
+  const a = S(from);
+  const b = S(to);
+  if (route.opts.modes?.metro === false || !a || !b) return [];
+  const direct = km(a, b);
+  const terms = TERMINALS.filter((t) => t !== from && t !== to && S(t) && km(a, S(t)) + km(S(t), b) <= direct * 1.25 + 30);
+  if (direct < 100 || !terms.length) return [];
+  const out = km(a, S(terms[0])) >= km(b, S(terms[0])); // the far end is where it starts
+  const far = out ? a : b;
+  const days = [...new Set([...dates, wallDate(end + 8 * H)])];
+  const lists = await Promise.all(terms.map((t) => stationCalls(t, days).catch(() => [])));
+  const byName = new Map(state.stations.map((x) => [x.n, x]));
+  // How directly each terminal's trains come by way of the far end (1: right through it)
+  const all = terms.map((t, i) => {
+    const ends = new Map();
+    for (const c of lists[i]) {
+      const w = out ? c.arrW : c.depW;
+      if (w !== null && w >= start && w <= end + 8 * H) { const n = out ? c.origin : c.dest; ends.set(n, (ends.get(n) || 0) + 1); }
+    }
+    let score = Infinity;
+    let near = Infinity; // a line cut short by works: its trains start part of the way along instead
+    for (const n of ends.keys()) {
+      const e = byName.get(n);
+      const len = e && km(e, S(t));
+      if (len > 40) score = Math.min(score, (km(e, far) + km(far, S(t))) / len);
+      if (len > km(far, S(t)) * 0.4) near = Math.min(near, (km(far, e) + len) / km(far, S(t)));
+    }
+    return { t, calls: lists[i], score, near };
+  });
+  const whole = all.filter((x) => x.score <= 1.3).sort((p, q) => p.score - q.score);
+  const ranked = (whole.length ? whole : all.filter((x) => x.near <= 1.15).sort((p, q) => p.near - q.near)).slice(0, 2);
+  const [tube, status] = RAIL_TUBE[to] ? await Promise.all([loadTube().catch(() => null), tflStatus().catch(() => null)]) : [];
+  const parts = await Promise.all(ranked.map(async ({ t, calls }) => {
+    let firsts = await planTo(from, t, here, calls, start, end, dates, minChange).catch(() => []);
+    if (!firsts.length) firsts = await planDeep(from, t, here, calls, start, end, days, minChange, 2, true).catch(() => []);
+    if (!firsts.length) return [];
+    const lo = Math.min(...firsts.map((j) => j.arrW));
+    const hi = Math.max(...firsts.map((j) => j.arrW)) + 2 * H;
+    const d2 = [...new Set([wallDate(lo), wallDate(hi), wallDate(hi + 3 * H)])];
+    const [tc, tt] = await Promise.all([stationCalls(t, d2).catch(() => []), stationCalls(to, d2).catch(() => [])]);
+    const rest = await planTo(t, to, tc, tt, lo, hi, d2, minChange).catch(() => []);
+    // To a station in London: the Tube there may be all that's left
+    const across = tube ? firsts.filter((j) => tubeRunning(j.arrW)).map((j) => {
+      const x = tube.transfer(t, to, tube.linesFor(closedLines(j.arrW, status, wallNow())));
+      return x && Object.assign(journey([...j.legs, { kind: 'tube', from: t, to, t: x, depW: j.arrW, arrW: j.arrW + x.mins * 60_000 }]), { tflPending: true });
+    }).filter(Boolean) : [];
+    return [...joinStops(firsts, rest, 0, { minChange, maxWait: 2 * H }), ...across];
+  }));
+  return bestJourneys(parts.flat().filter((j) => new Set(j.legs.map((l) => l.from)).size === j.legs.length).filter(modesAllow));
+}
+
 /** Journeys with a Tube (or walking) link between two London rail stations. */
 async function londonJourneys(from, to, here, there, { reach, feed, via }, start, end, dates, minChange) {
   const a = state.stationByCrs.get(from);
@@ -614,10 +683,11 @@ async function londonJourneys(from, to, here, there, { reach, feed, via }, start
   // train in), and let TfL's real times decide between them before any is dropped
   const best = new Map();
   for (const j of all) {
-    const k = `${j.legs[0].dep?.key || j.legs[0].from}|${j.legs[0].to}`;
+    // Starting with the Tube: each train on is a journey of its own (only the first was kept)
+    const k = j.legs[0].kind === 'tube' ? `${j.legs[0].to}|${j.legs[1]?.dep?.key}` : `${j.legs[0].dep.key}|${j.legs[0].to}`;
     if (!best.has(k) || j.arrW < best.get(k).arrW) best.set(k, j);
   }
-  return [...best.values()].map((j) => Object.assign(j, { tflPending: true }));
+  return [...best.values()].map((j) => (j.legs[0].kind === 'tube' ? j : Object.assign(j, { tflPending: true })));
 }
 
 /** Journeys with a bus, tram or walking link between two nearby rail stations outside London. */
@@ -822,10 +892,12 @@ async function moveRowChanges(seq) {
  */
 function bestChanges(j) {
   let moved = false;
+  const stops = j.vias || [route.via, route.via2];
   for (let k = 0; k < j.legs.length - 1; k++) {
     const a = j.legs[k];
     const b = j.legs[k + 1];
     if (a.kind === 'tube' || b.kind === 'tube' || !a.dep || !b.dep) continue;
+    if (stops.includes(a.to)) continue; // the stopover itself: that's where the change is wanted
     const sa = route.svc.get(a.dep.key)?.calls.filter((c) => !c.isPass && c.crs);
     const sb = route.svc.get(b.dep.key)?.calls.filter((c) => !c.isPass && c.crs);
     if (!sa || !sb) continue;
@@ -953,7 +1025,7 @@ async function prefetchTube() {
   }));
   // With TfL's real times across London: the earliest train on that each connection makes
   const minChange = changeFloor();
-  route.rows = bestRows((await Promise.all(route.rows.map((j) => retimeLinks(j, minChange).catch(() => j)))).map((j) => Object.assign(j, { tflPending: false })));
+  route.rows = bestRows((await Promise.all(route.rows.map((j) => retimeLinks(j, minChange).catch(() => j)))).filter(Boolean).map((j) => Object.assign(j, { tflPending: false })));
 }
 
 /**
@@ -980,6 +1052,8 @@ async function retimeLinks(j, minChange) {
     const best = ys.filter((c) => c.depW !== null && c.depW >= arr && c.depW <= arr + 3 * H && !c.flags?.includes('C'))
       .map((c) => [c, atZ.get(c.key)]).filter(([c, z]) => z && z.arrW > c.depW && z.arrW <= by)
       .sort((p, q) => p[1].arrW - q[1].arrW || q[0].depW - p[0].depW)[0];
+    // TfL is slower than planned, and no train from there still keeps the rest: it can't be done
+    if (!best && next.dep.depW < arr) return null;
     legs[t] = { ...l, arrW: arr };
     changed = true;
     if (best && best[0].key !== next.dep.key) legs[t + 1] = { ...next, dep: best[0], arr: best[1] };
@@ -4051,7 +4125,19 @@ const stripUp = () => { if (!stripTouch) return; stripTouch = false; if (renderL
 const stripScroll = (el) => { const v = [...(el?.querySelectorAll('.db-strip') || [])].map((x) => x.scrollLeft); return () => { if (v.some(Boolean)) el.querySelectorAll('.db-strip').forEach((x, i) => { if (v[i]) x.scrollLeft = v[i]; }); }; };
 document.addEventListener('touchend', stripUp, { passive: true });
 document.addEventListener('touchcancel', stripUp, { passive: true });
+// The station field being typed in: a search finishing behind it mustn't redraw the page and take the field away
+let typing = null;
+let drawAfterTyping = false;
+export const isTyping = () => !!typing?.isConnected && document.activeElement === typing;
+function doneTyping() {
+  typing = null;
+  if (!drawAfterTyping) return;
+  // After the tap that ended it has landed on what's there now
+  setTimeout(() => { if (drawAfterTyping && !isTyping()) render(); }, 350);
+}
 function render() {
+  if (isTyping()) { drawAfterTyping = true; return; }
+  drawAfterTyping = false;
   if (stripTouch) { renderLater = render; return; }
   const back = stripScroll(route.el);
   renderNow();
@@ -4282,13 +4368,18 @@ export function suggest(inp, pick, { railOnly = false, trains = null } = {}) {
     inp.setAttribute('aria-expanded', 'true');
     if (active >= 0) inp.setAttribute('aria-activedescendant', `jp-sugg-${active}`); else inp.removeAttribute('aria-activedescendant');
     box.querySelectorAll('li[data-i]').forEach((li) => {
-      li.onpointerdown = (e) => { e.preventDefault(); choose(Number(li.dataset.i)); };
+      // Chosen when the finger lifts: closing the list on touch-down sent the tap to what was under it (Arrivals), and
+      // stopped the list being scrolled. The press itself only keeps the cursor in the field, so the list stays open.
+      li.onpointerdown = (e) => e.preventDefault();
+      li.onmousedown = (e) => e.preventDefault();
+      li.onclick = () => choose(Number(li.dataset.i));
     });
   };
   const choose = (i) => {
     const x = items[i];
     if (!x) return;
     typed = false;
+    typing = null;
     close();
     if (x.train) { inp.value = inp.defaultValue || ''; inp.blur(); x.go(); return; }
     const code = x.stop ? stopCode(x) : x.c;
@@ -4303,6 +4394,7 @@ export function suggest(inp, pick, { railOnly = false, trains = null } = {}) {
   const update = () => {
     const q = inp.value.trim();
     typed = true;
+    typing = inp;
     clearTimeout(timer);
     items = matchStations(q, 6);
     active = items.length ? 0 : -1;
@@ -4340,12 +4432,13 @@ export function suggest(inp, pick, { railOnly = false, trains = null } = {}) {
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (!box.hidden && items[active]) choose(active);
-      else if (typed) { const st = findStation(inp.value); if (st) { typed = false; pick(st.c); } else emit('toast', `No station or stop called "${inp.value}"`); }
+      else if (typed) { const st = findStation(inp.value); if (st) { typed = false; typing = null; pick(st.c); } else emit('toast', `No station or stop called "${inp.value}"`); }
     } else if (e.key === 'Escape') close();
   });
   inp.addEventListener('blur', () => {
     clearTimeout(timer);
     close();
+    if (typing === inp) doneTyping();
     if (!typed) return;
     typed = false;
     // Typed a name and left the field: take the station if it's an exact match, else put the old name back

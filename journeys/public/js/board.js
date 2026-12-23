@@ -621,6 +621,8 @@ function busyLevel(s, x) {
   let n = busyLevelLive(s);
   // Darwin's own loading for the train wins: no estimate on top of a live figure
   if (n) return n;
+  // A rail replacement bus: the counts are for trains, and the cancelled train before it is the one it replaces
+  if (x?.flags?.includes('B')) return 0;
   // Nothing live: the operator's usual figure from its passenger counts
   if (!n && x && rowMode(x) === 'dep') n = usualLoad(x.atoc, x.hc, b.crs, x.depW)?.level || 0;
   // One level busier for a shorter train than planned, and for each cancelled train before it on the same

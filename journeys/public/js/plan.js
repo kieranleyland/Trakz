@@ -251,7 +251,7 @@ const changesAt = (j) => j.legs.slice(1).map((l) => l.from).join('>');
  * Join journeys to a stopover with journeys on from it. `stay` is the least time there (0: no stop needed,
  * so the same train may carry on through). Each journey takes the onward option that arrives first.
  */
-export function joinStops(firsts, onwards, stay, { minChange = 0, maxWait = MAX_WAIT_MS } = {}) {
+export function joinStops(firsts, onwards, stay, { minChange = 0, maxWait = MAX_WAIT_MS, stopover = false } = {}) {
   const sorted = [...onwards].sort((p, q) => p.depW - q.depW);
   const out = [];
   for (const j of firsts) {
@@ -271,8 +271,9 @@ export function joinStops(firsts, onwards, stay, { minChange = 0, maxWait = MAX_
     const joined = journey(through
       ? [...j.legs.slice(0, -1), { ...last, to: o.legs[0].to, arr: o.legs[0].arr }, ...o.legs.slice(1)]
       : [...j.legs, ...o.legs]);
+    // (not at an ordinary change of trains: there, a slower journey is just slower)
     // When it gets to each stopover: getting there earlier is more time there, so it counts when comparing journeys
-    joined.viaArr = [...(j.viaArr || []), j.arrW];
+    if (stopover) joined.viaArr = [...(j.viaArr || []), j.arrW];
     out.push(joined);
   }
   return out;

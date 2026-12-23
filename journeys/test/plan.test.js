@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { directJourneys, changeJourneys, bestJourneys, extendJourneys } from '../public/js/plan.js';
+import { directJourneys, changeJourneys, bestJourneys, extendJourneys, joinStops } from '../public/js/plan.js';
 
 const M = 60_000;
 const call = (key, arr, dep, flags = '') => ({ key, uid: key, date: '2026-12-11', arrW: arr === null ? null : arr * M, depW: dep === null ? null : dep * M, flags });
@@ -149,4 +149,11 @@ test('stopovers: an earlier train that gets to the stopover sooner is kept', () 
   // A later train that is also at the stopover no later still beats it
   const fast = J([leg('RYS', 'STP', 'x'), leg('STP', 'SHF', 'em')], 610, 844, 650);
   assert.deepEqual(bestJourneys([tl, fast]).map((j) => j.legs[0].dep.key), ['x']);
+});
+
+test('a slower way with an ordinary change is dropped; one with more time at a stopover is kept', () => {
+  const ab = directJourneys('A', 'X', [call('s', null, 0), call('f', null, 5)], [call('s', 20, null), call('f', 30, null)], 0, 60 * M);
+  const on = directJourneys('X', 'B', [call('g', null, 40)], [call('g', 60, null)], 0, 90 * M);
+  assert.deepEqual(bestJourneys(joinStops(ab, on, 0)).map((j) => j.depW / M), [5]);
+  assert.deepEqual(bestJourneys(joinStops(ab, on, 0, { stopover: true })).map((j) => j.depW / M), [0, 5]);
 });

@@ -12,7 +12,7 @@ export const RAIL_TUBE = {
   TOM: ['Tottenham Hale', 0], HRW: ['Harrow & Wealdston', 0], WMB: ['Wembley Central', 0], UPM: ['Upminster', 0],
   BKG: ['Barking', 0], WEH: ['West Ham', 0], WBP: ['West Brompton', 0], KPA: ['Kensington (Olympia)', 0],
   WIJ: ['Willesden Junction', 0], SVS: ['Seven Sisters', 2], EPH: ['Elephant & Castle', 3], GNW: ['Greenwich', 0],
-  LEW: ['Lewisham', 0], CTK: ["St. Paul's", 5], WFJ: ['Watford', 15], SQE: ['Surrey Quays', 0], CWX: ['Canary Wharf', 2],
+  LEW: ['Lewisham', 0], CTK: ["St. Paul's", 5], WFJ: ['Watford', 15], ZCW: ['Canada Water', 0], ZLW: ['Whitechapel', 0], CWX: ['Canary Wharf', 2],
 };
 
 const WALKS = [['Bank', 'Monument', 4], ['Tower Hill', 'Tower Gateway', 3], ['Euston', 'Euston Square', 4], ['Paddington', 'Lancaster Gate', 12], ['Embankment', 'Charing Cross', 3]];
@@ -91,7 +91,7 @@ export function makeTube(net) {
     if (cache.has(k)) return cache.get(k);
     let out = null;
     const A = RAIL_TUBE[a]; const B = RAIL_TUBE[b];
-    if (A && B && a !== b) {
+    if (A && B && a !== b && nameIdx.has(A[0]) && nameIdx.has(B[0])) {
       const extra = A[1] + B[1];
       if (A[0] === B[0]) out = { mins: Math.max(5, extra + 3), steps: [{ kind: 'walk', from: a, to: b, mins: Math.max(5, extra + 3) }] };
       else {
