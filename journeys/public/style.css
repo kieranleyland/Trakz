@@ -2897,13 +2897,13 @@ html.native-tabs .jd-page:has(.jd-foot), html.native-tabs #page:has(.jd-foot) { 
 .hm-wctl button[disabled] { opacity: .35; }
 .hm-wempty { margin: 4px 12px; color: var(--md-on-surface-variant); font: 400 13px/18px var(--font); }
 .hm-wedit { display: flex; justify-content: center; margin: 22px 16px 8px; }
-.hm-lines { list-style: none; margin: 8px 0 0; padding: 0; }
-.hm-lines li { display: grid; grid-template-columns: 6px 1fr auto; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--md-outline-variant); font: 500 14px/19px var(--font); }
-.hm-lines li:first-child { border-top: 0; }
-.hm-lines li > span:last-child { color: var(--md-on-surface-variant); font-size: 13px; text-align: right; }
-.hm-lines li.bad > span:last-child { color: var(--warn, #b3261e); font-weight: 600; }
-.hm-lines li.na { display: block; color: var(--md-on-surface-variant); }
-.hm-line { width: 6px; height: 20px; border-radius: 2px; }
+.hm-lines { list-style: none; margin: 10px 0 4px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.hm-lines li { position: relative; display: flex; flex-direction: column; gap: 2px; min-height: 58px; padding: 8px 10px 8px 16px; background: var(--bg); overflow: hidden; }
+.hm-lines li > b { font: 600 14px/18px var(--font); }
+.hm-lines li > span:last-child { font: 500 12px/16px var(--font); color: var(--md-on-surface-variant); }
+.hm-lines li.bad > span:last-child { color: var(--warn, #b3261e); font-weight: 700; }
+.hm-lines li.na { grid-column: 1 / -1; min-height: 0; padding: 4px 0; background: none; color: var(--md-on-surface-variant); }
+.hm-line { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; }
 /* Means of transport among the planner's switches */
 .jp-qlink { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0; border: 0; background: none; color: var(--md-on-surface); font: 500 16px/22px var(--font); text-align: left; cursor: pointer; }
 .jp-qlink b { font: 500 14px/20px var(--font); color: var(--md-on-surface-variant); }
