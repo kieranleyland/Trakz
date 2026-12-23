@@ -211,3 +211,37 @@ export function patternWords(p) {
   if (p.added.length) out.push(`Extra stop${p.added.length > 1 ? 's' : ''} at ${list(p.added)}`);
   return `${out.join('. ')}.`;
 }
+
+/**
+ * Which end of the train its own part is at where it divides ('D') or joins ('J') at `crs`: true front, false rear,
+ * null when the timetable can't show it. Parts that go on the same way leave front first, and arrive front first; where
+ * the train turns back it's the other way round. `calls`/`other`: each train's calls and passing points (other null: that
+ * part ends here, and in a short stop only the rear can be left behind). `way(from, to)`: the direction the track leaves
+ * station `from` towards station `to`, as a unit vector; null when not known.
+ */
+export function ownEnd(kind, calls, other, crs, way) {
+  const at = (cs) => (cs || []).findIndex((c) => c.crs === crs && !c.isPass);
+  const i = at(calls), k = at(other);
+  if (i < 0 || (other && k < 0)) return null;
+  // Towards the nearest station before, and after
+  const near = (cs) => { const c = cs.find((x) => x.crs && x.crs !== crs); return c ? way(crs, c.crs) : null; };
+  const inTo = (cs, n) => { const w = near(cs.slice(0, n).reverse()); return w && [-w[0], -w[1]]; };
+  const outOf = (cs, n) => near(cs.slice(n + 1));
+  // 1 straight on, -1 turns back, 0 not clear
+  const turn = (a, b) => { const c = a && b ? a[0] * b[0] + a[1] * b[1] : 0; return c > 0.6 ? 1 : c < -0.6 ? -1 : 0; };
+  const come = inTo(calls, i);
+  const own = turn(come, outOf(calls, i));
+  const me = calls[i];
+  if (!own) return null;
+  if (!other) return kind === 'D' && me.arrW !== null && me.depW !== null && me.depW - me.arrW <= 5 * 60_000 ? own > 0 : null;
+  const o = other[k];
+  if (kind === 'D') {
+    const theirs = turn(come, outOf(other, k));
+    if (!theirs) return null;
+    if (theirs !== own) return own > 0;
+    if (me.depW === null || o.depW === null || me.depW === o.depW) return null;
+    return (me.depW < o.depW) === (own > 0);
+  }
+  if (turn(come, inTo(other, k)) !== 1 || me.arrW === null || o.arrW === null || me.arrW === o.arrW) return null;
+  return (me.arrW < o.arrW) === (own > 0);
+}

@@ -159,17 +159,11 @@ private fun Block(e: WEl) {
         e.has("db-split") || e.has("db-main") -> e.els.forEach { Block(it) }
         e.has("db-side") || e.has("db-mapslot") || e.has("db-outline") -> {}
         e.has("x-note") || e.has("bd-note") -> Note(e.text.removePrefix("!").trim(), warn = e.has("warn"), full = e.has("jd-note"), modifier = if (e.has("jd-note")) Modifier else Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
-        e.has("jd-band") -> Row(
-            Modifier.fillMaxWidth().background(if (e.has("bad")) p.errBg else p.bandBg).padding(18.dp, 12.dp, 16.dp, 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            val ink = if (e.has("bad")) p.errInk else p.bandInk
-            WIcon(e.svg, ink, 18.dp, modifier = Modifier.padding(top = 2.dp))
-            Column {
-                val body = e.els.lastOrNull { it.tag == "span" && !it.has("db-ic") } ?: e
-                Text(inline(body), style = text(14, 400, 20), color = ink)
-                if (e.first { it.has("bd-beta") } != null) Text("Beta", style = text(11, 600, 16), color = ink, modifier = Modifier.padding(top = 6.dp).border(1.dp, ink).padding(horizontal = 6.dp))
-            }
+        // What to know that isn't a problem (the train divides, extra stops): the same banner in grey
+        e.has("jd-band") -> {
+            val body = e.els.lastOrNull { it.tag == "span" && !it.has("db-ic") && !it.has("x-ni") } ?: e
+            val beta = e.first { it.has("bd-beta") } != null
+            Note(if (beta) body.text.trim().removeSuffix("Beta").trim() else body.text.trim(), warn = false, full = true, grey = !e.has("bad"), beta = beta)
         }
         e.has("db-infotop") -> Column(Modifier.fillMaxWidth().background(p.card).padding(16.dp, 14.dp)) {
             e.els.forEach { c ->
@@ -221,16 +215,21 @@ private fun Block(e: WEl) {
 }
 
 @Composable
-private fun Note(t: String, warn: Boolean, full: Boolean = false, modifier: Modifier = Modifier) {
+private fun Note(t: String, warn: Boolean, full: Boolean = false, modifier: Modifier = Modifier, grey: Boolean = false, beta: Boolean = false) {
     val p = P
+    val bg = if (grey) p.bandBg else if (warn) p.amber else p.errBg
+    val ink = if (grey) p.bandInk else if (warn) p.amberInk else p.errInk
     Row(
-        modifier.fillMaxWidth().background(if (warn) p.amber else p.errBg).padding(if (full) 20.dp else 14.dp, if (full) 16.dp else 12.dp),
+        modifier.fillMaxWidth().background(bg).padding(if (full) 20.dp else 14.dp, if (full) 16.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.size(22.dp).background(if (warn) p.amberInk else p.errNi, CircleShape), contentAlignment = Alignment.Center) {
-            Text("!", style = text(14, 800, 14), color = if (warn) p.amber else p.errNiInk)
+        Box(Modifier.size(22.dp).background(if (grey || warn) ink else p.errNi, CircleShape), contentAlignment = Alignment.Center) {
+            Text("!", style = text(14, 800, 14), color = if (grey || warn) bg else p.errNiInk)
         }
-        Text(t, style = text(16, 700, 21), color = if (warn) p.amberInk else p.errInk)
+        Column {
+            Text(t, style = text(16, 700, 21), color = ink)
+            if (beta) Text("Beta", style = text(11, 600, 16), color = ink, modifier = Modifier.padding(top = 6.dp).border(1.dp, ink).padding(horizontal = 6.dp))
+        }
     }
 }
 

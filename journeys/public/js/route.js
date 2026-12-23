@@ -10,9 +10,10 @@ import { directJourneys, changeJourneys, tubeJourneys, bestJourneys, extendJourn
 import { RAIL_TUBE, loadTube, tubeRunning, closedLines } from './tube.js';
 import { localTransfer, localRunning, localOptions } from './local.js';
 import { LINE_COLOURS, tflStatus, tflJourney, tflArrivals, tflLineId, tflOptions, tflCrowding, crowdAt, crowdLevel } from './tfl.js';
-import { ldbDepartures, departureEntry, matchService, gone, stopEntries, hm, diffMin, patternChange, patternWords, patternLabel, terminates, partEnds, shortReason, causeOnly, alteration } from './ldb.js';
+import { ldbDepartures, departureEntry, matchService, gone, stopEntries, hm, diffMin, patternChange, patternWords, patternLabel, terminates, partEnds, ownEnd, shortReason, causeOnly, alteration } from './ldb.js';
 import { TRAKZ } from './state.js';
 import { showMap as showMapWeb, parkMap, mapLines, trainNow } from './trainmap.js';
+import { route as railRoute, meters } from './rail.js';
 import { openWhen, whenDialog } from './when.js';
 import { tripState as coreTripState, tripEvents, inLiveWindow as coreInLiveWindow, trainNotices } from './alertcore.js';
 import { FEAT_ICON, FEAT_NAME, fleetClass, coachLayout, avantiLetters, avantiFleetFor, gcLetters, htLetters, ga755, unitPlan, operatorFeats, tfwUnitFacts, BIKE_POLICY, isLoco, sheetFacts } from './fleet.js';
@@ -1298,6 +1299,8 @@ function legNote(l, lv) {
   return null;
 }
 const noteOf = (n, cls) => (n ? (n.red ? xNote(n.text, cls) : warnNote(n.text, cls)) : '');
+/** The same banner in grey: what to know about the train that isn't a problem (it divides, extra stops). `html`: already escaped. */
+const greyNote = (html) => `<div class="jd-band info"><span class="x-ni" aria-hidden="true">!</span><span>${html}</span></div>`;
 const xNote = (t, cls = '') => `<div class="x-note ${cls}"><span class="x-ni" aria-hidden="true">!</span><span>${esc(causeOnly(t))}</span></div>`;
 /** "1h 54m", "46m" */
 const durMid = (ms) => { const m = Math.round(ms / 60_000); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
@@ -2684,6 +2687,26 @@ function partLinks(svc, crs, l, partsOnly = false) {
  * From the unit allocation (consist feed) first, then Darwin's coach count at each stop, then Greater Anglia's
  * planned formation. A divide with its own timetabled part (svc.as) is shown as a divide instead.
  */
+// Which way the track leaves a station towards the next one, from the railway itself (rail.js): stations where trains
+// turn back look straight on by map direction alone (Swansea, Gloucester)
+const ways = new Map(); // "CRS|CRS" -> [x, y], or null when not known
+const waysLoading = new Map();
+export async function trackWay(from, to) {
+  const p = state.stationByCrs.get(from), q = state.stationByCrs.get(to);
+  if (!p?.la || !p?.lo || !q?.la || !q?.lo) return null;
+  const path = await railRoute([p.lo, p.la], [q.lo, q.la]).catch(() => null);
+  if (!path || path.length < 2) return null;
+  const at = path.find((c) => meters(path[0], c) >= 350) || path.at(-1);
+  const x = (at[0] - path[0][0]) * Math.cos(p.la * Math.PI / 180), y = at[1] - path[0][1], d = Math.hypot(x, y);
+  return d ? [x / d, y / d] : null;
+}
+function wayOut(from, to) {
+  const k = `${from}|${to}`;
+  if (!ways.has(k) && !waysLoading.has(k)) waysLoading.set(k, trackWay(from, to).catch(() => null).then((w) => { ways.set(k, w); waysLoading.delete(k); if (!waysLoading.size && route.info !== null) render(); }));
+  return ways.get(k) || null;
+}
+/** Whether this train's own part is the front one where it divides or joins (ldb.js ownEnd). */
+const endHere = (kind, svc, other, crs) => (svc ? ownEnd(kind, svc.calls, other?.calls || null, crs, wayOut) : null);
 function lengthChanges(l, svc) {
   if (!svc) return [];
   const stops = svc.calls.filter((c) => !c.isPass && c.crs);
@@ -2721,7 +2744,7 @@ function lengthChanges(l, svc) {
       if (!n) continue;
       if (prev && n !== prev) {
         // Darwin gives the length leaving each stop (1W61 to Weymouth: 10 coaches to Pokesdown, 5 from Bournemouth, where it divides)
-        push({ crs: c.crs, before: prev, after: n, keep: null, front: null, src: 'live' });
+        push({ crs: c.crs, before: prev, after: n, keep: null, front: n < prev ? endHere('D', svc, null, c.crs) : null, src: 'live' });
       }
       prev = n;
     }
@@ -2736,7 +2759,7 @@ function lengthChanges(l, svc) {
       const g = gaPlanned(l.dep.hc, date, c.crs, c.depW);
       const n = g ? g.units.reduce((a, [, cars]) => a + cars.length, 0) : null;
       // The change is made at the stop before the first one listed with the new formation (Cambridge, for 1H86 to Ely)
-      if (n && prev && n !== prev.n) push({ crs: prev.crs, before: prev.n, after: n, keep: null, front: null, src: 'plan' });
+      if (n && prev && n !== prev.n) push({ crs: prev.crs, before: prev.n, after: n, keep: null, front: n < prev.n ? endHere('D', svc, null, prev.crs) : null, src: 'plan' });
       if (n) prev = { crs: c.crs, n };
     }
   }
@@ -2800,7 +2823,7 @@ function thenForms(next) {
 /** The train gets shorter here (live coach counts): how many go on, and that the rest end here. Which end isn't known. */
 function shortenCard(l, svc, x) {
   const end = svc?.calls?.filter((c) => !c.isPass).at(-1)?.name || l.dep.dest;
-  return `<div class="db-divide">${DIVIDE_HEAD}${trainCutCounts([[x.after, '', `to <b>${esc(end)}</b>`], [x.before - x.after, 'off', `terminate at <b>${esc(name(x.crs))}</b>`]])}</div>`;
+  return `<div class="db-divide">${DIVIDE_HEAD}${trainCutCounts([[x.after, '', `to <b>${esc(end)}</b>`], [x.before - x.after, 'off', `terminate at <b>${esc(name(x.crs))}</b>`]], x.front)}</div>`;
 }
 /** Where other units join the train (from the unit allocation): the coaches from here, front to rear, the ones joining marked. */
 function joinStrip(l, svc, x) {
@@ -2829,18 +2852,23 @@ const lengthHtml = (l, svc, onlyIfRiding = false) => {
   return lengthChanges(l, svc)
     // For a journey: only where it matters (the rider stays on past the station where it shortens)
     .filter((x) => !onlyIfRiding || (x.after < x.before && stops.findIndex((c) => c.crs === x.crs) < toAt))
-    .map((x) => `<p class="db-msg static db-pat info"><span class="db-ic">${ICON.alert}</span><span>${esc(lengthWords(x, onlyIfRiding ? name(l.to) : end))}</span></p>`).join('');
+    .map((x) => (onlyIfRiding ? `<p class="db-msg static db-pat info"><span class="db-ic">${ICON.alert}</span><span>${esc(lengthWords(x, name(l.to)))}</span></p>` : greyNote(esc(lengthWords(x, end))))).join('');
 };
 /** Notes for a train that divides or joins (train view). */
-function assocHtml(svc) {
+function assocHtml(svc, l) {
   const end = svc?.calls?.filter((c) => !c.isPass).at(-1)?.name || '';
-  return (svc?.as || []).map(([k, , crs, other]) => {
+  return (svc?.as || []).map((row) => {
+    const [k, , crs, other] = row;
     const at = esc(name(crs));
-    const t = k === 'D' ? `Divides at <b>${at}</b> into trains to ${esc(end)} and ${esc(other)}. Make sure you're in the right part: see Coach sequence.`
-      : k === 'd' ? `Until <b>${at}</b> this is part of the train from ${esc(other)}.`
-        : k === 'J' ? `The train from ${esc(other)} joins this one at <b>${at}</b>.`
-          : `Joins the train to ${esc(other)} at <b>${at}</b>.`;
-    return `<p class="db-msg static db-pat info"><span class="db-ic">${ICON.infoI}</span><span>${t}</span></p>`;
+    if (k === 'D') {
+      const front = endHere('D', svc, route.svc.get(partKey(row, String(l.dep.key).split('@')[1])), crs);
+      const n = liveCounts(l, crs, svc.calls.filter((c) => !c.isPass).at(-1)?.crs);
+      const [a, z] = n && n[0] > n[1] ? [` ${n[1]}`, ` ${n[0] - n[1]}`] : [' part', ' part'];
+      if (front !== null) return greyNote(`Divides at ${at}: ${front ? `front${a} to ${esc(end)}, rear${z} to ${esc(other)}` : `front${z} to ${esc(other)}, rear${a} to ${esc(end)}`}`);
+      return greyNote(`Divides at ${at} into trains to ${esc(end)} and ${esc(other)}. Make sure you're in the right part`);
+    }
+    return greyNote(k === 'd' ? `Until ${at} this is part of the train from ${esc(other)}`
+      : k === 'J' ? `The train from ${esc(other)} joins this one at ${at}` : `Joins the train to ${esc(other)} at ${at}`);
   }).join('');
 }
 /**
@@ -2855,16 +2883,20 @@ function trainCut(cells, mark, words, marked = false) {
   return `<div class="db-fork db-cut" style="grid-template-columns:${runs.map((r) => `minmax(90px,${n(r)}fr)`).join(' ')}">
     ${runs.map((r) => `<div class="db-coaches" aria-hidden="true">${Array.from({ length: n(r) }, (_, i) => `<i class="${r.v === marked ? mark : ''}">${r.from + i}</i>`).join('')}</div>`).join('')}
     <div class="db-ends"><span>◀ Front</span><span>Rear</span></div>
-    ${runs.map((r) => `<p class="${r.v === marked ? 'part' : ''}">${n(r) > 1 ? `Carriages ${r.from}\u2060–\u2060${r.to}` : `Carriage ${r.from}`} ${words(r.v)}</p>`).join('')}</div>`;
+    ${runs.map((r) => `<p class="${r.v === marked ? 'part' : ''}">${runs.length === 2 ? `${r === runs[0] ? 'Front' : 'Rear'} ${n(r)}` : n(r) > 1 ? `Carriages ${r.from}\u2060–\u2060${r.to}` : `Carriage ${r.from}`} ${words(r.v)}</p>`).join('')}</div>`;
 }
 /**
- * The same drawing from the live coach counts alone: how many carriages each part has. Which end each part is at isn't
- * known, so no numbers and no front or rear. `parts`: [carriages, mark, words]; with no count (0) a part is one plain block.
+ * The same drawing from the live coach counts alone: how many carriages each part has. `parts`: [carriages,
+ * mark, words], this train's own part first; with no count (0) a part is one plain block. `front`: whether its own part is
+ * the front one (drawn front on the left), null when that isn't known.
  */
-function trainCutCounts(parts) {
+function trainCutCounts(own, front = null) {
+  const parts = front === false ? [...own].reverse() : own;
+  const end = (i) => (front === null ? '' : i ? 'Rear' : 'Front');
   return `<div class="db-fork db-cut plain" style="grid-template-columns:${parts.map(([n]) => `minmax(90px,${n || 1}fr)`).join(' ')}">
     ${parts.map(([n, mark]) => `<div class="db-coaches" aria-hidden="true">${`<i class="${mark}"></i>`.repeat(n || 1)}</div>`).join('')}
-    ${parts.map(([n, mark, words]) => `<p class="${mark ? 'part' : ''}">${n ? `${n} ${n === 1 ? 'carriage' : 'carriages'}` : 'Part'} ${words}</p>`).join('')}</div>`;
+    ${front === null ? '' : '<div class="db-ends"><span>◀ Front</span><span>Rear</span></div>'}
+    ${parts.map(([n, mark, words], i) => `<p class="${mark ? 'part' : ''}">${end(i) ? `${end(i)} ${n || 'part'}` : n ? `${n} ${n === 1 ? 'carriage' : 'carriages'}` : 'Part'} ${words}</p>`).join('')}</div>`;
 }
 /** Live coach counts either side of a stop: [arriving, leaving], when Darwin gives both and lists this train's own stops to `end`. */
 function liveCounts(l, crs, end) {
@@ -3461,7 +3493,7 @@ export function endsHtml(text, joins = false) {
     ? `This train comes in two parts that join on the way: one from ${parts.slice(0, -1).join(', ')} and the other from ${parts.at(-1)}.`
     : `This train divides on the way: one part goes to ${parts.slice(0, -1).join(', ')} and the other to ${parts.at(-1)}. Check the coach sequence in Journey information for which part to sit in.`;
   const i = `<span class="bd-i" role="button" tabindex="0" data-split="${esc(why)}" aria-label="${joins ? 'Why two starting points' : 'Why two destinations'}" title="${esc(why)}">i</span>`;
-  return `<span class="bd-ends">${parts.map((p, n) => `<span>${n ? 'and ' : ''}${esc(p)}${n === parts.length - 1 ? i : ''}</span>`).join(' ')}</span>`;
+  return `<span class="bd-ends">${parts.map((p, n) => `<span>${n ? ' and ' : ''}${esc(p)}${n === parts.length - 1 ? i : ''}</span>`).join('')}</span>`;
 }
 
 /**
@@ -3537,7 +3569,7 @@ function infoHtml(j, k) {
   if (tab === 'map') return `${head}<div class="db-mapslot full" data-map="train"></div>`;
   // As the mockup: no date line for a train that runs today; another day says its date
   const topIn = [dateLong(l.dep.depW) === dateLong(wallNow()) ? '' : `<p>${dateLong(l.dep.depW)}</p>`,
-    assocHtml(svc), lengthHtml(l, svc)].join('').trim();
+  ].join('').trim();
   // Service notices as banners across the page: cancelled red, delayed amber, stops cancelled red, additional stops grey
   const pat = lv.x ? null : legPattern(l);
   const bands = [
@@ -3545,7 +3577,8 @@ function infoHtml(j, k) {
     lv.x && !j.board ? xNote('Trip is not possible', 'jd-note') : '',
     noteOf(legNote(l, lv), 'jd-note'),
     // Extra stops: grey (cancelled stops show on each stop below)
-    pat && !pat.x && pat.added.length ? `<div class="jd-band info"><span class="db-ic">${ICON.alert}</span><span><b>${patternLabel(pat)}</b> ${esc(patternWords(pat))} <small class="bd-beta" title="Worked out by comparing live data with the timetable">Beta</small></span></div>` : '',
+    pat && !pat.x && pat.added.length ? greyNote(`${patternLabel(pat)}: ${esc(patternWords(pat))} <small class="bd-beta" title="Worked out by comparing live data with the timetable">Beta</small>`) : '',
+    assocHtml(svc, l), lengthHtml(l, svc),
   ].join('');
   // The banners stay under the tabs as the stops scroll
   const topHtml = `${bands}${topIn ? `<div class="db-infotop">${topIn}</div>` : ''}`;
@@ -3675,9 +3708,11 @@ function infoHtml(j, k) {
     const key = partKey(f.row, tDate);
     const n = f.via ? null : liveCounts(l, crs, calls.at(-1)?.crs);
     const at = f.via ? ` at ${esc(f.via)}` : ' here';
+    const front = f.via ? null : endHere(k, svc, route.svc.get(key), crs);
+    if (!f.via && !route.svc.get(key)) otherTrainHtml(key, uid, partDate(f.row, tDate), crs, ''); // asks for its timetable
     return k === 'D'
-      ? `<div class="db-divide">${DIVIDE_HEAD}${f.via ? `<p>At <b>${esc(f.via)}</b></p>` : ''}${withSection(trainCutCounts(n && n[0] > n[1] ? [[n[1], '', `to <b>${esc(wholeEnd)}</b>`], [n[0] - n[1], 'off', `to <b>${esc(end)}</b>`]] : [[0, '', `to <b>${esc(wholeEnd)}</b>`], [0, 'off', `to <b>${esc(end)}</b>`]]), otherTrainHtml(key, uid, partDate(f.row, tDate), crs, ''))}</div>`
-      : `<div class="db-divide"><b>Train joins${at}</b>${withSection(trainCutCounts(n && n[1] > n[0] ? [[n[0], '', 'already on this train'], [n[1] - n[0], 'new', `join from <b>${esc(end)}</b>`]] : [[0, '', 'already on this train'], [0, 'new', `joins from <b>${esc(end)}</b>`]]), otherTrainHtml(key, uid, partDate(f.row, tDate), crs, '', true))}<p>The part from <b>${esc(end)}</b> joins this train and continues to <b>${esc(wholeEnd)}</b>.</p></div>`;
+      ? `<div class="db-divide">${DIVIDE_HEAD}${f.via ? `<p>At <b>${esc(f.via)}</b></p>` : ''}${withSection(trainCutCounts(n && n[0] > n[1] ? [[n[1], '', `to <b>${esc(wholeEnd)}</b>`], [n[0] - n[1], 'off', `to <b>${esc(end)}</b>`]] : [[0, '', `to <b>${esc(wholeEnd)}</b>`], [0, 'off', `to <b>${esc(end)}</b>`]], front), otherTrainHtml(key, uid, partDate(f.row, tDate), crs, ''))}</div>`
+      : `<div class="db-divide"><b>Train joins${at}</b>${withSection(trainCutCounts(n && n[1] > n[0] ? [[n[0], '', 'already on this train'], [n[1] - n[0], 'new', `join from <b>${esc(end)}</b>`]] : [[0, '', 'already on this train'], [0, 'new', `joins from <b>${esc(end)}</b>`]], front), otherTrainHtml(key, uid, partDate(f.row, tDate), crs, '', true))}<p>The part from <b>${esc(end)}</b> joins this train and continues to <b>${esc(wholeEnd)}</b>.</p></div>`;
   };
   void forkRows; void rideAt;
   const rows = calls.map((c, i) => stopRow(c, i, null, (forks.get(i) || []).map(forkCard).join(''))).join('');
@@ -4648,6 +4683,8 @@ export async function openTrainInfo(el, x, { crs, mode, lv, trust, onBack, quiet
   await loadDetached(leg(route.svc.get(x.key)));
   if (route.trust.has(x.key)) route.liveAt = wallNow();
   show();
+  // Front or rear where it divides: once the track there is known
+  for (let n = 0; n < 3 && waysLoading.size; n++) { await Promise.all(waysLoading.values()); show(); }
 }
 
 /**

@@ -63,3 +63,25 @@ test('partEnds: where part of a train comes off and ends', async () => {
   assert.deepEqual(partEnds({ n: null, cp: cp([['A', 'A', null], ['B', 'B', null]]) }), []);
   assert.deepEqual(partEnds(null), []);
 });
+
+test('ownEnd: which end a train\'s own part is at where it divides or joins', async () => {
+  const { ownEnd } = await import('../journeys/public/js/ldb.js');
+  const m = (n) => n * 60_000;
+  const c = (crs, arrW, depW) => ({ crs, arrW, depW, isPass: false });
+  // Track leaves H east (to P) and west (to E, F)
+  const way = (from, to) => ({ 'H|P': [1, 0], 'H|E': [-1, 0], 'H|F': [-0.9, 0.436], 'H|B': [1, 0], 'H|N': [0, 1] })[`${from}|${to}`] || null;
+  const own = [c('P', null, 0), c('H', m(10), m(14)), c('E', m(20), null)];
+  const part = (dep, to = 'F') => [c('H', null, dep), c(to, m(40), null)];
+  assert.equal(ownEnd('D', own, part(m(18)), 'H', way), true); // leaves first: front
+  assert.equal(ownEnd('D', own, part(m(12)), 'H', way), false);
+  assert.equal(ownEnd('D', own, part(m(14)), 'H', way), null); // same time: not known
+  assert.equal(ownEnd('D', own, part(m(12), 'B'), 'H', way), true); // the other part goes back the way it came
+  assert.equal(ownEnd('D', own, part(m(18), 'N'), 'H', way), null); // direction not clear
+  const back = [c('P', null, 0), c('H', m(10), m(14)), c('B', m(20), null)];
+  assert.equal(ownEnd('D', back, part(m(18), 'B'), 'H', way), false); // both turn back: the rear leaves first
+  assert.equal(ownEnd('D', own, null, 'H', way), true); // the rest end here in a short stop
+  assert.equal(ownEnd('D', [own[0], c('H', m(10), m(25)), own[2]], null, 'H', way), null);
+  const joiner = (arr) => [c('P', null, 0), c('H', arr, null)];
+  assert.equal(ownEnd('J', own, joiner(m(12)), 'H', way), true); // arrived first: front
+  assert.equal(ownEnd('J', own, joiner(m(5)), 'H', way), false);
+});

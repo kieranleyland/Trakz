@@ -2978,3 +2978,8 @@ html:not(.native-tabs) .db-pin { max-height: 40vh; overflow-y: auto; }
   .db-tabs ~ .db-split .db-side { top: calc(var(--pin-end, 174px) + 16px); }
   .db-tabs ~ .db-split .db-side .db-mapslot { height: calc(100vh - var(--pin-end, 174px) - 46px); min-height: 300px; }
 }
+/* Grey banners (the train divides, extra stops): the same as the red and amber ones */
+.jd-band.info { align-items: center; padding: 16px 20px; font: 500 16px/1.35 var(--font); }
+.jd-band.info .x-ni { background: #2F3338; color: #E9ECEF; }
+html[data-theme="dark"] .jd-band.info .x-ni { background: #DADDE1; color: #2A2E32; }
+.jd-band.info + .jd-band.info { border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
