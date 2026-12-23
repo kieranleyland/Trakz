@@ -34,6 +34,8 @@ data class Palette(
     val plat: Color, val platInk: Color, val platPast: Color, val amber: Color, val amberInk: Color, val msgInk: Color,
     val errBg: Color, val errInk: Color, val errNi: Color, val errNiInk: Color,
     val bandBg: Color, val bandInk: Color, val whyBg: Color, val onFg: Color,
+    /** A train's new section where it divides or joins, and the button to it: orange. */
+    val part: Color = if (dark) Color(0xFFFFA04D) else Color(0xFFC2570C), val onPart: Color = if (dark) Color(0xFF2A1500) else Color.White,
 )
 
 val LightPalette = Palette(

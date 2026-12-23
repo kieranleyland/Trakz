@@ -58,7 +58,10 @@ fun openHref(h: String?) {
             val c = parts[0]
             // "#board/CRS/dep/KEY": that train's own page (a train's other section)
             val key = if (parts.size >= 3) runCatching { java.net.URLDecoder.decode(parts[2], "UTF-8") }.getOrNull() else null
-            if (key != null) { Nav.crs = c.uppercase(); Nav.trainKey = key; Nav.go(Tab.DEPARTURES) }
+            if (key != null) {
+                Nav.openTrain?.let { Nav.trainBack += Nav.TrainBack(Nav.crs, it, null) }
+                Nav.showTrain(c, key)
+            }
             else if (c.length == 3) { Nav.crs = c.uppercase(); Nav.arr = false; BoardCache.model = null; Nav.go(Tab.DEPARTURES) }
         }
     }
@@ -66,7 +69,7 @@ fun openHref(h: String?) {
 
 /** Inline text of the site's page: bold where the page is bold, links in the accent colour. */
 @Composable
-private fun inline(e: WEl, base: SpanStyle = SpanStyle()): AnnotatedString {
+private fun inline(e: WEl, base: SpanStyle = SpanStyle(), bold: Color = Color.Unspecified): AnnotatedString {
     val p = P
     return buildAnnotatedString {
         fun walk(n: WNode, st: SpanStyle) {
@@ -76,7 +79,7 @@ private fun inline(e: WEl, base: SpanStyle = SpanStyle()): AnnotatedString {
                     if (n.has("bd-beta")) { withStyle(st.merge(SpanStyle(fontWeight = FontWeight(600)))) { append(" Beta") }; return }
                     if (n.has("bd-i")) return // the site's (i) button beside a name: not part of the text
                     val s2 = when {
-                        n.tag == "b" || n.tag == "strong" -> st.merge(SpanStyle(fontWeight = FontWeight.Bold))
+                        n.tag == "b" || n.tag == "strong" -> st.merge(SpanStyle(fontWeight = FontWeight.Bold, color = bold))
                         n.tag == "a" -> st.merge(SpanStyle(color = p.accent))
                         n.tag == "s" -> st.merge(SpanStyle(textDecoration = TextDecoration.LineThrough))
                         n.has("late") || n.has("bad") -> st.merge(SpanStyle(color = p.late))
@@ -419,19 +422,12 @@ private fun TrainCut(k: WEl) {
                     run.els.forEachIndexed { i, c ->
                         val shape = RoundedCornerShape(topStart = if (r == 0 && i == 0) 11.dp else 2.dp, topEnd = 2.dp, bottomEnd = 2.dp, bottomStart = 2.dp)
                         val m = Modifier.weight(1f).height(24.dp)
+                        // The new section (the part that leaves or joins) in orange
+                        val part = c.has("off") || c.has("new")
                         Box(
-                            when {
-                                // The part that leaves: dashed; the part that joins: outlined; the rest: solid
-                                c.has("off") -> m.drawBehind {
-                                    val sw = 1.5.dp.toPx()
-                                    drawRoundRect(p.sub, Offset(sw / 2, sw / 2), androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
-                                        androidx.compose.ui.graphics.drawscope.Stroke(sw, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
-                                }
-                                c.has("new") -> m.border(2.dp, p.accent, shape)
-                                else -> m.background(p.accent, shape)
-                            },
+                            m.background(if (part) p.part else p.accent, shape),
                             contentAlignment = Alignment.Center,
-                        ) { Text(c.text, style = text(11, 700, 14), color = if (c.has("off")) p.sub else if (c.has("new")) p.accent else p.onAccent, maxLines = 1, softWrap = false) }
+                        ) { Text(c.text, style = text(11, 700, 14), color = if (part) p.onPart else p.onAccent, maxLines = 1, softWrap = false) }
                     }
                 }
             }
@@ -440,7 +436,7 @@ private fun TrainCut(k: WEl) {
             k.child("db-ends")?.els?.forEach { Text(it.text, style = text(11, 500, 16), color = p.sub) }
         }
         Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            words.forEachIndexed { i, w -> Text(inline(w), style = text(13, 500, 18), color = p.ink, modifier = Modifier.weight(share.getOrElse(i) { 0.5f })) }
+            words.forEachIndexed { i, w -> Text(inline(w, bold = if (w.has("part")) p.part else Color.Unspecified), style = text(13, 500, 18), color = p.ink, modifier = Modifier.weight(share.getOrElse(i) { 0.5f })) }
         }
     }
 }
@@ -495,9 +491,9 @@ private fun Divide(d: WEl) {
                                     }
                                 }
                                 o.has("db-other-open") -> Box(
-                                    Modifier.padding(top = 10.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(p.accent).clickable { openHref(o.href) }.padding(horizontal = 18.dp),
+                                    Modifier.padding(top = 10.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(p.part).clickable { openHref(o.href) }.padding(horizontal = 18.dp),
                                     contentAlignment = Alignment.Center,
-                                ) { Text(o.text, style = text(14, 700, 18), color = p.onAccent) }
+                                ) { Text(o.text, style = text(14, 700, 18), color = p.onPart) }
                                 else -> Text(inline(o), style = text(14, 500, 20), color = p.ink)
                             }
                         }

@@ -85,6 +85,14 @@ let opened = false;
 // Inside the Android app (version 2 on): the app draws the menu and shows Departures natively
 const NATIVE = (() => { try { return !!window.TrakzNative?.nativeTabs?.(); } catch { return false; } })();
 if (NATIVE) document.documentElement.classList.add('native-tabs');
+// A link to one train (a train's other section): the app opens it on Departures. The page here stays on the journey,
+// so Back finds it as it was and the link works again.
+if (NATIVE) document.addEventListener('click', (e) => {
+  const m = e.target.closest?.('a[href^="#board/"]')?.getAttribute('href').match(/^#board\/([A-Za-z]{3})\/dep\/([^/?]+)$/);
+  if (!m) return;
+  e.preventDefault();
+  try { window.TrakzNative.page('board', `${m[1].toUpperCase()}@${decodeURIComponent(m[2])}`); } catch { /* older app */ }
+});
 function show() {
   const [kind, a, b, c] = location.hash.slice(1).split('?')[0].split('/');
   if (NATIVE) {

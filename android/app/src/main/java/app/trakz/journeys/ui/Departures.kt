@@ -107,7 +107,11 @@ fun Departures() {
     var model by remember { mutableStateOf(BoardCache.model?.takeIf { it.crs == crs }) }
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
-    var train by remember(crs) { mutableStateOf<WEl?>(null) }
+    // Not tied to the station: a train's other section is at another one, and the page stays up until it's ready
+    var train by remember { mutableStateOf<WEl?>(null) }
+    var trainId by remember { mutableStateOf<String?>(null) }
+    var opening by remember { Nav.openTrain = null; mutableStateOf(false) }
+    var trainMap by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     fun took(json: String?) { json?.let(::parseBoard)?.let { model = it; BoardCache.model = it } }
@@ -126,20 +130,35 @@ fun Departures() {
 
     // A train's page: the site's own page for it (Stops, Coach sequence), drawn natively and kept live
     fun openRow(r: BoardRow) {
-        scope.launch { parseTree(runCatching { WebCalls.call("train", r.key) }.getOrNull())?.let { train = it } }
+        Nav.trainBack.clear()
+        scope.launch { parseTree(runCatching { WebCalls.call("train", r.key) }.getOrNull())?.let { trainId = r.key; Nav.openTrain = r.key; train = it } }
     }
     LaunchedEffect(train != null) {
         while (train != null) { delay(30_000); parseTree(runCatching { WebCalls.call("trainRefresh") }.getOrNull())?.let { if (train != null) train = it } }
     }
-    // A train's other section: its own page, the board moved to it
-    // (Watched, not keyed on: clearing the key must not cancel the page being opened)
-    LaunchedEffect(crs) {
-        val c = crs ?: return@LaunchedEffect
+    // A train's other section: its own page, the board moved to it. One watcher for as long as Departures is up: the
+    // station changes with the train, and a watcher per station was closed along with the request it had just taken.
+    LaunchedEffect(Unit) {
         androidx.compose.runtime.snapshotFlow { Nav.trainKey }.collect { key ->
-            if (key == null) return@collect
-            Nav.trainKey = null
-            parseTree(runCatching { WebCalls.call("trainAt", c, key, timeoutMs = 25_000) }.getOrNull())?.let { train = it }
+            val c = Nav.crs
+            if (key == null || c == null) return@collect
+            opening = true; Nav.trainKey = null; searching = false; trainMap = false
+            val got = parseTree(runCatching { WebCalls.call("trainAt", c, key, timeoutMs = 25_000) }.getOrNull())
+            if (got != null) { trainId = key; Nav.openTrain = key; train = got }
+            else android.widget.Toast.makeText(ctx, "Couldn't open that train. Try again.", android.widget.Toast.LENGTH_SHORT).show()
+            opening = false
             ask("boardModel")
+        }
+    }
+    // Another station chosen (search, the live map): its board, not the train that was open
+    LaunchedEffect(crs) { if (!opening && Nav.trainKey == null) { train = null; Nav.openTrain = null } }
+    /** Back from a train: to the train or journey it was opened from, else the board. */
+    fun closeTrain() {
+        val b = Nav.trainBack.removeLastOrNull()
+        when {
+            b?.tab != null -> { train = null; Nav.openTrain = null; Nav.go(b.tab) }
+            b?.key != null -> { Nav.crs = b.crs; Nav.trainKey = b.key }
+            else -> { train = null; Nav.openTrain = null }
         }
     }
     // Opened for one train (from the live map or a journey)
@@ -149,21 +168,21 @@ fun Departures() {
     }
     androidx.activity.compose.BackHandler(enabled = searching && crs != null) { searching = false }
     androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
-    var trainMap by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(enabled = train != null && !trainMap) { train = null }
+    androidx.activity.compose.BackHandler(enabled = train != null && !trainMap) { closeTrain() }
     androidx.activity.compose.BackHandler(enabled = trainMap) { trainMap = false; scope.launch { parseTree(runCatching { WebCalls.call("trainTab", "journey") }.getOrNull())?.let { train = it } } }
 
     Box(Modifier.fillMaxSize().background(p.bg)) {
         AnimatedContent(
-            targetState = train,
-            contentKey = { it != null },
+            targetState = train?.let { trainId to it },
+            contentKey = { it?.first },
             transitionSpec = {
                 val tw = tween<androidx.compose.ui.unit.IntOffset>(320, easing = FastOutSlowInEasing)
                 if (targetState != null) (slideInHorizontally(tw) { it } + fadeIn(tween(200))) togetherWith (slideOutHorizontally(tw) { -it / 4 } + fadeOut(tween(200)))
                 else (slideInHorizontally(tw) { -it / 4 } + fadeIn(tween(200))) togetherWith (slideOutHorizontally(tw) { it } + fadeOut(tween(200)))
             },
             label = "train",
-        ) { svc ->
+        ) { shown ->
+            val svc = shown?.second
             if (svc != null && trainMap) Box(Modifier.fillMaxSize()) {
                 // The train's own map: its journey along the line and where it is now (not the live map)
                 PageMap("train", Modifier.fillMaxSize(), noteStart = 68.dp)
@@ -171,7 +190,7 @@ fun Departures() {
                     Icon(Icons.back, "Back to the train", tint = p.ink, modifier = Modifier.size(20.dp))
                 }
             }
-            else if (svc != null) TrainView(svc, onBack = { train = null }, onTab = { t -> scope.launch { parseTree(runCatching { WebCalls.call("trainTab", t) }.getOrNull())?.let { train = it }; if (t == "map") trainMap = true } })
+            else if (svc != null) TrainView(svc, onBack = { closeTrain() }, onTab = { t -> scope.launch { parseTree(runCatching { WebCalls.call("trainTab", t) }.getOrNull())?.let { train = it }; if (t == "map") trainMap = true } })
             else PullToRefreshBox(
                 isRefreshing = refreshing,
                 onRefresh = { scope.launch { refreshing = true; ask("boardAct", "refresh", null); refreshing = false } },
@@ -225,12 +244,13 @@ fun Departures() {
             if (page == "filter") FilterPage(onClose = { page = null }, onApply = { f -> page = null; act("filter", f) })
             else WhenPage(m?.live ?: true, m?.at, onClose = { page = null }, onApply = { at, live -> page = null; act("when", org.json.JSONObject().put("at", at ?: org.json.JSONObject.NULL).put("live", live)) })
         }
+        if (opening) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator(color = p.accent) }
         AnimatedVisibility(
             visible = searching,
             enter = fadeIn(tween(160)) + slideInVertically(tween(240, easing = FastOutSlowInEasing)) { -it / 12 },
             exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it / 12 },
         ) {
-            StationSearch(onPick = { Nav.crs = it; train = null; searching = false; model = null }, onClose = { searching = false })
+            StationSearch(onPick = { Nav.crs = it; train = null; Nav.openTrain = null; Nav.trainBack.clear(); searching = false; model = null }, onClose = { searching = false })
         }
     }
 }

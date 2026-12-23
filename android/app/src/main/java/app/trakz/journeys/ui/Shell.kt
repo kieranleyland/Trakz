@@ -75,6 +75,12 @@ object Nav {
     var webPage by mutableStateOf<String?>(null)
     /** A train to open by its key on Departures (a train's other section). */
     var trainKey by mutableStateOf<String?>(null)
+    /** The train open on Departures (its key), and where Back goes from it: the train it was opened from, or a journey's tab. */
+    var openTrain: String? = null
+    class TrainBack(val crs: String?, val key: String?, val tab: Tab?)
+    val trainBack = ArrayList<TrainBack>()
+    /** Open a train's own page on Departures at a station. */
+    fun showTrain(c: String, key: String) { crs = c.uppercase(); arr = false; trainKey = key; go(Tab.DEPARTURES) }
     /** A train to open once the board loads: its departure time here (HH:MM). */
     var wantStd: String? = null
     /** A journey to open on the Planner (a link from the website to "#route/FROM/TO"). */
@@ -102,6 +108,12 @@ object Nav {
         when (kind) {
             "board" -> {
                 val c = arg?.substringBefore('@')
+                // One train (a journey's train that divides: its other section), by its key: Back returns to the journey
+                val key = arg?.substringAfter('@', "")?.takeIf { '@' in it }
+                if (c != null && c.length == 3 && key != null) {
+                    if (tab == Tab.PLANNER || tab == Tab.SAVED) { trainBack.clear(); trainBack += TrainBack(null, null, tab) }
+                    webPage = null; showTrain(c, key); return
+                }
                 if (c != null && c.length == 3) crs = c.uppercase()
                 wantStd = arg?.substringAfter('@', "")?.takeIf { Regex("^\\d{2}:\\d{2}$").matches(it) }
                 arr = false; webPage = null; tab = Tab.DEPARTURES

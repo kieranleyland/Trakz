@@ -2859,7 +2859,7 @@ function trainCut(cells, mark, words, marked = false) {
   return `<div class="db-fork db-cut" style="grid-template-columns:${runs.map((r) => `minmax(90px,${n(r)}fr)`).join(' ')}">
     ${runs.map((r) => `<div class="db-coaches" aria-hidden="true">${Array.from({ length: n(r) }, (_, i) => `<i class="${r.v === marked ? mark : ''}">${r.from + i}</i>`).join('')}</div>`).join('')}
     <div class="db-ends"><span>◀ Front</span><span>Rear</span></div>
-    ${runs.map((r) => `<p>${n(r) > 1 ? `Carriages ${r.from}\u2060–\u2060${r.to}` : `Carriage ${r.from}`} ${words(r.v)}</p>`).join('')}</div>`;
+    ${runs.map((r) => `<p class="${r.v === marked ? 'part' : ''}">${n(r) > 1 ? `Carriages ${r.from}\u2060–\u2060${r.to}` : `Carriage ${r.from}`} ${words(r.v)}</p>`).join('')}</div>`;
 }
 /**
  * The same drawing from the live coach counts alone: how many carriages each part has. Which end each part is at isn't
@@ -2868,7 +2868,7 @@ function trainCut(cells, mark, words, marked = false) {
 function trainCutCounts(parts) {
   return `<div class="db-fork db-cut plain" style="grid-template-columns:${parts.map(([n]) => `minmax(90px,${n || 1}fr)`).join(' ')}">
     ${parts.map(([n, mark]) => `<div class="db-coaches" aria-hidden="true">${`<i class="${mark}"></i>`.repeat(n || 1)}</div>`).join('')}
-    ${parts.map(([n, , words]) => `<p>${n ? `${n} ${n === 1 ? 'carriage' : 'carriages'}` : 'Part'} ${words}</p>`).join('')}</div>`;
+    ${parts.map(([n, mark, words]) => `<p class="${mark ? 'part' : ''}">${n ? `${n} ${n === 1 ? 'carriage' : 'carriages'}` : 'Part'} ${words}</p>`).join('')}</div>`;
 }
 /** Live coach counts either side of a stop: [arriving, leaving], when Darwin gives both and lists this train's own stops to `end`. */
 function liveCounts(l, crs, end) {

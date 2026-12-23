@@ -1,0 +1,68 @@
+package app.trakz.journeys.ui
+
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.Assert.assertEquals
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** View section, tapped on the real Departures screen: the other section's page opens, and Back returns. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w393dp-h2400dp", application = android.app.Application::class)
+class SectionTap {
+    @get:Rule val rule = createComposeRule()
+
+    /** Stands in for the site's engine: answers as the site does, a moment later. */
+    private suspend fun answer(fn: String, args: List<Any?>): String {
+        kotlinx.coroutines.delay(700)
+        val crs = args.firstOrNull() as? String ?: Nav.crs
+        return when (fn) {
+            "board", "boardModel" -> """{"crs":"$crs","name":"$crs station","view":"dep","live":true,"rows":[{"key":"A1@2026-12-23","mode":"dep","time":"16:35","hc":"1W33","op":"SW","dest":["Weymouth"]}]}"""
+            "train", "trainAt" -> if (args.any { "B2@" in it.toString() }) train("1B47 to Poole", null) else train("1W33 to Weymouth", "#board/SOU/dep/B2%402026-12-23")
+            else -> "null"
+        }
+    }
+    private fun train(title: String, link: String?): String {
+        val card = link?.let { ""","k2":0},{"t":"div","c":"db-divide","k":[{"t":"p","c":"db-divh","k":["Train divides"]},{"t":"div","c":"db-other","k":[{"t":"a","c":"db-other-open","h":"$it","k":["View section"]}]}]}""" } ?: "}"
+        return """{"t":"div","c":"","k":[{"t":"div","c":"db-head","k":[{"t":"h1","c":"","k":["$title"]}]},{"t":"ol","c":"db-calls","k":[{"t":"li","c":"","k":[{"t":"div","c":"db-stop","k":["Southampton Central"]$card]}]}]}"""
+    }
+
+    @Before fun engine() {
+        WebCalls.stand = ::answer
+        Nav.trainBack.clear(); Nav.trainKey = null; Nav.openTrain = null; Nav.settings = false; Nav.webPage = null
+    }
+    @After fun done() { WebCalls.stand = null }
+    private fun waitFor(t: String) = rule.waitUntil(8_000) { rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun screens() = rule.setContent { TrakzTheme { if (Nav.tab == Tab.DEPARTURES) Departures() else Text("Tab ${Nav.tab}") } }
+
+    @Test fun fromDepartures() {
+        Nav.crs = "WAT"; Nav.tab = Tab.DEPARTURES
+        screens()
+        waitFor("Weymouth"); rule.onAllNodesWithText("Weymouth", substring = true)[0].performClick()
+        repeat(2) { // and again after coming back
+            waitFor("View section"); rule.onNodeWithText("View section").performClick()
+            waitFor("1B47"); assertEquals("SOU", Nav.crs)
+            rule.waitUntil(8_000) { rule.onAllNodesWithText("View section").fetchSemanticsNodes().isEmpty() }
+            rule.onNodeWithContentDescription("Back", substring = true).performClick()
+            waitFor("1W33 to"); assertEquals("WAT", Nav.crs)
+        }
+    }
+
+    @Test fun fromAJourney() {
+        Nav.crs = "KGX"; Nav.tab = Tab.PLANNER
+        screens()
+        repeat(2) {
+            rule.runOnUiThread { Nav.fromWeb("board", "SOU@B2@2026-12-23") }
+            waitFor("1B47"); assertEquals(Tab.DEPARTURES, Nav.tab)
+            rule.onNodeWithContentDescription("Back", substring = true).performClick()
+            waitFor("Tab PLANNER")
+        }
+    }
+}

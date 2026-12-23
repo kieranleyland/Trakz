@@ -20,8 +20,12 @@ object WebCalls {
 
     @JvmStatic fun resolve(id: String?, json: String?) { waiting.remove(id ?: return)?.complete(json ?: "null") }
 
+    /** Tests answer in the site's place. */
+    internal var stand: (suspend (String, List<Any?>) -> String)? = null
+
     /** Calls trakzApp's fn with these arguments (as JSON) and returns its answer (JSON text). */
     suspend fun call(fn: String, vararg args: Any?, timeoutMs: Long = 60_000): String {
+        stand?.let { return it(fn, args.toList()) }
         val web = Nav.web ?: error("The app isn't ready yet")
         val id = "c${ids.incrementAndGet()}"
         val d = CompletableDeferred<String>()
