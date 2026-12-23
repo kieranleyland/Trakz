@@ -29,7 +29,8 @@ class SectionTap {
         }
     }
     private fun train(title: String, link: String?): String {
-        val card = link?.let { ""","k2":0},{"t":"div","c":"db-divide","k":[{"t":"p","c":"db-divh","k":["Train divides"]},{"t":"div","c":"db-other","k":[{"t":"a","c":"db-other-open","h":"$it","k":["View section"]}]}]}""" } ?: "}"
+        val cut = """{"t":"div","c":"db-fork db-cut plain","k":[{"t":"div","c":"db-coaches","k":[{"t":"i","c":"","k":[]}]},{"t":"div","c":"db-coaches","k":[{"t":"i","c":"off","k":[]}]},{"t":"p","c":"","k":["Part to Weymouth"]},{"t":"p","c":"part","k":["Part to Poole"]}]}"""
+        val card = link?.let { ""","k2":0},{"t":"div","c":"db-divide","k":[{"t":"b","c":"db-divh","k":["Train divides"]},$cut,{"t":"div","c":"db-other db-under","k":[{"t":"a","c":"db-other-open","h":"$it","k":["View section"]}]}]}""" } ?: "}"
         return """{"t":"div","c":"","k":[{"t":"div","c":"db-head","k":[{"t":"h1","c":"","k":["$title"]}]},{"t":"ol","c":"db-calls","k":[{"t":"li","c":"","k":[{"t":"div","c":"db-stop","k":["Southampton Central"]$card]}]}]}"""
     }
 
@@ -64,5 +65,18 @@ class SectionTap {
             rule.onNodeWithContentDescription("Back", substring = true).performClick()
             waitFor("Tab PLANNER")
         }
+    }
+
+    /** The banner stays where it is while the stops scroll. */
+    @Test @Config(qualifiers = "w393dp-h700dp") fun bannersStay() {
+        val stops = (1..40).joinToString(",") { """{"t":"li","c":"","k":[{"t":"div","c":"db-stop","k":["Stop $it"]}]}""" }
+        val tree = parseTree("""{"t":"div","c":"","k":[{"t":"div","c":"db-infotop","k":[{"t":"p","c":"db-msg","k":["Divides at Southampton Central"]}]},{"t":"ol","c":"db-calls","k":[$stops]}]}""")!!
+        rule.setContent { TrakzTheme { TrainView(tree, {}, {}) } }
+        val was = rule.onNodeWithTag("pinned").fetchSemanticsNode().boundsInRoot
+        rule.onNodeWithTag("stops").performTouchInput { swipeUp() }
+        rule.waitForIdle()
+        rule.onNodeWithText("Divides at", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Stop 1").assertIsNotDisplayed()
+        assertEquals(was, rule.onNodeWithTag("pinned").fetchSemanticsNode().boundsInRoot)
     }
 }

@@ -2767,9 +2767,8 @@ function splitStrip(l, svc, x) {
   const part = (svc?.as || []).find(([k, , at]) => k === 'D' && at === x.crs);
   const partTo = part?.[3] || '';
   if (part) next = { key: partKey(part, tDate), uid: part[1], d: partDate(part, tDate) };
-  return `<div class="db-divide">${DIVIDE_HEAD}${trainCut(cells, 'off', (on) => (on ? `to <b>${esc(end)}</b>` : partTo ? `to <b>${esc(partTo)}</b>` : `terminate at <b>${esc(name(x.crs))}</b>`))}
+  return `<div class="db-divide">${DIVIDE_HEAD}${withSection(trainCut(cells, 'off', (on) => (on ? `to <b>${esc(end)}</b>` : partTo ? `to <b>${esc(partTo)}</b>` : `terminate at <b>${esc(name(x.crs))}</b>`)), next ? otherTrainHtml(next.key, next.uid, next.d, x.crs, '') : '')}
     ${!partTo && next ? thenForms(next) : ''}
-    ${next ? otherTrainHtml(next.key, next.uid, next.d, x.crs, '') : ''}
   </div>`;
 }
 /** The train the units that come off at `x` work next that day (the allocation feed), or null. `missing` is told what isn't loaded. */
@@ -2809,15 +2808,12 @@ function joinStrip(l, svc, x) {
   const had = new Set(x.units.map((u) => u[0]));
   const cells = [];
   for (const u of x.unitsAfter) for (let i = 0; i < (u[2] || 0); i++) cells.push(!had.has(u[0]));
-  const range = (on) => { const n = cells.map((v, i) => (v === on ? i + 1 : 0)).filter(Boolean); return n.length && n.at(-1) - n[0] === n.length - 1 ? (n.length > 1 ? `${n[0]}–${n.at(-1)}` : `${n[0]}`) : ''; };
-  const join = range(true);
   // A timetabled join here: where the joining part comes from, and that train
   const tDate = String(l.dep.key).split('@')[1];
   const part = (svc?.as || []).find(([k, , at]) => k === 'J' && at === x.crs);
   const from = part?.[3] || '';
-  return `<div class="db-divide"><b>Train joins here</b>${trainCut(cells, 'new', (joins) => (!joins ? 'already on this train' : from ? `join from <b>${esc(from)}</b>` : 'join here'), true)}
+  return `<div class="db-divide"><b>Train joins here</b>${withSection(trainCut(cells, 'new', (joins) => (!joins ? 'already on this train' : from ? `join from <b>${esc(from)}</b>` : 'join here'), true), part ? otherTrainHtml(partKey(part, tDate), part[1], partDate(part, tDate), x.crs, '', true) : '')}
     <p class="mute">${x.after} carriages continue to ${esc(end)}.</p>
-    ${part ? otherTrainHtml(partKey(part, tDate), part[1], partDate(part, tDate), x.crs, `Coaches ${join || ''} from`.replace('  ', ' '), true) : ''}
   </div>`;
 }
 /** Words for a length change: "Only the front 5 of 10 coaches go beyond Cambridge" / "5 coaches are added at Cambridge". */
@@ -2879,6 +2875,13 @@ function liveCounts(l, crs, end) {
   const before = Number((at ? cp.slice(0, at).findLast((r) => r[6])?.[6] : 0) || s.n) || 0;
   const after = Number(cp[at][6]) || 0;
   return before && after && before !== after ? [before, after] : null;
+}
+/** The train drawing with the button to the other section right under that section's carriages. */
+function withSection(cut, other) {
+  const cols = cut.match(/grid-template-columns:([^"]*)"/)?.[1];
+  const at = [...cut.matchAll(/<p class="(part)?">/g)].findIndex((m) => m[1]);
+  if (!cols || at < 0) return cut + other;
+  return cut + other.replace('<div class="db-other">', `<div class="db-other db-under" style="grid-template-columns:${cols}">`).replace('class="db-other-open"', `class="db-other-open" style="grid-column:${at + 1}"`);
 }
 const DIVIDE_HEAD = '<b class="db-divh">Train divides</b><p class="db-divsub">Train splits</p>';
 
@@ -3457,7 +3460,8 @@ export function endsHtml(text, joins = false) {
   const why = joins
     ? `This train comes in two parts that join on the way: one from ${parts.slice(0, -1).join(', ')} and the other from ${parts.at(-1)}.`
     : `This train divides on the way: one part goes to ${parts.slice(0, -1).join(', ')} and the other to ${parts.at(-1)}. Check the coach sequence in Journey information for which part to sit in.`;
-  return `<span class="bd-ends"><span>${esc(parts[0])}<span class="bd-i" role="button" tabindex="0" data-split="${esc(why)}" aria-label="${joins ? 'Why two starting points' : 'Why two destinations'}" title="${esc(why)}">i</span></span>${parts.slice(1).map((p) => `<span> and ${esc(p)}</span>`).join('')}</span>`;
+  const i = `<span class="bd-i" role="button" tabindex="0" data-split="${esc(why)}" aria-label="${joins ? 'Why two starting points' : 'Why two destinations'}" title="${esc(why)}">i</span>`;
+  return `<span class="bd-ends">${parts.map((p, n) => `<span>${n ? 'and ' : ''}${esc(p)}${n === parts.length - 1 ? i : ''}</span>`).join(' ')}</span>`;
 }
 
 /**
@@ -3543,7 +3547,9 @@ function infoHtml(j, k) {
     // Extra stops: grey (cancelled stops show on each stop below)
     pat && !pat.x && pat.added.length ? `<div class="jd-band info"><span class="db-ic">${ICON.alert}</span><span><b>${patternLabel(pat)}</b> ${esc(patternWords(pat))} <small class="bd-beta" title="Worked out by comparing live data with the timetable">Beta</small></span></div>` : '',
   ].join('');
-  const top = `${bands}${topIn ? `<div class="db-infotop">${topIn}</div>` : ''}`;
+  // The banners stay under the tabs as the stops scroll
+  const topHtml = `${bands}${topIn ? `<div class="db-infotop">${topIn}</div>` : ''}`;
+  const top = topHtml ? `<div class="db-pin">${topHtml}</div>` : '';
   if (!svc) return `${head}${top}<p class="db-small pad">Loading the timetable…</p>`;
   const st = state.stationByCrs;
   const sLive = route.live[liveKey(l)]?.s;
@@ -3670,8 +3676,8 @@ function infoHtml(j, k) {
     const n = f.via ? null : liveCounts(l, crs, calls.at(-1)?.crs);
     const at = f.via ? ` at ${esc(f.via)}` : ' here';
     return k === 'D'
-      ? `<div class="db-divide">${DIVIDE_HEAD}${f.via ? `<p>At <b>${esc(f.via)}</b></p>` : ''}${trainCutCounts(n && n[0] > n[1] ? [[n[1], '', `to <b>${esc(wholeEnd)}</b>`], [n[0] - n[1], 'off', `to <b>${esc(end)}</b>`]] : [[0, '', `to <b>${esc(wholeEnd)}</b>`], [0, 'off', `to <b>${esc(end)}</b>`]])}${otherTrainHtml(key, uid, partDate(f.row, tDate), crs, '')}</div>`
-      : `<div class="db-divide"><b>Train joins${at}</b>${n && n[1] > n[0] ? trainCutCounts([[n[0], '', 'already on this train'], [n[1] - n[0], 'new', `join from <b>${esc(end)}</b>`]]) : ''}<p>The part from <b>${esc(end)}</b> joins this train and continues to <b>${esc(wholeEnd)}</b>.</p>${otherTrainHtml(key, uid, partDate(f.row, tDate), crs, `Part from ${esc(end)}`, true)}</div>`;
+      ? `<div class="db-divide">${DIVIDE_HEAD}${f.via ? `<p>At <b>${esc(f.via)}</b></p>` : ''}${withSection(trainCutCounts(n && n[0] > n[1] ? [[n[1], '', `to <b>${esc(wholeEnd)}</b>`], [n[0] - n[1], 'off', `to <b>${esc(end)}</b>`]] : [[0, '', `to <b>${esc(wholeEnd)}</b>`], [0, 'off', `to <b>${esc(end)}</b>`]]), otherTrainHtml(key, uid, partDate(f.row, tDate), crs, ''))}</div>`
+      : `<div class="db-divide"><b>Train joins${at}</b>${withSection(trainCutCounts(n && n[1] > n[0] ? [[n[0], '', 'already on this train'], [n[1] - n[0], 'new', `join from <b>${esc(end)}</b>`]] : [[0, '', 'already on this train'], [0, 'new', `joins from <b>${esc(end)}</b>`]]), otherTrainHtml(key, uid, partDate(f.row, tDate), crs, '', true))}<p>The part from <b>${esc(end)}</b> joins this train and continues to <b>${esc(wholeEnd)}</b>.</p></div>`;
   };
   void forkRows; void rideAt;
   const rows = calls.map((c, i) => stopRow(c, i, null, (forks.get(i) || []).map(forkCard).join(''))).join('');
@@ -4564,13 +4570,16 @@ export function domTree(el) {
     if (e.getAttribute('aria-selected')) o.sel = e.getAttribute('aria-selected') === 'true';
     const st = e.getAttribute('style');
     if (st) o.s = st;
-    const k = [...e.childNodes].map(node).filter((x) => x !== null);
+    // (The pinned banners' wrapper is left out: the app pins them itself)
+    const k = [...e.childNodes].flatMap((x) => (x.classList?.contains('db-pin') ? [...x.childNodes] : [x])).map(node).filter((x) => x !== null);
     if (k.length) o.k = k;
     return o;
   };
   return node(el);
 }
 
+/** Places the tabs and banners under the header now (set below). */
+let fitTabs = () => {};
 export async function openTrainInfo(el, x, { crs, mode, lv, trust, onBack, quiet = false, noMap = false }) {
   const leg = (svc) => {
     // Where the train starts and ends (freight often starts or ends at a yard with no station code)
@@ -4925,6 +4934,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     };
     const rr = root.getBoundingClientRect();
     const base = { x: rr.left, y: rr.top + sy - sy - (rr.top + sy) + rr.top };
+    fitTabs();
     // Sticky parts are measured unstuck (where they sit in the page), so the app can stick them as it scrolls
     const sticky = new Map();
     for (const e of root.querySelectorAll('*')) {
@@ -4955,7 +4965,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
   };
 }
 
-// Tabs under a page's header (Stops / Coach sequence) stick right below it, however tall the header is
+// Tabs under a page's header (Stops / Coach sequence) stick right below it, however tall the header is; then the train's banners
 (() => {
   let queued = false;
   const fit = () => {
@@ -4965,9 +4975,17 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       if (!head || getComputedStyle(head).position !== 'sticky') { t.style.top = ''; return; }
       const top = (parseFloat(getComputedStyle(head).top) || 0) + head.offsetHeight;
       if (t.style.top !== `${top}px`) t.style.top = `${top}px`;
+      const pin = t.parentElement.querySelector(':scope > .db-pin, :scope > .db-split .db-pin');
+      const under = top + t.offsetHeight;
+      if (pin && pin.style.top !== `${under}px`) pin.style.top = `${under}px`;
+      // Where the pinned part ends: the map beside the stops (wide screens) starts below it
+      const end = `${under + (pin?.offsetHeight || 0)}px`;
+      if (t.parentElement.style.getPropertyValue('--pin-end') !== end) t.parentElement.style.setProperty('--pin-end', end);
     });
   };
+  fitTabs = fit;
   const later = () => { if (!queued) { queued = true; requestAnimationFrame(fit); } };
+  addEventListener('resize', later);
   const start = () => { const p = document.getElementById('page'); if (p) new MutationObserver(later).observe(p, { childList: true, subtree: true }); later(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   window.addEventListener('resize', later);

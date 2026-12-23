@@ -29,6 +29,8 @@ class Shots {
                     row("15:10", "Greater Anglia", "Cambridge North", 1, "Quiet", "1"),
                     row("15:19", "Great Northern", "London Kings Cross", live = "15:24", cls = "warn", bands = listOf(BoardBand("note", "Points failure", true, false, null))),
                     row("15:51", "Great Northern", "London Kings Cross", x = true, plat = "2", bands = listOf(BoardBand("note", "Stop cancelled", false, false, null), BoardBand("note", "Stops altered - Points failure", true, false, null))),
+                    row("18:04", "Greater Anglia", "Ely", 2, "Some seats free", "2").copy(dest = listOf("Ely", "Cambridge"), split = "Divides"),
+                    row("16:20", "South Western Railway", "Exeter", 1, "Quiet", "7").copy(dest = listOf("Exeter St Davids", "Yeovil Junction"), split = "Divides"),
                     row("16:00", "CrossCountry", "Birmingham New Street", 2, "Some seats free", "6", bands = listOf(BoardBand("band", "Terminates at Leicester", false, false, null), BoardBand("band", "Fewer stops than planned", false, true, "Not calling at Ely"))),
                 ).forEach { BoardCard(it, Modifier.padding(12.dp, 0.dp, 12.dp, 10.dp)) {} }
             }

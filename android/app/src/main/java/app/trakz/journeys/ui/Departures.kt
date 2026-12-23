@@ -18,6 +18,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -345,6 +347,7 @@ internal fun Notices(list: List<BoardNotice>) {
 }
 
 /** One train on the board, drawn as the site's card. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BoardCard(r: BoardRow, modifier: Modifier, onClick: () -> Unit) {
     val p = P
@@ -375,7 +378,8 @@ internal fun BoardCard(r: BoardRow, modifier: Modifier, onClick: () -> Unit) {
                     Text(r.dest.joinToString(" and "), style = destStyle.copy(textDecoration = TextDecoration.LineThrough), color = p.sub)
                     Text(r.destCut, style = text(18, 600, 23), color = p.late)
                 } else Row(verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f, fill = false)) {
+                    // On one line where both fit
+                    FlowRow(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         r.dest.forEachIndexed { i, d ->
                             Text(
                                 if (i > 0) "and $d" else d, style = destStyle.copy(textDecoration = if (strike) TextDecoration.LineThrough else null),
@@ -383,7 +387,7 @@ internal fun BoardCard(r: BoardRow, modifier: Modifier, onClick: () -> Unit) {
                             )
                         }
                     }
-                    if (r.split != null) Box(Modifier.size(32.dp).clickable { why = if (why == r.split) null else r.split }, contentAlignment = Alignment.Center) {
+                    if (r.split != null) Box(Modifier.size(32.dp, 23.dp).clickable { why = if (why == r.split) null else r.split }, contentAlignment = Alignment.Center) {
                         Icon(Icons.info, "Why two destinations", tint = p.ink, modifier = Modifier.size(20.dp))
                     }
                 }

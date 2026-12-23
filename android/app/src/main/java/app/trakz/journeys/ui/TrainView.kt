@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -137,8 +138,15 @@ fun TrainView(tree: WEl, onBack: () -> Unit, onTab: (String) -> Unit) {
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(p.late))
         }
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
-            tree.els.filter { it.tag != "header" && !it.has("db-tabs") }.forEach { Block(it) }
+        val blocks = tree.els.filter { it.tag != "header" && !it.has("db-tabs") }
+        // The train's banners stay under the tabs as the stops scroll (never more than part of the screen)
+        val pinned = blocks.takeWhile { it.has("jd-note") || it.has("jd-band") || it.has("db-infotop") }
+        if (pinned.isNotEmpty()) {
+            Column(Modifier.testTag("pinned").fillMaxWidth().heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.4f).dp).verticalScroll(rememberScrollState())) { pinned.forEach { Block(it) } }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.line2))
+        }
+        Column(Modifier.testTag("stops").fillMaxWidth().weight(1f).verticalScroll(scroll).padding(bottom = 24.dp)) {
+            blocks.drop(pinned.size).forEach { Block(it) }
         }
     }
 }
@@ -408,13 +416,12 @@ private fun Carriage(e: WEl) {
 
 /** The train where it divides or joins, front on the left: its carriages, cut between the parts, each part's destination under it. */
 @Composable
-private fun TrainCut(k: WEl) {
+private fun TrainCut(k: WEl, section: String? = null) {
     val p = P
     val runs = k.els.filter { it.has("db-coaches") }
     val words = k.els.filter { it.tag == "p" }
     // Each part as wide as its carriages, but never too narrow for the place's name under it
-    val total = runs.sumOf { it.els.size.coerceAtLeast(1) }.coerceAtLeast(1)
-    val share = runs.map { (it.els.size.coerceAtLeast(1).toFloat() / total).let { f -> if (runs.size == 2) f.coerceIn(0.47f, 0.53f) else f } }
+    val share = shares(runs)
     Column(Modifier.padding(top = 10.dp).fillMaxWidth()) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             runs.forEachIndexed { r, run ->
@@ -436,9 +443,24 @@ private fun TrainCut(k: WEl) {
             k.child("db-ends")?.els?.forEach { Text(it.text, style = text(11, 500, 16), color = p.sub) }
         }
         Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            words.forEachIndexed { i, w -> Text(inline(w, bold = if (w.has("part")) p.part else Color.Unspecified), style = text(13, 500, 18), color = p.ink, modifier = Modifier.weight(share.getOrElse(i) { 0.5f })) }
+val at = words.indexOfFirst { it.has("part") }
+            words.forEachIndexed { i, w ->
+                Column(Modifier.weight(share.getOrElse(i) { 0.5f })) {
+                    Text(inline(w, bold = if (w.has("part")) p.part else Color.Unspecified), style = text(13, 500, 18), color = p.ink)
+                    // The other section's own page: the button right under its carriages
+                    if (section != null && i == at) Box(
+                        Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(p.part).clickable { openHref(section) }.padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("View section", style = text(13, 700, 18), color = p.onPart, maxLines = 1, softWrap = false) }
+                }
+            }
         }
     }
+}
+
+private fun shares(runs: List<WEl>): List<Float> {
+    val total = runs.sumOf { it.els.size.coerceAtLeast(1) }.coerceAtLeast(1)
+    return runs.map { (it.els.size.coerceAtLeast(1).toFloat() / total).let { f -> if (runs.size == 2) f.coerceIn(0.47f, 0.53f) else f } }
 }
 
 /** Where a train divides or joins, as the site's card: tinted, an accent bar, the other part's stops and its own page. */
@@ -454,7 +476,8 @@ private fun Divide(d: WEl) {
                 when {
                     k.has("db-divh") -> Text(k.text, style = text(15, 700, 20).copy(textDecoration = TextDecoration.Underline), color = p.ink)
                     k.has("db-divsub") -> Text(k.text, style = text(14, 500, 20), color = p.sub, modifier = Modifier.padding(top = 2.dp))
-                    k.has("db-cut") -> TrainCut(k)
+                    k.has("db-cut") -> TrainCut(k, d.els.firstOrNull { it.has("db-under") }?.child("db-other-open")?.href)
+                    k.has("db-under") -> {} // drawn with the train, under its own carriages
                     k.has("db-fork") -> Row(Modifier.padding(top = 10.dp).height(IntrinsicSize.Min)) {
                         // One line splitting in two: a part of the train for each row
                         androidx.compose.foundation.Canvas(Modifier.width(24.dp).fillMaxHeight()) {

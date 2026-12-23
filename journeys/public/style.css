@@ -1855,7 +1855,7 @@ html[data-theme="dark"] .conn-tight { background: #3A3000; color: #FFE38A; }
 .db-unitto { display: block; padding-bottom: 4px; font: 600 12px/16px var(--font); color: var(--md-on-surface-variant); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .db-unitto::before { content: '→ '; }
 /* Two destinations (a train that divides): one per line, the second under the first */
-.bd-ends { display: inline-flex; flex-direction: column; vertical-align: top; }
+.bd-ends { display: inline-flex; flex-wrap: wrap; column-gap: .28em; vertical-align: top; } /* on one line where both fit */
 /* Link to the other part of a train that divides or joins, at that station */
 a.db-partlink { color: var(--md-on-surface); text-decoration: none; font-weight: 600; }
 a.db-partlink b { margin-left: auto; font-size: 20px; }
@@ -2020,7 +2020,6 @@ html[data-design="lists"] .jp-more { margin: 10px 12px; width: calc(100% - 24px)
 .bdc .bd-op .bd-mode svg { width: 16px; height: 16px; stroke-width: 2; }
 .bdc .bd-hc { display: none; }
 .bdc .bd-dest { font: 700 18px/1.3 var(--font); color: var(--md-on-surface); }
-.bdc .bd-ends { display: inline-flex; flex-direction: column; }
 .bdc .bd-occ { display: flex; align-items: center; gap: 6px; font: 400 12px/16px var(--font); color: var(--sub2, var(--md-on-surface-variant)); }
 .bdc .bd-occ .occ { margin: 0; }
 .bdc .bd-term { font: 400 12px/16px var(--font); color: var(--md-on-surface-variant); }
@@ -2968,3 +2967,14 @@ html[data-theme="dark"] { --part: #FFA04D; --part-ink: #2A1500; }
 .db-cut .db-coaches i.off, .db-cut .db-coaches i.new { background: var(--part); color: var(--part-ink); border: 0; line-height: 24px; }
 .db-cut p.part b { color: var(--part); }
 .db-divide .db-other-open { background: var(--part); color: var(--part-ink); }
+/* The button sits under the orange carriages, as wide as they are */
+.db-divide .db-under { display: grid; column-gap: 12px; margin-top: 0; padding-top: 0; border-top: 0; }
+.db-under .db-other-open { box-sizing: border-box; margin-top: 8px; padding: 0 4px; font-size: 13px; white-space: nowrap; }
+/* A train's banners stay under the tabs as the stops scroll (never more than part of the screen) */
+.db-pin { position: sticky; top: 124px; z-index: 3; background: var(--card); border-bottom: 1px solid var(--md-outline-variant); }
+html:not(.native-tabs) .db-pin { max-height: 40vh; overflow-y: auto; }
+@media (min-width: 1000px) {
+  .db-main:has(> .db-pin) { overflow: clip; }
+  .db-tabs ~ .db-split .db-side { top: calc(var(--pin-end, 174px) + 16px); }
+  .db-tabs ~ .db-split .db-side .db-mapslot { height: calc(100vh - var(--pin-end, 174px) - 46px); min-height: 300px; }
+}

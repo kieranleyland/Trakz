@@ -698,7 +698,8 @@ function rowHtml(x, i) {
     else if (w) { bands.push(noteLine(w)); bands.push(noteLine(alteration(why), true)); }
     else bands.push(noteLine(causeOnly(why) || 'Cancelled'));
   } else {
-    if (termAt && !termAt.here) bands.push(`<div class="bd-band">${WARN_I}<span>Terminates at ${esc(termAt.name)}</span></div>`);
+    // (Ends short: the crossed-out destination already shows where)
+    if (termAt && !termAt.here && (passing || termAt.name === other)) bands.push(`<div class="bd-band">${WARN_I}<span>Terminates at ${esc(termAt.name)}</span></div>`);
     if (termAt?.here) bands.push(`<div class="bd-band">${WARN_I}<span>Terminates here</span></div>`);
     if (pc && !pc.x) bands.push(`<div class="bd-band" title="${esc(patternWords(pc))}">${WARN_I}<span>${patternLabel(pc)}</span><small class="bd-beta" title="Worked out by comparing live data with the timetable">Beta</small></div>`);
     if (pc?.x || (termAt && !termAt.here)) bands.push(noteLine(alteration(why), true));
@@ -1087,7 +1088,7 @@ function rowModel(x) {
     else if (w) { note(w); note(alteration(why), true); }
     else note(causeOnly(why) || 'Cancelled');
   } else {
-    if (termAt && !termAt.here) bands.push({ kind: 'band', text: `Terminates at ${termAt.name}` });
+    if (termAt && !termAt.here && (passing || termAt.name === other)) bands.push({ kind: 'band', text: `Terminates at ${termAt.name}` });
     if (termAt?.here) bands.push({ kind: 'band', text: 'Terminates here' });
     if (pc && !pc.x) bands.push({ kind: 'band', text: patternLabel(pc), beta: true, more: patternWords(pc) });
     if (pc?.x || (termAt && !termAt.here)) note(alteration(why), true);
