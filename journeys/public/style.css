@@ -2937,11 +2937,20 @@ html[data-design="lists"] .db-calls li.ride:last-child .db-dot::after { backgrou
 html[data-design="lists"] .db-calls li.off ~ li:last-child .db-dot::after { background: var(--card); border: 3px solid var(--chip-bd, #D9D5CC); }
 html[data-design="lists"] .db-calls li .db-dot i { box-shadow: none; }
 /* Times closer to the line */
-/* Times, line and stop info equally spaced: 98px of times, 12px, the line (24px wide), 12px, the stop */
-html[data-design="lists"] .db-calls li { grid-template-columns: 92px 24px minmax(0, 1fr) auto; column-gap: 10px; }
-html[data-design="lists"] .db-calls li > .db-times > div { grid-template-columns: 44px 44px; gap: 4px; }
-html[data-design="lists"] .db-calls li > .db-cname { margin-left: 2px; }
-html[data-design="lists"] .db-calls li::before, html[data-design="lists"] .db-calls li.ride::after { left: 112px; }
-/* Leg heading: operator and headcode, then where it goes */
+/* Every stop list: times (92px), the line and the stop close together, the same gap (about 13px) either side of the line */
+html[data-design="lists"] .db-calls li, html[data-design="lists"] .jl .db-stop, html[data-design="lists"] .jl .db-ride, html[data-design="lists"] .db-legs .db-transfer, html[data-design="lists"] .db-legs .jl .db-istop { grid-template-columns: 92px 18px minmax(0, 1fr) auto; column-gap: 6px; }
+html[data-design="lists"] .db-calls li > .db-times > div, html[data-design="lists"] .db-legs .jl .db-t, html[data-design="lists"] .db-legs .jl .db-istop .db-tc span { grid-template-columns: 44px 44px; gap: 4px; }
+html[data-design="lists"] .db-calls li::before, html[data-design="lists"] .db-calls li.ride::after, html[data-design="lists"] .db-legs .jl .db-stop::before, html[data-design="lists"] .db-legs .jl .db-ride::before, html[data-design="lists"] .db-legs .jl .db-istop::before { left: 105px; }
+/* Leg heading: operator code and headcode in the badge, the operator, then where it goes */
 .jl-titles .jl-title { font-weight: 700; }
 .jl-titles .jl-to { margin: 0; font: 500 15px/20px var(--font); color: var(--md-on-surface); }
+/* Footer: a line for each source, then the links */
+.site-foot p { margin: 0 0 2px; }
+.site-foot .ft-links { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 10px; }
+.site-foot .ft-links a { font-weight: 600; }
+/* A divided or joined part's row, on the same narrower columns: main line centred at 107px, the branch at 135px */
+html[data-design="lists"] .db-calls li.fork { grid-template-columns: 92px 18px 26px minmax(0, 1fr) auto; }
+html[data-design="lists"] .db-calls li.fork.through::after { left: 105px; }
+html[data-design="lists"] .db-fline { left: 133px; }
+html[data-design="lists"] .db-fcurve { left: 105.2px; width: 31.6px; }
+html[data-design="lists"] .db-calls li.fork > .db-dot { height: auto; }

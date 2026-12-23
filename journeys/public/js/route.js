@@ -2433,7 +2433,8 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
   const door = svc && !lv.arrX && !allX ? arrivalNote(l.to, l.arr.plat, stops.length ? stops[stops.length - 1].crs : l.from) : '';
   return `<section class="db-leg jl cat-${trainCat(l.dep)}">
     <div class="jl-head">
-      <div class="jl-titles"><p class="jl-title">${esc(svcOp(l.dep))}${bus ? ' rail replacement bus' : l.dep.hc ? ` ${esc(l.dep.hc)}` : ''}</p><p class="jl-to">to ${destHtml(l.dep.dest, lv.x ? null : terminates(route.live[liveKey(l)]?.s))}</p>${b ? `<p class="jl-sub">${occIcons(b)}<span>${OCC[b.level]}</span></p>` : ''}</div>
+      <span class="db-badge jl-badge cat-${trainCat(l.dep)}">${esc(svcName(l.dep))}</span>
+      <div class="jl-titles"><p class="jl-title">${esc(svcOp(l.dep))}${bus ? ' rail replacement bus' : ''}</p><p class="jl-to">to ${destHtml(l.dep.dest, lv.x ? null : terminates(route.live[liveKey(l)]?.s))}</p>${b ? `<p class="jl-sub">${occIcons(b)}<span>${OCC[b.level]}</span></p>` : ''}</div>
     </div>
     ${(lv.notices || []).filter((n) => n.text !== msg).map((n) => `<button class="db-msg" data-info="${k}"><span class="db-ic">${ICON.alert}</span><span>${esc(n.text)}</span><span class="db-chev">›</span></button>`).join('')}
     ${msg ? `<button class="db-msg x-note ${note.red ? '' : 'warn'}" data-info="${k}"><span class="x-ni" aria-hidden="true">!</span><span>${esc(msg)}</span><span class="db-chev">›</span></button>` : ''}

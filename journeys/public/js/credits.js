@@ -1,23 +1,24 @@
 // The footer credits only the sources of what's on screen (each licence asks for its credit where its data is
 // shown). The full list is on the privacy page, under Data sources.
 const OP = { LE: 'Greater Anglia', EM: 'Transport UK East Midlands Limited', LM: 'West Midlands Trains', TP: 'TransPennine Express', SE: 'Southeastern', GW: 'GWR', SW: 'South Western Railway', TL: 'GTR', SN: 'GTR', GN: 'GTR', GX: 'GTR', ME: 'Merseyrail', NT: 'Northern', CC: 'c2c' };
-const RAIL = '.bd-row, .hm-deps li:not(.na), .db-stop, li.conn, .hm-trip, .jl, .jp-saved li, .db-coachpage, [data-map="train"], [data-map="journey"]';
+const RAIL = '.bd-row, .db-calls, .hm-deps li:not(.na), .db-stop, li.conn, .hm-trip, .jl, .jp-saved li, .db-coachpage, [data-map="train"], [data-map="journey"]';
 const OGL = '<a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" target="_blank" rel="noopener">Open Government Licence v3.0</a>';
-const LINKS = '<a href="/privacy.html#sources">Data sources</a>. Open source on <a href="https://github.com/kieranleyland/trakz-journeys" target="_blank" rel="noopener">GitHub</a>. <a href="/privacy.html">Privacy</a>.';
+const LINKS = '<nav class="ft-links" aria-label="About"><a href="/privacy.html#sources">Data sources</a><a href="/privacy.html">Privacy</a><a href="https://github.com/kieranleyland/trakz-journeys" target="_blank" rel="noopener">GitHub</a></nav>';
 
 /** The credit lines for what's in `root` now. */
 export function creditsFor(root) {
   const out = [];
   const tags = new Set();
   root.querySelectorAll('[data-credit]').forEach((e) => e.dataset.credit.split(' ').forEach((t) => t && tags.add(t)));
-  if (root.querySelector(RAIL)) out.push(`Train times from National Rail and Network Rail via <a href="https://trakz.pages.dev/" target="_blank" rel="noopener">Trakz</a>. Contains public sector information licensed under the ${OGL}.`);
-  if (tags.has('tfl')) out.push('Tube: Powered by TfL Open Data.');
-  if (tags.has('transitous')) out.push('Buses and trams: <a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a>.');
+  if (root.querySelector(RAIL)) out.push('Train times: National Rail and Network Rail');
+  if (tags.has('tfl')) out.push('Tube: Powered by TfL Open Data');
+  if (tags.has('transitous')) out.push('Buses and trams: <a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a>');
   const names = (kind) => [...new Set([...tags].filter((t) => t.startsWith(`${kind}:`)).map((t) => OP[t.slice(kind.length + 1)]).filter(Boolean))];
   const coach = names('coach');
-  if (coach.length) out.push(`Formation and facilities: ${coach.join('; ')}.`);
+  if (coach.length) out.push(`Formation and facilities: ${coach.join(', ')}`);
   const load = names('load');
-  if (load.length) out.push(`Passenger counts: ${load.join('; ')}.`);
+  if (load.length) out.push(`Passenger counts: ${load.join(', ')}`);
+  if (root.querySelector(RAIL)) out.push(`Contains public sector information licensed under the ${OGL}`);
   return out;
 }
 
@@ -29,7 +30,7 @@ export function watchCredits() {
   let queued = false;
   const update = () => {
     queued = false;
-    const html = ['Trakz Journeys.', ...creditsFor(main), LINKS].join(' ');
+    const html = creditsFor(main).map((c) => `<p>${c}</p>`).join('') + LINKS;
     if (foot.innerHTML !== html) foot.innerHTML = html;
   };
   new MutationObserver((list) => {

@@ -257,12 +257,12 @@ private fun Calls(ol: WEl) {
             val below = if (i >= lastStop) Color.Transparent else if (inB) tc else p.chipBd
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 10.dp, end = 10.dp)) {
                 // Times: timetabled, then live
-                Column(Modifier.width(98.dp).padding(vertical = 12.dp), verticalArrangement = Arrangement.Center) {
+                Column(Modifier.width(92.dp).padding(vertical = 12.dp), verticalArrangement = Arrangement.Center) {
                     li.child("db-times")?.els?.forEach { t ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             t.tagged("span")?.let { s ->
                                 val struck = s.has("struck") || s.has("x") || s.tag == "s"
-                                Text(s.text, style = text(15, if (mine) 800 else 400, 22).copy(textDecoration = if (struck) TextDecoration.LineThrough else null), color = if (mine) p.ink else p.sub, modifier = Modifier.width(46.dp))
+                                Text(s.text, style = text(15, if (mine) 800 else 400, 22).copy(textDecoration = if (struck) TextDecoration.LineThrough else null), color = if (mine) p.ink else p.sub, modifier = Modifier.width(44.dp), maxLines = 1, softWrap = false)
                             }
                             t.tagged("em")?.let { m ->
                                 val col = when { !ride -> p.sub; m.has("ok") -> p.ok; m.has("late") || m.has("bad") || m.has("warn") -> p.late; else -> p.ink }
@@ -272,7 +272,7 @@ private fun Calls(ol: WEl) {
                     }
                 }
                 // The line, with this stop's ring
-                Box(Modifier.width(24.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Box(Modifier.padding(horizontal = 6.dp).width(18.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     Column(Modifier.fillMaxHeight()) {
                         Box(Modifier.width(4.dp).weight(1f).background(above))
                         Box(Modifier.width(4.dp).weight(1f).background(below))
@@ -285,7 +285,7 @@ private fun Calls(ol: WEl) {
                     else if (hollow) Box(Modifier.size(12.dp).background(p.card, CircleShape).border(3.dp, ring, CircleShape))
                     else Box(Modifier.size(12.dp).background(ring, CircleShape))
                 }
-                Column(Modifier.weight(1f).padding(start = 6.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.Center) {
+                Column(Modifier.weight(1f).padding(top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val cn = li.child("db-cname")
                         val a = cn?.first { it.tag == "a" }
