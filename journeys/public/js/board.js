@@ -3,7 +3,7 @@
 // 30 seconds while Live is on.
 import { isLoco } from './fleet.js';
 import { state, emit } from './state.js';
-import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, toWall, ukOffsetMs, storage, MINOR_DELAY_MIN, MAJOR_DELAY_MIN } from './util.js';
+import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, toWall, ukOffsetMs, storage, MINOR_DELAY_MIN, MAJOR_DELAY_MIN, slide } from './util.js';
 import { isStop, ensurePlace } from './places.js';
 import { LINE_COLOURS, tflStatus } from './tfl.js';
 import { loadUsual, usualLoad } from './ops.js';
@@ -472,7 +472,7 @@ function bannersHtml() {
   }
   if (!out.length) return '';
   // One folded card for the station's notices, so the trains come first
-  return `<details class="bd-notes"><summary><span class="bd-notes-ic">${WARN_I}</span><span>${out.length} ${out.length === 1 ? 'notice' : 'notices'} for this station</span><span class="bd-notes-chev" aria-hidden="true"></span></summary>${out.join('')}</details>`;
+  return `<details class="bd-notes" ${b.notesOpen === b.crs ? 'open' : ''}><summary><span class="bd-notes-ic">${WARN_I}</span><span>${out.length} ${out.length === 1 ? 'notice' : 'notices'} for this station</span><span class="bd-notes-chev" aria-hidden="true"></span></summary>${out.join('')}</details>`;
 }
 
 /** The train still gets here and ends here: TRUST cancelled it from this station onwards, or Darwin cancels its
@@ -1030,19 +1030,27 @@ function wire(el) {
 }
 
 
+// The station's notices stay open while the board refreshes
+document.addEventListener('toggle', (e) => { if (e.target.matches?.('.bd-notes') && e.target.isConnected) b.notesOpen = e.target.open ? b.crs : null; }, true);
+
 // (i) beside a dividing train's destination: say why, without opening the train
 // (the same drawing as on the train's stops; the words until it's there, or where nothing says which part goes where)
 const splitOn = new Map(); // the rows showing it: key -> html
 splitOn.html = new Map();
 const splitHtml = (key) => (splitOn.has(key) ? `<div class="db-splitpanel">${splitOn.get(key)}</div>` : '');
-function drawSplits() {
-  document.querySelectorAll('.bd-row').forEach((row) => {
-    const m = row.querySelector('[data-row]');
-    if (!m) return;
-    row.querySelector('.db-splitpanel')?.remove();
-    m.insertAdjacentHTML('afterend', splitHtml(m.dataset.row));
-    m.querySelector('[data-split]')?.setAttribute('aria-expanded', String(splitOn.has(m.dataset.row)));
-  });
+/** Draws one row's panel again: opening, closing, or growing into the drawing. */
+function drawSplit(key) {
+  for (const m of document.querySelectorAll('.bd-row [data-row]')) {
+    if (m.dataset.row !== key) continue;
+    const old = m.parentElement.querySelector('.db-splitpanel:not(.going)');
+    const on = splitOn.has(key);
+    m.querySelector('[data-split]')?.setAttribute('aria-expanded', String(on));
+    if (!on) { if (old) { old.classList.add('going'); slide(old, false, { done: () => old.remove() }); } continue; }
+    const from = old?.getBoundingClientRect().height || 0;
+    m.parentElement.querySelectorAll('.db-splitpanel').forEach((x) => x.remove());
+    m.insertAdjacentHTML('afterend', splitHtml(key));
+    slide(m.nextElementSibling, true, { from });
+  }
 }
 async function splitDiagram(key) {
   const x = [...b.calls, ...b.others].find((y) => y.key === key);
@@ -1067,17 +1075,18 @@ const splitInfo = (e) => {
   const key = card.querySelector('[data-row]')?.dataset.row;
   if (!splitOn.delete(key)) {
     splitOn.set(key, splitOn.html.get(key) || `<p>${esc(i.dataset.split)}</p>`);
-    splitDiagram(key).then((h) => { if (h) splitOn.html.set(key, h); if (h && splitOn.has(key)) { splitOn.set(key, h); drawSplits(); } }).catch(() => {});
+    splitDiagram(key).then((h) => { if (h) splitOn.html.set(key, h); if (h && splitOn.has(key)) { splitOn.set(key, h); drawSplit(key); } }).catch(() => {});
   }
-  drawSplits();
+  drawSplit(key);
 };
 document.addEventListener('click', (e) => {
   const y = e.target.closest?.('[data-why]');
   if (!y) return;
   const w = y.closest('.bd-row')?.querySelector('.bd-why:not(.split)');
   if (!w) return;
-  w.hidden = !w.hidden;
-  y.setAttribute('aria-expanded', String(!w.hidden));
+  const on = y.getAttribute('aria-expanded') !== 'true';
+  y.setAttribute('aria-expanded', String(on));
+  if (on) { w.hidden = false; slide(w, true); } else slide(w, false, { done: () => { w.hidden = y.getAttribute('aria-expanded') !== 'true'; } });
 });
 document.addEventListener('click', splitInfo, true);
 document.addEventListener('keydown', splitInfo, true);

@@ -332,6 +332,12 @@ export function sheetFacts(atoc, fleetId) {
   return Object.entries({ w: 'wifi', a: 'ac', b: 'bike', p: 'power', u: 'usb' }).filter(([c]) => s.includes(`${c}Y`)).map(([, k]) => [k, SHEET_WORDS[k]]);
 }
 
+/** What the sheet says every class the operator runs has, for when the train's own class isn't known. */
+export function fleetWide(atoc) {
+  const all = Object.keys(SHEET[atoc] || {}).map((id) => sheetFacts(atoc, id));
+  return all.length ? all[0].filter(([k]) => all.every((f) => f.some(([x]) => x === k))) : [];
+}
+
 export const BIKE_POLICY = {
   VT: { req: true, text: 'Bikes: reservation required (free)' },
   HT: { req: true, text: 'Bikes: reservation required (free)' },

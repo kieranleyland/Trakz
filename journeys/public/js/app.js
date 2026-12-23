@@ -2,11 +2,14 @@
 import { isStop, ensurePlace } from './places.js';
 import { state, on, TRAKZ } from './state.js';
 import { getJSON } from './util.js';
+import { slideDetails } from './util.js';
 import { openRoute, setPage, modeBtn } from './route.js';
 import { openBoard, closeBoard } from './board.js';
 import { openLiveMap, closeLiveMap } from './livemap.js';
 import { watchCredits, fitMaps } from './credits.js';
 import { applyDesign, currentDesign, openDesigns, setMode, currentMode } from './designs.js';
+
+slideDetails();
 
 // Light / dark chosen on Trakz's live map comes across in the link (?mode=)
 {

@@ -3,7 +3,7 @@
 import { state, emit } from './state.js';
 import { setMode, currentMode, MODES as LOOKS } from './designs.js';
 import { profileOn, lastSynced, onProfileChange, syncNow, createProfile, linkCode, joinProfile, leaveProfile, deleteProfile } from './profile.js';
-import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, toWall, ukOffsetMs, getJSON } from './util.js';
+import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, toWall, ukOffsetMs, getJSON, slide } from './util.js';
 import { stationCalls, service, ttDates, dayAssoc, partKey, partDate } from './timetable.js';
 import { trustReason } from './reasons.js';
 import { directJourneys, changeJourneys, tubeJourneys, bestJourneys, extendJourneys, joinStops, journey, viaNoLater, setChangeTimes, changeTime, setTight } from './plan.js';
@@ -16,7 +16,7 @@ import { showMap as showMapWeb, parkMap, mapLines, trainNow } from './trainmap.j
 import { route as railRoute, meters } from './rail.js';
 import { openWhen, whenDialog } from './when.js';
 import { tripState as coreTripState, tripEvents, inLiveWindow as coreInLiveWindow, trainNotices } from './alertcore.js';
-import { FEAT_ICON, FEAT_NAME, fleetClass, coachLayout, avantiLetters, avantiFleetFor, gcLetters, htLetters, ga755, unitPlan, operatorFeats, tfwUnitFacts, BIKE_POLICY, isLoco, sheetFacts } from './fleet.js';
+import { FEAT_ICON, FEAT_NAME, fleetClass, coachLayout, avantiLetters, avantiFleetFor, gcLetters, htLetters, ga755, unitPlan, operatorFeats, tfwUnitFacts, BIKE_POLICY, isLoco, sheetFacts, fleetWide } from './fleet.js';
 import { loadGa, gaPlanned } from './ga.js';
 import { delayRepay } from './delayrepay.js';
 import { loadOps, wmtPlan, tpPlan, emrPlan, avtPlan, loadUsual, usualLoad } from './ops.js';
@@ -988,13 +988,18 @@ async function retimeLinks(j, minChange) {
 }
 
 /** Units of many trains at once (refreshed with the live times: a shorter train can be swapped in on the day). */
+// When the unit feed last failed to answer: not asked again for a minute, and the coach page says so
+let consistDown = 0;
+const consistOff = () => Date.now() - consistDown < 60_000;
 async function loadConsists(keys) {
+  if (consistOff()) return;
   const all = [...new Set(keys)].slice(0, 400);
   await Promise.all(Array.from({ length: Math.ceil(all.length / 100) }, async (_, i) => {
     const part = all.slice(i * 100, i * 100 + 100);
     try {
       const r = await fetch(`/api/consist?keys=${part.map(encodeURIComponent).join(',')}`);
-      if (!r.ok) return;
+      if (!r.ok) { consistDown = Date.now(); return; }
+      consistDown = 0;
       const d = await r.json();
       for (const k of part) route.consist.set(k, d[k] || null);
     } catch { /* offline: keep what we had */ }
@@ -1027,11 +1032,13 @@ export function shorterThanPlanned(cs, depW) {
 
 /** Units in a train (numbers, class, coaches, seats) from Trakz. */
 async function loadConsist(key) {
-  if (route.consist.has(key)) return;
+  if (route.consist.has(key) || consistOff()) return;
   try {
     const r = await fetch(`/api/consist?keys=${encodeURIComponent(key)}`);
-    route.consist.set(key, r.ok ? (await r.json())[key] || null : null);
-  } catch { route.consist.set(key, null); }
+    if (!r.ok) { consistDown = Date.now(); return; }
+    consistDown = 0;
+    route.consist.set(key, (await r.json())[key] || null);
+  } catch { consistDown = Date.now(); }
 }
 
 /** Live running data (actual times at each stop) for one train, for its journey information. */
@@ -3191,7 +3198,7 @@ function coachesHtml(l, lv, mine = false) {
     const iFrom = stops.findIndex((c) => c.crs === l.from);
     const iDiv = stops.findIndex((c, k) => k > iFrom && c.crs === dvRow[2]);
     const oKey = partKey(dvRow, date);
-    if (!route.consist.has(oKey)) loadConsists([oKey]).then(() => render()).catch(() => {});
+    if (!route.consist.has(oKey) && !consistOff()) loadConsists([oKey]).then(() => render()).catch(() => {});
     const have = new Set(units.map((u) => u[0]));
     const theirs = iFrom >= 0 && iDiv > iFrom ? (route.consist.get(oKey)?.segs?.[0]?.u || []).filter((u) => u[0] && !isLoco(u) && !have.has(u[0])) : [];
     for (const u of theirs) { units.push(u); extraCars += u[2] || 0; }
@@ -3217,10 +3224,12 @@ function coachesHtml(l, lv, mine = false) {
     return [c[0] === m[0] ? c[0] : '?', (c[1] > 0) === (m[1] > 0) ? c[1] : 0, (c[2] > 0) === (m[2] > 0) ? c[2] : 0, c[3] === m[3] ? c[3] : -1, c[4]];
   });
   const planCars = usePlan ? ga.units.flatMap(([, cars]) => mirror(cars)) : null;
+  // Asked and refused (not "nothing published"): say so
+  const down = consistDown && !cs ? '<p class="db-small pad">Unit numbers and some coach details are unavailable at the moment.</p>' : '';
   const notes = '';
   const top = `<div class="db-infotop"><p><b>${esc(l.dep.atoc || '')} ${esc(l.dep.hc || '')}</b> at stop <b>${esc(name(l.from))}</b></p>
     <div class="db-cohead">${lv.plat ? `<span class="db-pl ${lv.platChanged ? 'changed' : ''}">Pl. ${esc(lv.plat)}</span>` : '<span></span>'}<span class="db-small">${sv?.rf ? 'Reversed formation · ' : ''}Front of train on the left</span></div></div>`;
-  if (!n) return `${top}${notes}${emrNote}<p class="db-small pad">No coach information is published for this train yet. It usually appears about an hour before departure${l.dep.atoc ? '' : ''}.</p>`;
+  if (!n) return `${top}${notes}${emrNote}${down || '<p class="db-small pad">No coach information is published for this train yet. It usually appears about an hour before departure.</p>'}`;
   const coaches = fm.length ? (fm.length < n ? [...fm, ...Array.from({ length: n - fm.length }, (_, i) => [String(fm.length + i + 1), '?', null, null])] : fm) : planCars && planCars.length === n
     ? planCars.map(([c, , , toilet], i) => [String(i + 1), c, null, toilet === 2 ? 'Accessible' : toilet === 1 ? 'Standard' : toilet === 0 ? 'None' : null])
     : Array.from({ length: n }, (_, i) => [String(i + 1), '?', null, null]);
@@ -3379,7 +3388,7 @@ function coachesHtml(l, lv, mine = false) {
     if (tfwBike && !words.has('bike')) words.set('bike', tfwBike);
     if (!words.has('bike') && cs.some((x) => featsAt(x).includes('bike') || (coachEvery.get(x[0]) || []).some(([k]) => k === 'bike'))) words.set('bike', FEAT_NAME.bike);
     const keys = ICON_ORDER.filter((k) => words.has(k));
-    return keys.length ? `<span class="db-unitic">${keys.map((k) => `<span title="${esc(words.get(k))}" aria-label="${esc(words.get(k))}">${FEAT_ICON[k]}</span>`).join('')}</span>` : '';
+    return keys.length ? `<span class="db-unitic">${keys.map((k) => `<span data-k="${k}" title="${esc(words.get(k))}" aria-label="${esc(words.get(k))}">${FEAT_ICON[k]}</span>`).join('')}</span>` : '';
   };
   // Bikes: the timetable's reservation flag first, else what the operator says
   const bikeRes = facilities(svcC).some(([k]) => k === 'bike');
@@ -3388,12 +3397,12 @@ function coachesHtml(l, lv, mine = false) {
   const bikeNote = bikeText ? `<p class="db-small pad db-bikeres">${FEAT_ICON.bike}<span>${esc(bikeText)}.</span></p>` : '';
   const locoHtml = (u, end) => (u ? `<div class="db-unit db-locou ${end}" role="listitem" aria-label="Locomotive${u[0] ? ` ${esc(u[0])}` : ''} (not a passenger coach)"><div class="db-unitcars"><div class="db-loco" title="Locomotive"><span></span></div></div>${u[0] ? `<b class="db-unitno">${esc(u[0])}</b>` : ''}</div>` : '');
   const [locoL, locoR] = sv?.rf ? [locoEnds.rear, locoEnds.front] : [locoEnds.front, locoEnds.rear];
-  const strip = locoHtml(locoL, 'front') + groups.map((g) => `<div class="db-unit ${yours ? (yours(g) ? 'yours' : 'notyours') : ''}">${partFor ? `<span class="db-unitto">${esc(partFor(g))}</span>` : ''}
+  const strip = locoHtml(locoL, 'front') + groups.map((g) => `<div data-fleet="${esc(g.fleet || '')}" data-cars="${g.to - g.from}" class="db-unit ${yours ? (yours(g) ? 'yours' : 'notyours') : ''}">${partFor ? `<span class="db-unitto">${esc(partFor(g))}</span>` : ''}
       <div class="db-unitcars">${coaches.slice(g.from, g.to).map((x, k) => car(x, g.from + k)).join('')}</div>
       ${g.no ? `<b class="db-unitno">${esc(g.no)}</b>` : (usePlan || useTp) && g.fleet ? `<b class="db-unitno">Class ${esc(g.fleet)}</b>` : ''}
       ${unitIcons(g)}
     </div>`).join('') + locoHtml(locoR, 'rear');
-  const featLine = (icon, text, cls = '') => `<li class="${cls}"><span class="db-ic">${icon ? FEAT_ICON[icon] : ''}</span>${text}</li>`;
+  const featLine = (icon, text, cls = '') => `<li data-k="${icon || ''}" class="${cls}"><span class="db-ic">${icon ? FEAT_ICON[icon] : ''}</span>${text}</li>`;
   const known = Boolean(fm.length || planCars);
   const list = known || opEvery.length || coaches.some((x) => x[1] && x[1] !== '?') || coaches.some((x) => featsAt(x).length || hasToilet(x[3], x[4])) ? coaches.map(([num, c, load, toilet, status], i) => `
     <section class="db-carriage">
@@ -3414,7 +3423,7 @@ function coachesHtml(l, lv, mine = false) {
       </ul>
     </section>`).filter((h) => /<li/.test(h)).join('') : '';
   const tpNote = tpOk ? tpCapacityHtml(tpp, useTp) : emrNote;
-  return `${top}${yourNote}${divideNote}${shortNote}<div class="db-strip" role="list" aria-label="Coaches, front first">${strip}</div>${orderNote}${bikeNote}${notes}${tpNote}${usePlan ? '<p class="db-small pad">Planned formation from Greater Anglia.</p>' : ''}${list}`;
+  return `${top}${yourNote}${divideNote}${shortNote}<div class="db-strip" role="list" aria-label="Coaches, front first">${strip}</div>${down}${orderNote}${bikeNote}${notes}${tpNote}${usePlan ? '<p class="db-small pad">Planned formation from Greater Anglia.</p>' : ''}${list}`;
 }
 
 /** A train of a saved journey that is under way (from 15 min before it leaves until it arrives). */
@@ -3566,9 +3575,60 @@ function bindSplit(el, keyOf, redraw) {
     e.preventDefault(); e.stopPropagation();
     const key = keyOf(i);
     if (!key) return;
-    if (!splitOpen.delete(key)) splitOpen.add(key);
+    const panel = () => (el.querySelectorAll('.db-splitpanel').length === 1 ? el : el.querySelector(`[data-splitkey="${CSS.escape(key)}"]`)?.closest('.jl') || el).querySelector('.db-splitpanel');
+    if (splitOpen.delete(key)) { const p = panel(); if (p) slide(p, false, { done: () => redraw(i) }); else redraw(i); return; }
+    splitOpen.add(key);
     redraw(i);
+    slide(panel(), true);
   }));
+}
+/**
+ * What's on board, for the Information list: the timetable's facilities, then what the coach sequence knows of this
+ * train's coaches and units, then what the operator says of all its trains. Only what's known: [[icon, words, link]].
+ */
+function onBoardRows(l, lv, svc) {
+  if (isShip(l.dep) || l.dep.flags?.includes('B')) return facilities(svc).map(([k, t]) => [FAC_ICON[k], t]);
+  const atoc = l.dep.atoc;
+  const t = document.createElement('template');
+  t.innerHTML = coachesHtml(l, lv, false);
+  const got = new Map(); // feature -> words
+  const add = (k, words) => { if (words && !got.has(k)) got.set(k, words); };
+  const units = [...t.content.querySelectorAll('.db-unit[data-fleet]')];
+  const each = (w) => (units.length > 1 && /^(\d|One )/.test(w) ? `${w} (each unit)` : w);
+  for (const u of units) {
+    if (atoc === 'AW') for (const [k, w] of tfwUnitFacts(u.dataset.fleet, Number(u.dataset.cars))) add(k, each(w));
+    for (const x of u.querySelectorAll('.db-unitic [data-k]')) add(x.dataset.k, each(x.title));
+  }
+  // Per coach: where it is, when the coach has a letter
+  const seen = new Map();
+  for (const c of t.content.querySelectorAll('.db-carriage')) {
+    const letter = (c.querySelector('h3')?.textContent.match(/^Coach ([A-Z])$/) || [])[1];
+    for (const x of c.querySelectorAll('li[data-k]')) {
+      const k = x.dataset.k; const w = x.textContent.trim();
+      if (!k || k === 'busy') continue;
+      const kk = k === 'toilet' && /^Accessible/.test(w) ? 'atoilet' : k;
+      const at = seen.get(kk) || seen.set(kk, { words: [], coaches: [] }).get(kk);
+      at.words.push(w); if (letter) at.coaches.push(letter);
+    }
+  }
+  for (const [k, { words, coaches }] of seen) {
+    const w = words.find((x) => !/out of order/.test(x)) || words[0];
+    if (k === 'atoilet' && /accessible|universal/i.test(got.get('toilet') || '')) continue;
+    add(k, coaches.length === words.length && ['access', 'atoilet', 'quiet', 'buffet', 'shop'].includes(k) ? `${w} (coach${new Set(coaches).size > 1 ? 'es' : ''} ${[...new Set(coaches)].join(', ')})` : w);
+  }
+  // What holds for every train the operator runs
+  for (const [k, w] of [...operatorFeats(atoc).every, ...(unitPlan(atoc, '', 0)?.unit || []), ...fleetWide(atoc)]) add(k, w);
+  const tt = facilities(svc);
+  const out = tt.filter(([k]) => k !== 'bike').map(([k, w]) => [FAC_ICON[k], w]);
+  if (tt.some(([k]) => k === 'buffet')) got.delete('buffet');
+  const policy = tt.some(([k]) => k === 'bike') ? 'Bikes: reservation required on this train' : BIKE_POLICY[atoc]?.text;
+  if (policy) out.push([FEAT_ICON.bike, policy]);
+  // How many or where, unless it only repeats the line above
+  if (got.has('bike') && (!policy || !/^(Bike spaces|.*reservation required.*)$/i.test(got.get('bike')))) out.push([FEAT_ICON.bike, got.get('bike')]);
+  for (const k of ['access', 'atoilet', 'toilet', 'power', 'usb', 'wifi', 'ac', 'quiet', 'buffet', 'shop']) if (got.has(k)) out.push([FEAT_ICON[k], got.get(k)]);
+  const seat = atSeat(l, svc);
+  if (seat) out.push([FAC_ICON.buffet, 'Order food and drink to your seat', seat]);
+  return out;
 }
 function infoHtml(j, k) { return trainHtml(j, k, null).replace('<!--split-->', () => splitPanel(j, k)); }
 function trainHtml(j, k, tabAs) {
@@ -3772,11 +3832,10 @@ function trainHtml(j, k, tabAs) {
   const mainCol = `${top}
     <ol class="db-calls cat-${trainCat(l.dep)}">${rows}</ol>
     <button class="db-outline wide narrow-only" data-tab="map">${ICON.map}Show on map</button>
-    <section class="db-infos"><h3>Information</h3>
+    <section class="db-infos" data-credit="coach:${esc(l.dep.atoc || '')}"><h3>Information</h3>
       ${isShip(l.dep) ? `<p><span class="db-ic">${ICON.ferry}</span>Ferry crossing, listed in the rail timetable</p>` : `<p><span class="db-ic">${ICON.train}</span>Operator: ${esc(operatorName(l.dep.atoc))}</p>`}
-      <p><span class="db-ic">${ICON.info}</span>${isShip(l.dep) ? 'Sailing' : `Train ${esc(l.dep.hc || '')}`}, ${calls.length} stops from ${esc(calls[0]?.name || '')} to ${esc(calls.at(-1)?.name || '')}</p>
       ${l.dep.flags?.includes('B') ? `<p><span class="db-ic">${ICON.bus}</span>Rail replacement bus</p>` : ''}
-      ${facilities(svc).map(([k, t]) => `<p><span class="db-ic db-facic">${FAC_ICON[k]}</span>${esc(t)}</p>`).join('')}
+      ${onBoardRows(l, lv, svc).map(([icon, t, href]) => `<p><span class="db-ic db-facic">${icon}</span>${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(t)}</a>` : esc(t)}</p>`).join('')}
       <p><span class="db-ic">${ICON.map}</span><a href="#map/${encodeURIComponent(l.dep.uid)}/${l.dep.date}">This train on the live map</a></p>
     </section>`;
   return splitMap() ? `${head}<div class="db-split"><div class="db-main">${mainCol}</div><aside class="db-side"><div class="db-mapslot" data-map="train"></div></aside></div>` : head + mainCol;
@@ -4486,7 +4545,12 @@ function wireDetail(el, j) {
   el.querySelectorAll('[data-moretime]').forEach((b) => (b.onclick = () => moreTime(j, Number(b.dataset.moretime), b.dataset.moreout ? Number(b.dataset.moreout) : undefined)));
   el.querySelector('[data-act="results"]').onclick = backToList;
   el.querySelectorAll('[data-act="alts"]').forEach((b) => b.addEventListener('click', () => findAlternatives(j)));
-  el.querySelector('[data-act="althelp"]')?.addEventListener('click', () => { route.altHelp = !route.altHelp; render(); });
+  el.querySelector('[data-act="althelp"]')?.addEventListener('click', () => {
+    route.altHelp = !route.altHelp;
+    if (!route.altHelp) { slide(el.querySelector('.db-altpop'), false, { done: render }); return; }
+    render();
+    slide(el.querySelector('.db-altpop'), true);
+  });
   el.querySelector('[data-act="lt-refresh"]')?.addEventListener('click', () => refreshTrip(j).then(() => emit('toast', 'Live times updated')));
   el.querySelector('[data-act="lt-alerts"]')?.addEventListener('click', () => toggleAlerts(tripKey(j)));
   // Live tracking: open at the step you're on, and keep the times fresh while it's open

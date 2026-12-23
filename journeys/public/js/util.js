@@ -113,3 +113,34 @@ export const storage = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* unavailable */ } storage.onSet?.(k); },
   onSet: null, // profile sync listens here
 };
+
+/**
+ * Opens or closes a panel smoothly: from height `from` (or none) to its own, or down to `to`, then done().
+ * At once where it can't be seen (the app draws and moves its own), or when the device asks for less motion.
+ */
+export function slide(el, open, { from = 0, done = () => {} } = {}) {
+  const h = el?.getBoundingClientRect().height || 0;
+  if (!h || !el.animate || window.TrakzNative?.nativeTabs || matchMedia('(prefers-reduced-motion: reduce)').matches) { done(); return; }
+  const cs = getComputedStyle(el);
+  const shut = from ? { height: `${from}px` } : { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 };
+  const full = from ? { height: `${h}px` } : { height: `${h}px`, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, opacity: 1 };
+  for (const k of [shut, full]) { k.overflow = 'hidden'; k.boxSizing = 'border-box'; }
+  const a = el.animate(open ? [shut, full] : [full, shut], { duration: 260, easing: 'cubic-bezier(.2, 0, 0, 1)', fill: open ? 'none' : 'forwards' });
+  a.onfinish = () => { done(); a.cancel(); };
+  a.oncancel = null;
+}
+/** Every "show more" banner (<details>) opens and closes the same way. */
+export function slideDetails() {
+  document.addEventListener('click', (e) => {
+    const s = e.target.closest?.('summary');
+    const d = s?.parentElement;
+    if (d?.tagName !== 'DETAILS' || e.defaultPrevented) return;
+    e.preventDefault();
+    if (d.dataset.moving) return;
+    d.dataset.moving = '1';
+    const min = s.getBoundingClientRect().height;
+    const end = () => { delete d.dataset.moving; delete d.dataset.closing; };
+    if (!d.open) { d.open = true; slide(d, true, { from: min, done: end }); }
+    else { d.dataset.closing = '1'; slide(d, false, { from: min, done: () => { d.open = false; end(); } }); }
+  });
+}

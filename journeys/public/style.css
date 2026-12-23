@@ -2153,7 +2153,8 @@ html[data-design="lists"] .db-cpl { font: 600 13px/21px var(--font); color: var(
 .bd-notes-ic svg { width: 16px; height: 16px; display: block; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 .bd-notes > summary > span:nth-child(2) { flex: 1; }
 .bd-notes-chev { width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); margin: -4px 4px 0; }
-.bd-notes[open] .bd-notes-chev { transform: rotate(-135deg); margin-top: 4px; }
+.bd-notes-chev { transition: transform .26s cubic-bezier(.2, 0, 0, 1), margin .26s; }
+.bd-notes[open]:not([data-closing]) .bd-notes-chev { transform: rotate(-135deg); margin-top: 4px; }
 .bd-notes .bd-msg { margin: 0; border-radius: 0; background: none; padding: 8px 14px 10px; font: 400 13px/18px var(--font); border-top: 1px solid rgba(0,0,0,.08); }
 .bd-notes .bd-msg .db-ic { display: none; }
 html[data-design="lists"] .jl .db-stops.jl-stops { justify-self: start; }

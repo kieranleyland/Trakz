@@ -325,7 +325,7 @@ internal fun Notices(list: List<BoardNotice>) {
     val p = P
     var open by rememberSaveable { mutableStateOf(false) }
     val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, tween(200), label = "chev")
-    Column(Modifier.padding(12.dp, 0.dp, 12.dp, 10.dp).fillMaxWidth().background(p.amber).animateContentSize(tween(220))) {
+    Column(Modifier.padding(12.dp, 0.dp, 12.dp, 10.dp).fillMaxWidth().background(p.amber)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { open = !open }.padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -334,7 +334,7 @@ internal fun Notices(list: List<BoardNotice>) {
             Text("${list.size} ${if (list.size == 1) "notice" else "notices"} for this station", style = text(13, 600, 18), color = p.amberInk, modifier = Modifier.weight(1f))
             Icon(Icons.chevDown, null, tint = p.amberInk, modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = turn })
         }
-        if (open) list.forEach { n ->
+        AnimatedVisibility(open, enter = expandVertically(tween(240)) + fadeIn(tween(200)), exit = shrinkVertically(tween(200)) + fadeOut(tween(140))) { Column { list.forEach { n ->
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color.Black.copy(alpha = .08f)))
             Text(
                 buildAnnotatedString {
@@ -344,7 +344,7 @@ internal fun Notices(list: List<BoardNotice>) {
                 },
                 style = text(13, 400, 18), color = p.msgInk, modifier = Modifier.padding(14.dp, 8.dp, 14.dp, 10.dp),
             )
-        }
+        } } }
     }
 }
 
@@ -429,8 +429,10 @@ internal fun BoardCard(r: BoardRow, modifier: Modifier, onClick: () -> Unit) {
         }
         AnimatedVisibility(open && r.split != null, enter = expandVertically(tween(240)) + fadeIn(tween(200)), exit = shrinkVertically(tween(200)) + fadeOut(tween(140))) {
             // The words until the drawing is there, or where nothing says which part goes where
-            cards?.let { SplitPanel(it, Modifier.padding(14.dp, 0.dp, 14.dp, 14.dp)) }
-                ?: Text(r.split.orEmpty(), style = text(14, 500, 20), color = p.ink, modifier = Modifier.fillMaxWidth().padding(14.dp, 0.dp, 14.dp, 14.dp))
+            Column(Modifier.animateContentSize(tween(240))) {
+                cards?.let { SplitPanel(it, Modifier.padding(14.dp, 0.dp, 14.dp, 14.dp)) }
+                    ?: Text(r.split.orEmpty(), style = text(14, 500, 20), color = p.ink, modifier = Modifier.fillMaxWidth().padding(14.dp, 0.dp, 14.dp, 14.dp))
+            }
         }
         r.bands.forEachIndexed { i, b ->
             val nextNote = r.bands.getOrNull(i + 1)?.kind == "note"
@@ -461,7 +463,7 @@ internal fun BoardCard(r: BoardRow, modifier: Modifier, onClick: () -> Unit) {
                         Icon(Icons.info, "More about this", tint = p.bandInk, modifier = Modifier.size(20.dp))
                     }
                 }
-                if (more && b.more != null) Text(b.more, style = text(12, 400, 17), color = p.bandInk, modifier = Modifier.fillMaxWidth().background(p.whyBg).padding(14.dp, 10.dp, 14.dp, 12.dp))
+                AnimatedVisibility(more && b.more != null, enter = expandVertically(tween(240)) + fadeIn(tween(200)), exit = shrinkVertically(tween(200)) + fadeOut(tween(140))) { Text(b.more.orEmpty(), style = text(12, 400, 17), color = p.bandInk, modifier = Modifier.fillMaxWidth().background(p.whyBg).padding(14.dp, 10.dp, 14.dp, 12.dp)) }
             }
         }
     }
