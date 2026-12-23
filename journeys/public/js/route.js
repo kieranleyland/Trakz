@@ -2760,9 +2760,6 @@ function splitStrip(l, svc, x) {
   const end = svc?.calls?.filter((c) => !c.isPass).at(-1)?.name || l.dep.dest;
   const cells = [];
   for (const u of x.units) for (let i = 0; i < (u[2] || 0); i++) cells.push(x.keep.has(u[0]));
-  const range = (on) => { const n = cells.map((v, i) => (v === on ? i + 1 : 0)).filter(Boolean); return n.length && n.at(-1) - n[0] === n.length - 1 ? (n.length > 1 ? `${n[0]}–${n.at(-1)}` : `${n[0]}`) : ''; };
-  const goOn = range(true);
-  const off = range(false);
   // The train the detached units go on to form
   const gone = x.units.filter((u) => !x.keep.has(u[0])).map((u) => u[0]);
   let next = null;
@@ -2778,9 +2775,7 @@ function splitStrip(l, svc, x) {
   const part = (svc?.as || []).find(([k, , at]) => k === 'D' && at === x.crs);
   const partTo = part?.[3] || '';
   if (part) next = { key: partKey(part, tDate), uid: part[1], d: partDate(part, tDate) };
-  const parts = [{ range: goOn, to: end }, { range: off, to: partTo || 'detached here' }];
-  if (off && goOn && Number(off.split('–')[0]) < Number(goOn.split('–')[0])) parts.reverse();
-  return `<div class="db-divide">${DIVIDE_HEAD}${forkHtml(parts)}
+  return `<div class="db-divide">${DIVIDE_HEAD}${trainCut(cells, 'off', (on) => (on ? `to <b>${esc(end)}</b>` : partTo ? `to <b>${esc(partTo)}</b>` : 'detached here'))}
     ${next ? otherTrainHtml(next.key, next.uid, next.d, x.crs, '') : ''}
   </div>`;
 }
@@ -2792,14 +2787,12 @@ function joinStrip(l, svc, x) {
   for (const u of x.unitsAfter) for (let i = 0; i < (u[2] || 0); i++) cells.push(!had.has(u[0]));
   const range = (on) => { const n = cells.map((v, i) => (v === on ? i + 1 : 0)).filter(Boolean); return n.length && n.at(-1) - n[0] === n.length - 1 ? (n.length > 1 ? `${n[0]}–${n.at(-1)}` : `${n[0]}`) : ''; };
   const join = range(true);
-  const stay = range(false);
   // A timetabled join here: where the joining part comes from, and that train
   const tDate = String(l.dep.key).split('@')[1];
   const part = (svc?.as || []).find(([k, , at]) => k === 'J' && at === x.crs);
   const from = part?.[3] || '';
-  return `<div class="db-divide"><b>Train joins here</b>
-    
-    <p>${stay ? `<span class="ok">Coaches ${stay}</span> are already on this train.` : ''}${join ? `${stay ? '<br>' : ''}<span class="ok">Coaches ${join}</span> join${from ? ` from ${esc(from)}` : ' here'}.` : `${x.after - x.before} coaches join${from ? ` from ${esc(from)}` : ' here'}.`}<br><span class="mute">${x.after} coaches continue to ${esc(end)}.</span></p>
+  return `<div class="db-divide"><b>Train joins here</b>${trainCut(cells, 'new', (joins) => (!joins ? 'already on this train' : from ? `join from <b>${esc(from)}</b>` : 'join here'), true)}
+    <p class="mute">${x.after} carriages continue to ${esc(end)}.</p>
     ${part ? otherTrainHtml(partKey(part, tDate), part[1], partDate(part, tDate), x.crs, `Coaches ${join || ''} from`.replace('  ', ' '), true) : ''}
   </div>`;
 }
@@ -2830,7 +2823,21 @@ function assocHtml(svc) {
     return `<p class="db-msg static db-pat info"><span class="db-ic">${ICON.infoI}</span><span>${t}</span></p>`;
   }).join('');
 }
-/** Where a train divides: each part (front first) and where it goes; coach numbers only when the units say. */
+/**
+ * The train itself, front on the left, cut where it divides or joins: numbered carriages, with where each part goes
+ * under it. `cells` says for each carriage whether it stays (or, for a join, is new); `mark` is the class of the other
+ * part's carriages. The captions are <p>s in a db-fork, which app versions without the drawing show as a fork.
+ */
+function trainCut(cells, mark, words, marked = false) {
+  const runs = [];
+  cells.forEach((v, i) => { if (runs.at(-1)?.v === v) runs.at(-1).to = i + 1; else runs.push({ v, from: i + 1, to: i + 1 }); });
+  const n = (r) => r.to - r.from + 1;
+  return `<div class="db-fork db-cut" style="grid-template-columns:${runs.map((r) => `minmax(64px,${n(r)}fr)`).join(' ')}">
+    ${runs.map((r) => `<div class="db-coaches" aria-hidden="true">${Array.from({ length: n(r) }, (_, i) => `<i class="${r.v === marked ? mark : ''}">${r.from + i}</i>`).join('')}</div>`).join('')}
+    <div class="db-ends"><span>◀ Front</span><span>Rear</span></div>
+    ${runs.map((r) => `<p>${n(r) > 1 ? `Carriages ${r.from}\u2060–\u2060${r.to}` : `Carriage ${r.from}`} ${words(r.v)}</p>`).join('')}</div>`;
+}
+/** Where a train divides, when the units aren't known: each part (front first) and where it goes; coach numbers only when the units say. */
 function forkHtml(parts) {
   return `<div class="db-fork"><svg class="db-forksvg" viewBox="0 0 20 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 30H6C12 30 12 12 20 12M6 30C12 30 12 48 20 48"/></svg>
     ${parts.map((x) => `<p>${x.range ? `Carriages ${x.range}` : 'Part'} to <b>${esc(x.to)}</b></p>`).join('')}</div>`;

@@ -2954,3 +2954,13 @@ html[data-design="lists"] .db-calls li.fork.through::after { left: 105px; }
 html[data-design="lists"] .db-fline { left: 133px; }
 html[data-design="lists"] .db-fcurve { left: 105.2px; width: 31.6px; }
 html[data-design="lists"] .db-calls li.fork > .db-dot { height: auto; }
+/* The train where it divides or joins: its carriages, cut between the parts, each part's destination under it */
+.db-cut { display: grid; column-gap: 16px; padding-left: 0; }
+.db-cut .db-coaches { margin: 0; }
+.db-cut .db-coaches i { height: 24px; line-height: 24px; font-size: 11px; border-radius: 2px; }
+.db-cut .db-coaches i:first-child { border-radius: 2px; }
+.db-cut .db-coaches:first-child i:first-child { border-top-left-radius: 11px; }
+.db-cut .db-coaches i.off { line-height: 21px; }
+.db-cut .db-coaches i.new { line-height: 20px; }
+.db-cut .db-ends { grid-column: 1 / -1; }
+.db-cut p { padding: 6px 0 0; }

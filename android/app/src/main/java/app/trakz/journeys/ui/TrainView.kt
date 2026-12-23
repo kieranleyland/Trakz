@@ -403,6 +403,45 @@ private fun Carriage(e: WEl) {
 }
 
 
+/** The train where it divides or joins, front on the left: its carriages, cut between the parts, each part's destination under it. */
+@Composable
+private fun TrainCut(k: WEl) {
+    val p = P
+    val runs = k.els.filter { it.has("db-coaches") }
+    val words = k.els.filter { it.tag == "p" }
+    Column(Modifier.padding(top = 10.dp).fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            runs.forEachIndexed { r, run ->
+                Row(Modifier.weight(run.els.size.coerceAtLeast(1).toFloat()), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    run.els.forEachIndexed { i, c ->
+                        val shape = RoundedCornerShape(topStart = if (r == 0 && i == 0) 11.dp else 2.dp, topEnd = 2.dp, bottomEnd = 2.dp, bottomStart = 2.dp)
+                        val m = Modifier.weight(1f).height(24.dp)
+                        Box(
+                            when {
+                                // The part that leaves: dashed; the part that joins: outlined; the rest: solid
+                                c.has("off") -> m.drawBehind {
+                                    val sw = 1.5.dp.toPx()
+                                    drawRoundRect(p.sub, Offset(sw / 2, sw / 2), androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+                                        androidx.compose.ui.graphics.drawscope.Stroke(sw, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
+                                }
+                                c.has("new") -> m.border(2.dp, p.accent, shape)
+                                else -> m.background(p.accent, shape)
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(c.text, style = text(11, 700, 14), color = if (c.has("off")) p.sub else if (c.has("new")) p.accent else p.onAccent, maxLines = 1, softWrap = false) }
+                    }
+                }
+            }
+        }
+        Row(Modifier.padding(top = 3.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            k.child("db-ends")?.els?.forEach { Text(it.text, style = text(11, 500, 16), color = p.sub) }
+        }
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            words.forEachIndexed { i, w -> Text(inline(w), style = text(14, 500, 20), color = p.ink, modifier = Modifier.weight((runs.getOrNull(i)?.els?.size ?: 1).coerceAtLeast(1).toFloat())) }
+        }
+    }
+}
+
 /** Where a train divides or joins, as the site's card: tinted, an accent bar, the other part's stops and its own page. */
 @Composable
 private fun Divide(d: WEl) {
@@ -416,6 +455,7 @@ private fun Divide(d: WEl) {
                 when {
                     k.has("db-divh") -> Text(k.text, style = text(15, 700, 20).copy(textDecoration = TextDecoration.Underline), color = p.ink)
                     k.has("db-divsub") -> Text(k.text, style = text(14, 500, 20), color = p.sub, modifier = Modifier.padding(top = 2.dp))
+                    k.has("db-cut") -> TrainCut(k)
                     k.has("db-fork") -> Row(Modifier.padding(top = 10.dp).height(IntrinsicSize.Min)) {
                         // One line splitting in two: a part of the train for each row
                         androidx.compose.foundation.Canvas(Modifier.width(24.dp).fillMaxHeight()) {
