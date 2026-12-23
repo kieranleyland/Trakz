@@ -78,10 +78,13 @@ private fun inline(e: WEl, base: SpanStyle = SpanStyle(), bold: Color = Color.Un
                 is WText -> withStyle(st) { append(n.text) }
                 is WEl -> {
                     if (n.has("bd-beta")) { withStyle(st.merge(SpanStyle(fontWeight = FontWeight(600)))) { append(" Beta") }; return }
+                    // Ends short: the timetabled destination struck through in grey, where it ends now under it in red (as the board)
+                    if (n.has("dest-new")) { withStyle(st.merge(SpanStyle(color = p.late, fontWeight = FontWeight(600)))) { append("\n" + n.text.trim()) }; return }
                     if (n.has("bd-i")) return // the site's (i) button beside a name: not part of the text
                     val s2 = when {
                         n.tag == "b" || n.tag == "strong" -> st.merge(SpanStyle(fontWeight = FontWeight.Bold, color = bold))
                         n.tag == "a" -> st.merge(SpanStyle(color = p.accent))
+                        n.has("dest-cut") -> st.merge(SpanStyle(color = p.sub))
                         n.tag == "s" -> st.merge(SpanStyle(textDecoration = TextDecoration.LineThrough))
                         n.has("late") || n.has("bad") -> st.merge(SpanStyle(color = p.late))
                         n.has("ok") -> st.merge(SpanStyle(color = p.ok))

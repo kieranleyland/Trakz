@@ -2450,7 +2450,7 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
         <button class="db-stops jl-stops" data-stops="${k}" aria-expanded="${open}">${n === null ? 'Stops' : n ? `${n} stop${n === 1 ? '' : 's'}` : 'No stops'} · ${durMid(l.arr.arrW - l.dep.depW)}<span class="jl-caret ${open ? 'up' : ''}" aria-hidden="true"></span></button>
         ${open && !svc ? '<p class="db-small">Loading stops…</p>' : ''}
         ${lv.x ? '' : (() => { const p = legPattern(l); return p?.x ? '' : patternHtml(p); })()}
-        ${lv.x ? '' : lengthHtml(l, svc, true)}
+        ${lv.x ? '' : lengthHtml(l, svc)}
         ${facilitiesHtml(svc)}
         ${onBoard && atSeat(l, svc) ? `<a class="db-atseat" href="${atSeat(l, svc)}" target="_blank" rel="noopener">${FAC_ICON.buffet}<span>Order food and drink to your seat</span><span class="db-chev">↗</span></a>` : ''}
       </div>
@@ -2845,31 +2845,21 @@ function lengthWords(x, end) {
   const part = x.front === true ? `the front ${x.after}` : x.front === false ? `the rear ${x.after}` : `${x.after}`;
   return `Only ${part} of the ${x.before} coaches go on from ${name(x.crs)} to ${end}.${x.front === null ? ' Make sure you are in the right part: see Coach sequence.' : ''}`;
 }
-const lengthHtml = (l, svc, onlyIfRiding = false) => {
-  const end = svc?.calls?.filter((c) => !c.isPass).at(-1)?.name || l.dep.dest;
+const lengthHtml = (l, svc) => {
   const stops = svc?.calls?.filter((c) => !c.isPass && c.crs) || [];
   const toAt = stops.findIndex((c) => c.crs === l.to);
   return lengthChanges(l, svc)
-    // For a journey: only where it matters (the rider stays on past the station where it shortens)
-    .filter((x) => !onlyIfRiding || (x.after < x.before && stops.findIndex((c) => c.crs === x.crs) < toAt))
-    .map((x) => (onlyIfRiding ? `<p class="db-msg static db-pat info"><span class="db-ic">${ICON.alert}</span><span>${esc(lengthWords(x, name(l.to)))}</span></p>` : greyNote(esc(lengthWords(x, end))))).join('');
+    // Only where it matters (the rider stays on past the station where it shortens)
+    .filter((x) => x.after < x.before && stops.findIndex((c) => c.crs === x.crs) < toAt)
+    .map((x) => `<p class="db-msg static db-pat info"><span class="db-ic">${ICON.alert}</span><span>${esc(lengthWords(x, name(l.to)))}</span></p>`).join('');
 };
 /** Notes for a train that divides or joins (train view). */
-function assocHtml(svc, l) {
-  const end = svc?.calls?.filter((c) => !c.isPass).at(-1)?.name || '';
-  return (svc?.as || []).map((row) => {
-    const [k, , crs, other] = row;
-    const at = esc(name(crs));
-    if (k === 'D') {
-      const front = endHere('D', svc, route.svc.get(partKey(row, String(l.dep.key).split('@')[1])), crs);
-      const n = liveCounts(l, crs, svc.calls.filter((c) => !c.isPass).at(-1)?.crs);
-      const [a, z] = n && n[0] > n[1] ? [` ${n[1]}`, ` ${n[0] - n[1]}`] : [' part', ' part'];
-      if (front !== null) return greyNote(`Divides at ${at}: ${front ? `front${a} to ${esc(end)}, rear${z} to ${esc(other)}` : `front${z} to ${esc(other)}, rear${a} to ${esc(end)}`}`);
-      return greyNote(`Divides at ${at} into trains to ${esc(end)} and ${esc(other)}. Make sure you're in the right part`);
-    }
-    return greyNote(k === 'd' ? `Until ${at} this is part of the train from ${esc(other)}`
-      : k === 'J' ? `The train from ${esc(other)} joins this one at ${at}` : `Joins the train to ${esc(other)} at ${at}`);
-  }).join('');
+/** The banner for a train that divides or gains carriages: just that (the card at the station has the rest). */
+function changeHtml(svc, l) {
+  const cars = lengthChanges(l, svc);
+  const as = (svc?.as || []).map(([k]) => k.toUpperCase());
+  return [as.includes('D') || cars.some((x) => x.after < x.before) ? 'Train divides' : '',
+    as.includes('J') || cars.some((x) => x.after > x.before) ? 'Train gains carriages' : ''].filter(Boolean).map(greyNote).join('');
 }
 /**
  * The train itself, front on the left, cut where it divides or joins: numbered carriages, with where each part goes
@@ -3476,7 +3466,7 @@ const patternHtml = (p, tag = 'p') => (p ? `<${tag} class="db-msg static db-pat 
  *  struck through with the new one under it; else the destination as usual. */
 export function destHtml(orig, term, joins = false) {
   if (!term || (!term.here && term.name === orig)) return endsHtml(orig, joins);
-  return `<span class="dest-cut"><s>${esc(orig)}</s><span class="dest-new">${term.here ? 'Terminates here' : esc(term.name)}</span></span>`;
+  return `<span class="dest-cut"><s>${esc(orig)}</s><span class="dest-new"> ${term.here ? 'Terminates here' : esc(term.name)}</span></span>`;
 }
 
 export function endsHtml(text, joins = false) {
@@ -3578,7 +3568,7 @@ function infoHtml(j, k) {
     noteOf(legNote(l, lv), 'jd-note'),
     // Extra stops: grey (cancelled stops show on each stop below)
     pat && !pat.x && pat.added.length ? greyNote(`${patternLabel(pat)}: ${esc(patternWords(pat))} <small class="bd-beta" title="Worked out by comparing live data with the timetable">Beta</small>`) : '',
-    assocHtml(svc, l), lengthHtml(l, svc),
+    changeHtml(svc, l),
   ].join('');
   // The banners stay under the tabs as the stops scroll
   const topHtml = `${bands}${topIn ? `<div class="db-infotop">${topIn}</div>` : ''}`;
