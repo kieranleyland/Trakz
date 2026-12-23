@@ -16,7 +16,8 @@ import { showMap as showMapWeb, parkMap, mapLines, trainNow } from './trainmap.j
 import { route as railRoute, meters } from './rail.js';
 import { openWhen, whenDialog } from './when.js';
 import { tripState as coreTripState, tripEvents, inLiveWindow as coreInLiveWindow, trainNotices } from './alertcore.js';
-import { FEAT_ICON, FEAT_NAME, fleetClass, coachLayout, avantiLetters, avantiFleetFor, gcLetters, htLetters, ga755, unitPlan, operatorFeats, tfwUnitFacts, BIKE_POLICY, isLoco, sheetFacts, fleetWide } from './fleet.js';
+import { bikeRule } from './bikes.js';
+import { FEAT_ICON, FEAT_NAME, fleetClass, coachLayout, avantiLetters, avantiFleetFor, gcLetters, htLetters, ga755, unitPlan, operatorFeats, tfwUnitFacts, isLoco, sheetFacts, fleetWide } from './fleet.js';
 import { loadGa, gaPlanned } from './ga.js';
 import { delayRepay } from './delayrepay.js';
 import { loadOps, wmtPlan, tpPlan, emrPlan, avtPlan, loadUsual, usualLoad } from './ops.js';
@@ -3393,13 +3394,13 @@ function coachesHtml(l, lv, mine = false) {
     const tfwBike = l.dep.atoc === 'AW' ? tfwUnitFacts(g.fleet, g.to - g.from).find(([k]) => k === 'bike')?.[1] : null;
     if (tfwBike && !words.has('bike')) words.set('bike', tfwBike);
     if (!words.has('bike') && cs.some((x) => featsAt(x).includes('bike') || (coachEvery.get(x[0]) || []).some(([k]) => k === 'bike'))) words.set('bike', FEAT_NAME.bike);
-    const keys = ICON_ORDER.filter((k) => words.has(k));
+    const keys = ICON_ORDER.filter((k) => words.has(k) && !(k === 'bike' && bikes?.no));
     return keys.length ? `<span class="db-unitic">${keys.map((k) => `<span data-k="${k}" title="${esc(words.get(k))}" aria-label="${esc(words.get(k))}">${FEAT_ICON[k]}</span>`).join('')}</span>` : '';
   };
   // Bikes: the timetable's reservation flag first, else what the operator says
-  const bikeRes = facilities(svcC).some(([k]) => k === 'bike');
-  const policy = BIKE_POLICY[l.dep.atoc];
-  const bikeText = bikeRes ? 'Bikes: reservation required on this train' : policy?.text || '';
+  const bikes = bikesOn(l, svcC);
+  const bikeRes = /required/.test(bikes?.res || '');
+  const bikeText = [bikes?.text, bikes?.res].filter(Boolean).join('. ');
   const bikeNote = bikeText ? `<p class="db-small pad db-bikeres">${FEAT_ICON.bike}<span>${esc(bikeText)}.</span></p>` : '';
   const locoHtml = (u, end) => (u ? `<div class="db-unit db-locou ${end}" role="listitem" aria-label="Locomotive${u[0] ? ` ${esc(u[0])}` : ''} (not a passenger coach)"><div class="db-unitcars"><div class="db-loco" title="Locomotive"><span></span></div></div>${u[0] ? `<b class="db-unitno">${esc(u[0])}</b>` : ''}</div>` : '');
   const [locoL, locoR] = sv?.rf ? [locoEnds.rear, locoEnds.front] : [locoEnds.front, locoEnds.rear];
@@ -3422,7 +3423,7 @@ function coachesHtml(l, lv, mine = false) {
         ${featsAt([num, c, load, toilet]).includes('buffet') ? featLine('buffet', 'Café bar') : ''}
         ${featsAt([num, c, load, toilet]).includes('shop') ? featLine('shop', 'Shop') : ''}
         ${featsAt([num, c, load, toilet]).includes('quiet') ? featLine('quiet', l.dep.atoc === 'VT' ? 'Quiet coach' : 'Quieter coach') : ''}
-        ${featsAt([num, c, load, toilet]).includes('bike') ? featLine('bike', bikeRes || policy?.req ? 'Bike spaces (reservation required)' : 'Bike spaces') : ''}
+        ${!bikes?.no && featsAt([num, c, load, toilet]).includes('bike') ? featLine('bike', bikeRes ? 'Bike spaces (reservation required)' : 'Bike spaces') : ''}
         ${hasToilet(toilet, status) || featsAt([num, c, load, toilet]).includes('atoilet') ? featLine('toilet', `${/access/i.test(toilet || '') || featsAt([num, c, load, toilet]).includes('atoilet') ? 'Accessible toilet' : 'Toilet'}${/^NotInService$/i.test(status || '') ? ' <span class="late">(out of order)</span>' : ''}`) : ''}
         ${(coachEvery.get(num) || []).filter(([k]) => !UNIT_FEATS.includes(k) && k !== 'bike').map(([k, t]) => featLine(k, esc(t))).join('')}
         ${load !== null && load !== undefined ? featLine('busy', `<span class="${loadCls(load)}">${loadText(load)}</span>&nbsp;<small class="db-small">(${load}% full)</small>`) : ''}
@@ -3592,6 +3593,12 @@ function bindSplit(el, keyOf, redraw) {
  * What's on board, for the Information list: the timetable's facilities, then what the coach sequence knows of this
  * train's coaches and units, then what the operator says of all its trains. Only what's known: [[icon, words, link]].
  */
+function bikesOn(l, svc) {
+  const rule = bikeRule(l.dep.atoc, (svc?.calls || []).filter((c) => !c.isPass && c.crs), l.from, l.to);
+  // The timetable's own flag for this train wins
+  if (facilities(svc).some(([k]) => k === 'bike') && !rule?.no) return { no: false, text: rule?.text && !/if there's space/.test(rule.text) ? rule.text : 'Bikes allowed on this train', res: 'Bike reservation required' };
+  return rule;
+}
 function onBoardRows(l, lv, svc) {
   if (isShip(l.dep) || l.dep.flags?.includes('B')) return facilities(svc).map(([k, t]) => [FAC_ICON[k], t]);
   const atoc = l.dep.atoc;
@@ -3627,10 +3634,11 @@ function onBoardRows(l, lv, svc) {
   const tt = facilities(svc);
   const out = tt.filter(([k]) => k !== 'bike').map(([k, w]) => [FAC_ICON[k], w]);
   if (tt.some(([k]) => k === 'buffet')) got.delete('buffet');
-  const policy = tt.some(([k]) => k === 'bike') ? 'Bikes: reservation required on this train' : BIKE_POLICY[atoc]?.text;
-  if (policy) out.push([FEAT_ICON.bike, policy]);
-  // How many or where, unless it only repeats the line above
-  if (got.has('bike') && (!policy || !/^(Bike spaces|.*reservation required.*)$/i.test(got.get('bike')))) out.push([FEAT_ICON.bike, got.get('bike')]);
+  // Bikes: allowed on this train or not, the reservation, then how many or where (never where they aren't allowed)
+  const bike = bikesOn(l, svc);
+  if (bike?.text) out.push([FEAT_ICON.bike, bike.text]);
+  if (bike?.res) out.push([FEAT_ICON.bike, bike.res]);
+  if (got.has('bike') && !bike?.no) out.push([FEAT_ICON.bike, got.get('bike').replace(/ \((reservation required)\)/, '').replace(/^(\d+) reservable /, '$1 ')]);
   for (const k of ['access', 'atoilet', 'toilet', 'power', 'usb', 'wifi', 'ac', 'quiet', 'buffet', 'shop']) if (got.has(k)) out.push([FEAT_ICON[k], got.get(k)]);
   const seat = atSeat(l, svc);
   if (seat) out.push([FAC_ICON.buffet, 'Order food and drink to your seat', seat]);

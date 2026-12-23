@@ -312,13 +312,6 @@ export function unitPlan(atoc, fleetId, cars) {
   return { pos: p?.pos || {}, cls: p?.cls || {}, every, unit: f.unit };
 }
 
-// Bikes, as each operator states it (December 2026): req true = reservation required, false = turn up and go.
-//   Avanti ("bike reservations are mandatory but free of charge"), Hull Trains ("must reserve a space in advance"),
-//   TransPennine Express ("you'll need a reservation"), Grand Central ("two reservable bike spaces"), GWR (reservation
-//   at peak times to and from Paddington, otherwise first come, first served), SWR (first come, first served; London
-//   Waterloo to Salisbury and Exeter needs a reservation), Chiltern ("we do not offer bicycle reservations"),
-//   Thameslink, Southern and Great Northern ("no need to pre-book"; no non-folding bikes on peak-hour trains),
-//   Southeastern ("you don't need to book in advance"), c2c ("reservations are not required"), Lumo (only folding bikes).
 // From the Train facilities sheet (filled in by hand, December 2026). Per operator and class: w wifi, a air
 // conditioning, b bike spaces, p plug sockets, u USB, r restaurant car; Y yes, N no, absent unknown.
 const SHEET = {"VT":{"390":"wYaYrY","805":"wYaYpYuYrY","807":"wYaYpYuYrY","221":"aYrY"},"CC":{"357":"aYrN","720":"aYrN"},"CS":{"MK5":"aYrN"},"CH":{"165":"uN","168":"uN","MK3":"aYrN"},"XC":{"170":"aYrN","220":"aYrN","221":"aYrN"},"EM":{"158":"aYrN","170":"aYrN","360":"aYrN","810":"aYrN"},"XR":{"345":"aYrN"},"GC":{"180":"aYbYrN","221":"aYbYrN"},"GN":{"387":"aYpYrN","717":"aYpYrN"},"LE":{"720":"wYaYbYpYuNrN","745/0":"wYaYbYpYuNrY","745/1":"wYaYbYpYuNrN","745":"wYaYbYpYuN","755":"wYaYbYpYuNrN"},"GW":{"800":"aYrN","802":"aYrN","387":"aYrN","165":"aYrN","166":"aYrN","158":"aYrN","150":"aNrN"},"GX":{"387":"aYrN"},"HX":{"387":"aYrN"},"HT":{"802":"aYrN"},"GR":{"800":"aYrY","801":"aYrY","91":"aYrY","MK4":"aYrY"},"LM":{"139":"aNrN","172":"aYrN","196":"aYrN","323":"aNrN","350":"aYrN","730":"aYrN"},"LO":{"378":"aYrN","710":"aYrN"},"LD":{"803":"aYbNpYuYrN"},"ME":{"777":"aYrN"},"NT":{"150":"aNrN","155":"aNrN","156":"aNrN","158":"aYrN","170":"aYrN","195":"aYrN","323":"aNrN","331":"aYrN","333":"aYrN"},"SR":{"156":"aNrN","158":"aYrN","170":"aYrN","318":"aNrN","320":"aNrN","334":"aYrN","380":"aYrN","385":"aYrN","43":"aYrN"},"SE":{"375":"aYrN","376":"aNrN","377":"aYrN","395":"aYrN","465":"aNrN","466":"aNrN","707":"aYrN"},"SN":{"171":"aYrN","377":"aYrN"},"SW":{"159":"aYbYrN","158":"aYrN","444":"aYbYrN","450":"wYaYbYrN","458":"aYrN","484":"aNpYrN","701":"wYaYbYrN"},"TL":{"700":"aYrN"},"AW":{"150":"aNrN","153":"aNrN","158":"aYrN","197":"aYrN","230":"aNrN","231":"aYrN","756":"aYrN","398":"aYrN","MK4":"aYrY"},"TP":{"185":"wYaYbYpYrN","397":"wYaYbYpYrN","802":"wYaYbYpYrN"}};
@@ -337,20 +330,6 @@ export function fleetWide(atoc) {
   const all = Object.keys(SHEET[atoc] || {}).map((id) => sheetFacts(atoc, id));
   return all.length ? all[0].filter(([k]) => all.every((f) => f.some(([x]) => x === k))) : [];
 }
-
-export const BIKE_POLICY = {
-  VT: { req: true, text: 'Bikes: reservation required (free)' },
-  HT: { req: true, text: 'Bikes: reservation required (free)' },
-  TP: { req: true, text: 'Bikes: reservation required' },
-  GC: { req: true, text: 'Bikes: reservation required (2 spaces)' },
-  GW: { req: null, text: 'Bikes: reservation required at peak times to and from London Paddington, otherwise first come, first served' },
-  SW: { req: false, text: 'Bikes: no reservation needed, first come, first served (London Waterloo to Salisbury and Exeter: reservation required)' },
-  CH: { req: false, text: 'Bikes: no reservation needed, first come, first served (not on the busiest peak trains)' },
-  ...Object.fromEntries(['TL', 'SN', 'GN'].map((op) => [op, { req: false, text: 'Bikes: no reservation needed (no non-folding bikes on peak-hour trains)' }])),
-  SE: { req: false, text: 'Bikes: no reservation needed, first come, first served' },
-  CC: { req: false, text: 'Bikes: no reservation needed' },
-  LD: { req: null, text: 'Bikes: only folding bikes can be taken on board' },
-};
 
 // Whole operator, as the operator states it. Greater Anglia: "All trains have air conditioning, wifi, power sockets,
 // bicycle space, disabled access and toilets." Only what every coach has is shown (the rest isn't placed by coach).
