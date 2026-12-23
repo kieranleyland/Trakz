@@ -1352,10 +1352,11 @@ function formHtml() {
   }
   return `
     <div class="jp-form bd-form jp-dbform">
-      ${opt('when', F_CAL, 'Date/Time', when)}
-      
-      ${opt('opts', F_SLIDERS, 'Options', optsText)}
-      ${quickToggles(o)}
+      <div class="bd-group jp-group">
+        ${opt('when', F_CAL, 'Date/Time', when)}
+        ${opt('opts', F_SLIDERS, 'Options', optsText)}
+        ${quickToggles(o)}
+      </div>
       <button type="button" class="jp-dbgo" data-act="go">Search</button>
     </div>`;
 }
@@ -1366,12 +1367,17 @@ const QUICK = [
   ['viable', 'Viable connections only', 'Shows only connections with nothing cancelled and no change that delays put at risk, based on live running information.'],
   ['direct', 'Direct services', 'Shows only trains that go all the way without a change.'],
 ];
+const Q_ICON = {
+  fastest: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>',
+  viable: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16 9.5"/></svg>',
+  direct: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6"/></svg>',
+};
 function quickToggles(o) {
   // Fastest connections, Means of transport, Viable connections, Direct services (the rest is under Options)
-  const modesRow = `<div class="jp-qrow"><button type="button" class="jp-qlink" data-optdirect="modes"><span class="jp-qlabel">Means of transport</span><b>${esc(modesText())}</b><span class="bd-chev">${F_CHEV}</span></button></div>`;
+  const modesRow = `<div class="jp-qrow"><button type="button" class="jp-qlink" data-optdirect="modes"><span class="bd-oi">${ICON.train}</span><span class="jp-qlabel">Means of transport</span><b>${esc(modesText())}</b><span class="bd-chev">${F_CHEV}</span></button></div>`;
   return `<div class="jp-quick">${QUICK.map(([k, label, help], i) => {
     const on = k === 'fastest' ? o.fastest !== false : !!o[k];
-    return `<div class="jp-qrow"><label class="bd-tog jp-qtog"><input type="checkbox" role="switch" data-qopt="${k}" ${on ? 'checked' : ''}><span class="jp-qlabel">${label}</span><span class="sw" aria-hidden="true"></span></label><button type="button" class="jp-qi" data-qi="${k}" aria-expanded="${route.qInfo === k}" aria-label="About ${label}" title="What does this mean?">i</button></div>${route.qInfo === k ? `<p class="jp-qtip">${help}</p>` : ''}${i === 0 ? modesRow : ''}`;
+    return `<div class="jp-qrow"><label class="bd-tog jp-qtog"><input type="checkbox" role="switch" data-qopt="${k}" ${on ? 'checked' : ''}><span class="bd-oi">${Q_ICON[k]}</span><span class="jp-qlabel">${label}</span><span class="sw" aria-hidden="true"></span></label><button type="button" class="jp-qi" data-qi="${k}" aria-expanded="${route.qInfo === k}" aria-label="About ${label}" title="What does this mean?"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.5"/></svg></button></div>${route.qInfo === k ? `<p class="jp-qtip">${help}</p>` : ''}${i === 0 ? modesRow : ''}`;
   }).join('')}</div>`;
 }
 
@@ -1870,8 +1876,8 @@ function tripsHtml() {
   const trips = savedTrips();
   const now = wallNow();
   return `
-    <header class="db-head"><a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><div class="db-titles"><h2>Saved journeys</h2></div></header><p class="pg-sub">${profileOn() ? 'Synced with your profile' : 'Saved on this device'}</p>
-    ${trips.length ? savedGroups(trips, now) : '<p class="jp-empty">No saved journeys yet. Open a connection and tap the bookmark to save it here.</p>'}
+    <header class="db-head"><a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><div class="db-titles"><h2>Saved journeys</h2></div></header>
+    ${trips.length ? savedGroups(trips, now) : '<p class="jp-empty">No saved journeys yet. Open a connection and tap Save journey to keep it here.</p>'}
     ${route.undoTrip ? '<div class="jp-undo" role="status"><span>Journey removed</span><button type="button" data-act="undo-unsave">Undo</button></div>' : ''}`;
 }
 
@@ -1949,7 +1955,7 @@ const GEAR_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="
 function settingsHtml() {
   const mode = currentMode();
   return `
-    <header class="db-head"><a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><div class="db-titles"><h2>Settings</h2></div></header><p class="pg-sub">Saved on this device</p>
+    <header class="db-head"><a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><div class="db-titles"><h2>Settings</h2></div></header>
     ${profileHtml()}
     <div class="jp-watch"><b>Appearance</b><span>Auto follows your phone's light or dark setting.</span>
       <div class="st-modes" role="radiogroup" aria-label="Appearance">${LOOKS.map(([m, label]) => `<button type="button" role="radio" aria-checked="${mode === m}" data-mode-pick="${m}">${label}</button>`).join('')}</div></div>
@@ -4974,8 +4980,10 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
         const top = pcs.alignItems === 'center' ? r.top + (r.height - h) / 2 : r.top + n(pcs.paddingTop);
         return box(e, cs, { left, top, width: w, height: h }, base);
       }
-      const left = cs.left !== 'auto' ? r.left + n(cs.left) : r.right - n(cs.right) - w;
-      const top = cs.top !== 'auto' ? r.top + n(cs.top) : r.bottom - n(cs.bottom) - h;
+      // Moved along (a switch's knob when it's on)
+      const mv = /^matrix\(1, 0, 0, 1, ([-\d.]+), ([-\d.]+)\)$/.exec(cs.transform);
+      const left = (cs.left !== 'auto' ? r.left + n(cs.left) : r.right - n(cs.right) - w) + (mv ? Number(mv[1]) : 0);
+      const top = (cs.top !== 'auto' ? r.top + n(cs.top) : r.bottom - n(cs.bottom) - h) + (mv ? Number(mv[2]) : 0);
       return box(e, cs, { left, top, width: w || r.width - n(cs.left) - n(cs.right), height: h || r.height - n(cs.top) - n(cs.bottom) }, base);
     };
     const svgPaint = (svg, r, base) => {
@@ -5036,7 +5044,8 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
           const x2 = Math.max(...rects.map((q) => q.right)), y2 = Math.max(...rects.map((q) => q.bottom));
           const txt = cs.whiteSpace.startsWith('pre') ? t : t.replace(/\s+/g, ' ');
           const tt = cs.textTransform === 'uppercase' ? txt.toUpperCase() : txt;
-          const ell = cs.textOverflow === 'ellipsis' ? n(r.right - n(cs.paddingRight) - x1) : 0;
+          // Only text that's really cut off gets a width to be cut at (the app's own letters can be a hair wider)
+          const ell = cs.textOverflow === 'ellipsis' && e.scrollWidth > e.clientWidth ? n(r.right - n(cs.paddingRight) - x1) : 0;
           const run = (str, q1, q2, l) => ({ mw: ell, t: str, x: n(q1.x - nb.x), y: n(q1.y - nb.y), w: n(q2.x - q1.x), h: n(q2.y - q1.y), l, f: font(cs), col: cs.color, dec: cs.textDecorationLine !== 'none' ? cs.textDecorationLine : null, al: cs.textAlign });
           if (rects.length > 1 && !cs.whiteSpace.startsWith('pre') && cs.textTransform !== 'uppercase') {
             // Wrapped text: one run per line, each where the browser put it (a line can start after a link)
@@ -5088,6 +5097,8 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     void base;
     return { bg: getComputedStyle(document.body).backgroundColor, root: out, h: n(root.scrollHeight), w: n(rr.width), sy: n(sy), vh: window.innerHeight, lay, dark: document.documentElement.dataset.theme === 'dark' };
   };
+  // The app paints a switch as it ends up, not on its way there
+  document.head.append(Object.assign(document.createElement('style'), { textContent: '.sw::after { transition: none !important; }' }));
   window.trakzApp = {
     run(id, fn, args) {
       Promise.resolve().then(() => api[fn](...(args || [])))

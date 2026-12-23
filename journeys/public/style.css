@@ -2991,3 +2991,25 @@ html[data-theme="dark"] .jd-band.info .x-ni { background: #DADDE1; color: #2A2E3
 .db-splitpanel .db-divide + .db-splitat { margin-top: 14px; }
 .bd-row .db-splitpanel { padding-top: 0; }
 .jl .db-splitpanel { padding: 4px 0 12px; background: none; }
+/* Planner search form: the same grouped rows as Departures' Date/Time and Filter */
+.jp-group .jp-quick { display: contents; }
+.jp-group .jp-qrow { position: relative; min-height: 44px; gap: 0; padding: 0 0 0 12px; border-bottom: 0; }
+.jp-group .bd-opt { position: relative; }
+.jp-group .bd-opt + .bd-opt { background: none; }
+.jp-group .jp-qrow::before, .jp-group .bd-opt + .bd-opt::before { content: ''; position: absolute; left: 38px; right: 0; top: 0; height: 1px; background: var(--line2, var(--md-outline-variant)); }
+.jp-group .jp-qtog, .jp-group .jp-qlink { min-height: 44px; gap: 10px; font: 600 14px/20px var(--font) !important; }
+.jp-group .jp-qlink { padding-right: 8px; }
+.jp-group .jp-qlink b { font: 500 14px/20px var(--font); color: var(--sub2, var(--md-on-surface-variant)); }
+.jp-group .bd-oi, .jp-group .bd-chev { flex: none; }
+.jp-group .jp-qi { width: 36px; height: 44px; border: 0; border-radius: 0; background: none; color: var(--sub2, var(--md-on-surface-variant)); }
+.jp-group .jp-qi[aria-expanded="true"] { background: none; color: var(--md-on-surface); }
+.jp-group .jp-qi svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.jp-group .jp-qtip { margin: 0; padding: 0 14px 12px 38px; font: 400 13px/18px var(--font); }
+.jp-dbgo { height: 48px; margin-top: 12px; background: var(--accent); color: var(--accent-ink); font: 700 15px/1 var(--font); }
+.jp-h:has(+ .jp-recent) { font: 700 16px/22px var(--font); letter-spacing: 0; text-transform: none; color: var(--md-on-surface); }
+.db-head + .jp-empty { margin-top: 24px; }
+/* Settings: the code row only after "I have a code", with its button inside the card */
+.pf-join[hidden] { display: none; }
+.pf-join label { min-width: 0; }
+.pf-join input { width: 100%; min-width: 0; }
+.pf-join button { flex: none; }
