@@ -2437,8 +2437,9 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
   return `<section class="db-leg jl cat-${trainCat(l.dep)}">
     <div class="jl-head">
       <span class="db-badge jl-badge cat-${trainCat(l.dep)}">${esc(svcName(l.dep))}</span>
-      <div class="jl-titles"><p class="jl-title">${esc(svcOp(l.dep))}${bus ? ' rail replacement bus' : ''}</p><p class="jl-to">to ${destHtml(lv.x || terminates(route.live[liveKey(l)]?.s) ? l.dep.dest : withPartEnds(l, l.dep.dest), lv.x ? null : terminates(route.live[liveKey(l)]?.s))}</p>${b ? `<p class="jl-sub">${occIcons(b)}<span>${OCC[b.level]}</span></p>` : ''}</div>
+      <div class="jl-titles"><p class="jl-title">${esc(svcOp(l.dep))}${bus ? ' rail replacement bus' : ''}</p><p class="jl-to" data-splitkey="${esc(l.dep.key)}">to ${destHtml(lv.x || terminates(route.live[liveKey(l)]?.s) ? l.dep.dest : withPartEnds(l, l.dep.dest), lv.x ? null : terminates(route.live[liveKey(l)]?.s))}</p>${b ? `<p class="jl-sub">${occIcons(b)}<span>${OCC[b.level]}</span></p>` : ''}</div>
     </div>
+    ${splitPanel(j, k)}
     ${(lv.notices || []).filter((n) => n.text !== msg).map((n) => `<button class="db-msg" data-info="${k}"><span class="db-ic">${ICON.alert}</span><span>${esc(n.text)}</span><span class="db-chev">›</span></button>`).join('')}
     ${msg ? `<button class="db-msg x-note ${note.red ? '' : 'warn'}" data-info="${k}"><span class="x-ni" aria-hidden="true">!</span><span>${esc(msg)}</span><span class="db-chev">›</span></button>` : ''}
     <div class="jl-btns"><button class="db-outline jl-info" data-info="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.5"/></svg><span>Journey information</span></button>${liveMapOk(j, l, lv) ? `<button class="db-outline jl-info jl-map" data-livemap="${k}">${ICON.map}<span>Live map</span></button>` : ''}</div>
@@ -3469,6 +3470,10 @@ export function destHtml(orig, term, joins = false) {
   return `<span class="dest-cut"><s>${esc(orig)}</s><span class="dest-new"> ${term.here ? 'Terminates here' : esc(term.name)}</span></span>`;
 }
 
+/** The (i) beside a destination: shows and hides the drawing of where the train divides or gains carriages. `why`: the words where there's no drawing. */
+const infoBtn = (why, label) => `<span class="bd-i" role="button" tabindex="0" data-split="${esc(why)}" aria-label="${label}" title="${esc(why)}">i</span>`;
+export const GAINS = 'This train gains carriages on the way.';
+export const gainsBtn = () => infoBtn(GAINS, 'Where the train gains carriages');
 export function endsHtml(text, joins = false) {
   const names = endsHtml.names ??= new Set([...state.stationByCrs.values()].map((s) => s.n));
   const bits = String(text || '').split(' and ');
@@ -3482,7 +3487,7 @@ export function endsHtml(text, joins = false) {
   const why = joins
     ? `This train comes in two parts that join on the way: one from ${parts.slice(0, -1).join(', ')} and the other from ${parts.at(-1)}.`
     : `This train divides on the way: one part goes to ${parts.slice(0, -1).join(', ')} and the other to ${parts.at(-1)}. Check the coach sequence in Journey information for which part to sit in.`;
-  const i = `<span class="bd-i" role="button" tabindex="0" data-split="${esc(why)}" aria-label="${joins ? 'Why two starting points' : 'Why two destinations'}" title="${esc(why)}">i</span>`;
+  const i = infoBtn(why, joins ? 'Why two starting points' : 'Why two destinations');
   return `<span class="bd-ends">${parts.map((p, n) => `<span>${n ? ' and ' : ''}${esc(p)}${n === parts.length - 1 ? i : ''}</span>`).join('')}</span>`;
 }
 
@@ -3521,7 +3526,11 @@ const legEndsHere = (l) => {
 };
 const headDestHtml = (l, lv) => {
   const term = legEndsHere(l) ? { here: true } : lv.x ? null : terminates(route.live[liveKey(l)]?.s);
-  return term ? destHtml(l.dep.dest, term) : endsHtml(headDest(l));
+  if (term) return destHtml(l.dep.dest, term);
+  const html = endsHtml(headDest(l));
+  const svc = route.svc.get(l.dep.key);
+  const gains = (svc?.as || []).some(([k]) => k === 'J') || lengthChanges(l, svc).some((x) => x.after > x.before);
+  return html.includes('bd-i"') || !gains ? html : html + gainsBtn();
 };
 
 
@@ -3535,12 +3544,39 @@ function startsLater(l, lv, svc) {
   return !!origin && origin !== l.from && !!legPattern(l)?.missingCrs?.includes(origin);
 }
 
-function infoHtml(j, k) {
+// Trains whose drawing is open (the (i) by the destination)
+const splitOpen = new Set();
+/** The cards where a train divides or gains carriages, each under its station, as on its list of stops ('' when there's none). */
+function splitCards(j, k) {
+  const t = document.createElement('template');
+  t.innerHTML = trainHtml(j, k, 'journey');
+  return [...t.content.querySelectorAll('.db-calls > li')].flatMap((li) => {
+    const cards = [...li.querySelectorAll('.db-divide')].filter((c) => c.querySelector('.db-cut'));
+    return cards.length ? [`<p class="db-splitat">${esc(li.querySelector('.db-cname')?.firstChild?.textContent.trim() || '')}</p>${cards.map((c) => c.outerHTML).join('')}`] : [];
+  }).join('');
+}
+const splitPanel = (j, k) => {
+  if (!splitOpen.has(j.legs[k]?.dep?.key)) return '';
+  const cards = splitCards(j, k);
+  return `<div class="db-splitpanel">${cards || `<p>${esc((headDestHtml(j.legs[k], legLive(j.legs[k])).match(/data-split="([^"]*)"/)?.[1] || '').replace(/&amp;/g, '&').replace(/&#39;/g, "'"))}</p>`}</div>`;
+};
+/** The (i) in a train's title or leg heading: opens and closes its drawing. */
+function bindSplit(el, keyOf, redraw) {
+  el.querySelectorAll('[data-split]').forEach((i) => (i.onclick = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const key = keyOf(i);
+    if (!key) return;
+    if (!splitOpen.delete(key)) splitOpen.add(key);
+    redraw(i);
+  }));
+}
+function infoHtml(j, k) { return trainHtml(j, k, null).replace('<!--split-->', () => splitPanel(j, k)); }
+function trainHtml(j, k, tabAs) {
   const l = j.legs[k];
   const svc = route.svc.get(l.dep.key);
   const lv = legLive(l);
   const live = route.trust.get(l.dep.key);
-  const tab = route.infoTab === 'map' && splitMap() ? 'journey' : route.infoTab;
+  const tab = tabAs || (route.infoTab === 'map' && splitMap() ? 'journey' : route.infoTab);
   // Live map from a saved journey under way: only the map of this train
   if (tab === 'live') return `<header class="db-head jd-head">
       <button class="db-iconbtn" data-act="info-back" aria-label="Back to your journey">${ICON.chevL}</button>
@@ -3555,7 +3591,7 @@ function infoHtml(j, k) {
     </header>
     <div class="db-tabs" role="tablist"><button role="tab" data-tab="journey" aria-selected="${tab !== 'coaches'}">Stops</button><button role="tab" data-tab="coaches" aria-selected="${tab === 'coaches'}">Coach sequence</button></div>
     `;
-  if (tab === 'coaches') return `${head}<div class="db-coachpage" data-credit="coach:${esc(l.dep.atoc || '')}">${coachesHtml(l, lv, !j.board)}</div>`;
+  if (tab === 'coaches') return `${head}<!--split--><div class="db-coachpage" data-credit="coach:${esc(l.dep.atoc || '')}">${coachesHtml(l, lv, !j.board)}</div>`;
   if (tab === 'map') return `${head}<div class="db-mapslot full" data-map="train"></div>`;
   // As the mockup: no date line for a train that runs today; another day says its date
   const topIn = [dateLong(l.dep.depW) === dateLong(wallNow()) ? '' : `<p>${dateLong(l.dep.depW)}</p>`,
@@ -3572,7 +3608,7 @@ function infoHtml(j, k) {
   ].join('');
   // The banners stay under the tabs as the stops scroll
   const topHtml = `${bands}${topIn ? `<div class="db-infotop">${topIn}</div>` : ''}`;
-  const top = topHtml ? `<div class="db-pin">${topHtml}</div>` : '';
+  const top = `${topHtml ? `<div class="db-pin">${topHtml}</div>` : ''}<!--split-->`;
   if (!svc) return `${head}${top}<p class="db-small pad">Loading the timetable…</p>`;
   const st = state.stationByCrs;
   const sLive = route.live[liveKey(l)]?.s;
@@ -4478,6 +4514,7 @@ function wireDetail(el, j) {
     if (!route.svc.has(l.dep.key)) jobs.push(service(l.dep.uid, l.dep.date).then((svc) => svc && (route.svc.set(l.dep.key, svc), loadParts(svc, l.dep.date))).catch(() => {}));
     Promise.all(jobs).then(() => { if (route.info === k) render(); });
   }));
+  bindSplit(el, (i) => i.closest('[data-splitkey]')?.dataset.splitkey, () => render());
   el.querySelectorAll('[data-info]').forEach((b) => (b.onclick = async () => {
     const k = Number(b.dataset.info);
     const l = j.legs[k];
@@ -4605,7 +4642,7 @@ export function domTree(el) {
 
 /** Places the tabs and banners under the header now (set below). */
 let fitTabs = () => {};
-export async function openTrainInfo(el, x, { crs, mode, lv, trust, onBack, quiet = false, noMap = false }) {
+export async function openTrainInfo(el, x, { crs, mode, lv, trust, onBack, quiet = false, noMap = false, cards = false }) {
   const leg = (svc) => {
     // Where the train starts and ends (freight often starts or ends at a yard with no station code)
     const calls = svc?.calls || [];
@@ -4625,11 +4662,14 @@ export async function openTrainInfo(el, x, { crs, mode, lv, trust, onBack, quiet
       const pc = route.prevStops.get(x.key);
       route.live[liveKey(l)] = { e: lv, s: pc && lv.s ? { ...lv.s, pc: [...pc, ...(lv.s.pc || [])] } : lv.s };
     }
+    // Only the drawing (the board's (i))
+    if (cards) { el.innerHTML = splitCards(j, 0); return; }
     if (stripTouch) { renderLater = show; return; }
     const back = stripScroll(el);
     el.innerHTML = infoHtml(j, 0).replace('Back to connection details', `Back to ${mode === 'arr' ? 'arrivals' : 'departures'}`);
     back();
     el.querySelector('[data-act="info-back"]').onclick = onBack;
+    bindSplit(el, () => x.key, () => { show(); if (splitOpen.has(x.key)) window.scrollTo(0, 0); });
     el.querySelectorAll('[data-tab]').forEach((t) => (t.onclick = () => { route.infoTab = t.dataset.tab; show(); window.scrollTo(0, 0); }));
     if (noMap) {
       // The live map beside the page shows this train instead (desktop Departures)
@@ -4640,7 +4680,7 @@ export async function openTrainInfo(el, x, { crs, mode, lv, trust, onBack, quiet
     const slot = el.querySelector('.db-mapslot');
     if (slot) showMap(slot, trainSpec(j, 0)); else parkMap();
   };
-  if (!quiet) route.infoTab = 'journey';
+  if (!quiet && !cards) { route.infoTab = 'journey'; splitOpen.delete(x.key); }
   route.liveAt = lv || trust ? wallNow() : 0;
   if (trust) route.trust.set(x.key, trust);
   show();
@@ -4807,6 +4847,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     // A train's page (Stops, Coach sequence), drawn natively from the site's own page
     async train(key) { return (await import('./board.js')).boardApp.train(key); },
     async trainTab(tab) { return (await import('./board.js')).boardApp.trainTab(tab); },
+    async splitCards(key) { return (await import('./board.js')).boardApp.splitCards(key); },
     async trainRefresh() { return (await import('./board.js')).boardApp.trainRefresh(); },
     async trainAt(crs, key) { return (await import('./board.js')).boardApp.trainAt(crs, key); },
   };

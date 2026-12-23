@@ -79,4 +79,28 @@ class SectionTap {
         rule.onNodeWithText("Stop 1").assertIsNotDisplayed()
         assertEquals(was, rule.onNodeWithTag("pinned").fetchSemanticsNode().boundsInRoot)
     }
+
+    /** The (i) on a row shows the drawing, and hides it when pressed again, without opening the train. */
+    @Test fun infoShowsAndHides() {
+        val row = parseBoard("""{"rows":[{"key":"A1@2026-12-23","mode":"dep","time":"16:35","dest":["Weymouth","Poole"],"split":"Divides on the way"}]}""")!!.rows[0]
+        WebCalls.stand = { fn, _ -> kotlinx.coroutines.delay(300); if (fn == "splitCards") """{"t":"div","k":[{"t":"p","c":"db-splitat","k":["Southampton Central"]},{"t":"div","c":"db-divide","k":[{"t":"b","c":"db-divh","k":["Train divides"]}]}]}""" else "null" }
+        var opened = false
+        rule.setContent { TrakzTheme { BoardCard(row, androidx.compose.ui.Modifier) { opened = true } } }
+        repeat(2) {
+            rule.onNodeWithContentDescription("Show where the train changes").performClick()
+            waitFor("Southampton Central"); rule.onNodeWithText("Train divides").assertIsDisplayed()
+            rule.onNodeWithContentDescription("Hide where the train changes").performClick()
+            rule.waitUntil(8_000) { rule.onAllNodesWithText("Train divides").fetchSemanticsNodes().isEmpty() }
+        }
+        assertEquals(false, opened)
+    }
+
+    /** The (i) in a train's title asks for the drawing. */
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE) fun titleInfoTaps() {
+        val tree = parseTree("""{"t":"div","c":"","k":[{"t":"header","c":"db-head jd-head","k":[{"t":"h2","c":"","k":["1W33 16:35 to Weymouth and Poole",{"t":"span","c":"bd-i","k":["i"]}]}]},{"t":"ol","c":"db-calls","k":[]}]}""")!!
+        var tab = ""
+        rule.setContent { TrakzTheme { TrainView(tree, {}, { tab = it }) } }
+        rule.onNodeWithContentDescription("Show where the train changes", useUnmergedTree = true).performClick()
+        assertEquals("split", tab)
+    }
 }

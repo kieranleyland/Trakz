@@ -1,5 +1,7 @@
 package app.trakz.journeys.ui
 
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -351,7 +353,10 @@ internal fun Notices(list: List<BoardNotice>) {
 @Composable
 internal fun BoardCard(r: BoardRow, modifier: Modifier, onClick: () -> Unit) {
     val p = P
-    var why by rememberSaveable(r.key) { mutableStateOf<String?>(null) }
+    // The (i): the drawing of where the train divides or gains carriages; pressed again, it goes
+    var open by rememberSaveable(r.key) { mutableStateOf(false) }
+    var cards by remember(r.key) { mutableStateOf<WEl?>(null) }
+    LaunchedEffect(open) { if (open && cards == null) cards = parseTree(runCatching { WebCalls.call("splitCards", r.key, timeoutMs = 25_000) }.getOrNull())?.takeIf { it.els.isNotEmpty() } }
     Column(modifier.fillMaxWidth().background(p.card).clickable(onClick = onClick)) {
         // Passing, freight and not-in-service trains: everything greyed out, as on the site
         val grey = remember { androidx.compose.ui.graphics.Paint().apply { colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) }); alpha = .55f } }
@@ -387,8 +392,8 @@ internal fun BoardCard(r: BoardRow, modifier: Modifier, onClick: () -> Unit) {
                             )
                         }
                     }
-                    if (r.split != null) Box(Modifier.size(32.dp, 23.dp).clickable { why = if (why == r.split) null else r.split }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.info, "Why two destinations", tint = p.ink, modifier = Modifier.size(20.dp))
+                    if (r.split != null) Box(Modifier.size(32.dp, 23.dp).clickable { open = !open }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.info, if (open) "Hide where the train changes" else "Show where the train changes", tint = p.ink, modifier = Modifier.size(20.dp))
                     }
                 }
                 if (r.toDest != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -422,7 +427,11 @@ internal fun BoardCard(r: BoardRow, modifier: Modifier, onClick: () -> Unit) {
                 }
             }
         }
-        why?.let { Text(it, style = text(12, 400, 17), color = p.bandInk, modifier = Modifier.fillMaxWidth().background(p.whyBg).padding(14.dp, 10.dp, 14.dp, 12.dp)) }
+        AnimatedVisibility(open && r.split != null, enter = expandVertically(tween(240)) + fadeIn(tween(200)), exit = shrinkVertically(tween(200)) + fadeOut(tween(140))) {
+            // The words until the drawing is there, or where nothing says which part goes where
+            cards?.let { SplitPanel(it, Modifier.padding(14.dp, 0.dp, 14.dp, 14.dp)) }
+                ?: Text(r.split.orEmpty(), style = text(14, 500, 20), color = p.ink, modifier = Modifier.fillMaxWidth().padding(14.dp, 0.dp, 14.dp, 14.dp))
+        }
         r.bands.forEachIndexed { i, b ->
             val nextNote = r.bands.getOrNull(i + 1)?.kind == "note"
             if (b.kind == "note") {

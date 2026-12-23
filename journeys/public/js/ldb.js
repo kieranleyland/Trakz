@@ -245,3 +245,9 @@ export function ownEnd(kind, calls, other, crs, way) {
   if (turn(come, inTo(other, k)) !== 1 || me.arrW === null || o.arrW === null || me.arrW === o.arrW) return null;
   return (me.arrW < o.arrW) === (own > 0);
 }
+
+/** Whether the train gets longer on the way (other coaches join), from the coaches Darwin gives leaving each stop. */
+export function gainsCoaches(s) {
+  let prev = Number(s?.n) || null;
+  return (s?.cp || []).filter((r) => !r[5] && Number(r[6])).some((r) => { const more = prev && Number(r[6]) > prev; prev = Number(r[6]); return more; });
+}

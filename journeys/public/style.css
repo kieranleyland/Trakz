@@ -2983,3 +2983,10 @@ html:not(.native-tabs) .db-pin { max-height: 40vh; overflow-y: auto; }
 .jd-band.info .x-ni { background: #2F3338; color: #E9ECEF; }
 html[data-theme="dark"] .jd-band.info .x-ni { background: #DADDE1; color: #2A2E32; }
 .jd-band.info + .jd-band.info { border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+/* The (i)'s drawing: where the train divides or gains carriages */
+.db-splitpanel { padding: 12px 16px 16px; background: var(--card); font: 500 14px/20px var(--font); cursor: default; text-align: left; }
+.db-splitpanel p { margin: 0; }
+.db-splitpanel .db-splitat { font-weight: 700; }
+.db-splitpanel .db-divide + .db-splitat { margin-top: 14px; }
+.bd-row .db-splitpanel { padding-top: 0; }
+.jl .db-splitpanel { padding: 4px 0 12px; background: none; }

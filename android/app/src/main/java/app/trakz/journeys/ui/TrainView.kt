@@ -24,6 +24,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +48,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 
 /** Where a link on the site's page goes, in the app. */
@@ -118,8 +128,20 @@ fun TrainView(tree: WEl, onBack: () -> Unit, onTab: (String) -> Unit) {
             IconBtn(Icons.back, "Back", onBack)
             Column(Modifier.weight(1f).padding(start = 4.dp, end = 4.dp)) {
                 head?.byClass("jd-date")?.let { Text(it.text, style = text(13, 600, 18), color = p.sub) }
-                head?.tagged("div")?.tagged("h2")?.let { Text(inline(it), style = head(20, 700, 25), color = p.ink) }
-                    ?: head?.first { it.tag == "h2" }?.let { Text(inline(it), style = head(20, 700, 25), color = p.ink) }
+                head?.first { it.tag == "h2" }?.let { h ->
+                    // The (i), after the last word: shows and hides the drawing of where the train divides or gains carriages
+                    val info = h.first { it.has("bd-i") } != null
+                    val open = tree.byClass("db-splitpanel") != null
+                    Text(
+                        if (info) buildAnnotatedString { append(inline(h)); appendInlineContent("i", " ") } else inline(h),
+                        style = head(20, 700, 25), color = p.ink,
+                        inlineContent = if (!info) emptyMap() else mapOf("i" to InlineTextContent(Placeholder(32.sp, 25.sp, PlaceholderVerticalAlign.Center)) {
+                            Box(Modifier.fillMaxSize().clickable { onTab("split") }, contentAlignment = Alignment.Center) {
+                                Icon(Icons.info, if (open) "Hide where the train changes" else "Show where the train changes", tint = p.ink, modifier = Modifier.size(20.dp))
+                            }
+                        }),
+                    )
+                }
                 head?.byClass("jd-sum")?.let { Text(it.text, style = text(14, 600, 20), color = p.sub2) }
             }
             val mapLink = tree.first { it.tag == "a" && it.href?.startsWith("#map/") == true }?.href
@@ -141,7 +163,9 @@ fun TrainView(tree: WEl, onBack: () -> Unit, onTab: (String) -> Unit) {
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(p.late))
         }
-        val blocks = tree.els.filter { it.tag != "header" && !it.has("db-tabs") }
+        val panel = tree.byClass("db-splitpanel")
+        val blocks = tree.els.filter { it.tag != "header" && !it.has("db-tabs") && !it.has("db-splitpanel") }
+        LaunchedEffect(panel != null) { if (panel != null) scroll.animateScrollTo(0) }
         // The train's banners stay under the tabs as the stops scroll (never more than part of the screen)
         val pinned = blocks.takeWhile { it.has("jd-note") || it.has("jd-band") || it.has("db-infotop") }
         if (pinned.isNotEmpty()) {
@@ -149,6 +173,11 @@ fun TrainView(tree: WEl, onBack: () -> Unit, onTab: (String) -> Unit) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(p.line2))
         }
         Column(Modifier.testTag("stops").fillMaxWidth().weight(1f).verticalScroll(scroll).padding(bottom = 24.dp)) {
+            var last by remember { mutableStateOf(panel) }
+            if (panel != null) last = panel
+            androidx.compose.animation.AnimatedVisibility(panel != null) {
+                last?.let { SplitPanel(it, Modifier.background(p.card).padding(16.dp, 12.dp, 16.dp, 16.dp)) }
+            }
             blocks.drop(pinned.size).forEach { Block(it) }
         }
     }
@@ -463,6 +492,18 @@ val at = words.indexOfFirst { it.has("part") }
 private fun shares(runs: List<WEl>): List<Float> {
     val total = runs.sumOf { it.els.size.coerceAtLeast(1) }.coerceAtLeast(1)
     return runs.map { (it.els.size.coerceAtLeast(1).toFloat() / total).let { f -> if (runs.size == 2) f.coerceIn(0.47f, 0.53f) else f } }
+}
+
+/** The (i)'s drawing: each place the train divides or gains carriages, with its card. */
+@Composable
+internal fun SplitPanel(e: WEl, modifier: Modifier = Modifier) {
+    val p = P
+    Column(modifier.fillMaxWidth()) {
+        e.els.forEachIndexed { i, k ->
+            if (k.has("db-divide")) Divide(k)
+            else Text(inline(k), style = text(14, if (k.has("db-splitat")) 700 else 500, 20), color = p.ink, modifier = Modifier.padding(top = if (i > 0) 14.dp else 0.dp))
+        }
+    }
 }
 
 /** Where a train divides or joins, as the site's card: tinted, an accent bar, the other part's stops and its own page. */
