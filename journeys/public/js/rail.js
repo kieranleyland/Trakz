@@ -207,3 +207,37 @@ export function pathFn(coords) {
     return [ax + (bx - ax) * Math.min(1, Math.max(0, t)), ay + (by - ay) * Math.min(1, Math.max(0, t))];
   };
 }
+
+/** The railway lines leaving a station ([lon, lat]): the track joined to it, out to km along the line. */
+export async function linesFrom(p, km = 12) {
+  const dLat = km / 111, dLon = km / (111 * Math.cos((p[1] * Math.PI) / 180));
+  const edges = await edgesAround([p[0] - dLon, p[1] - dLat], [p[0] + dLon, p[1] + dLat]);
+  if (!edges?.length) return [];
+  const s = snap(edges, p);
+  if (!s) return [];
+  const max = km * 1000;
+  const by = new Map();
+  for (const e of edges) for (const n of [e.a, e.b]) { if (!by.has(n)) by.set(n, []); by.get(n).push(e); }
+  // Shortest distance along the track from the station to each junction
+  const dist = new Map([[s.e.a, s.along], [s.e.b, s.e.len - s.along]]);
+  const heap = new Heap();
+  heap.push([s.along, s.e.a]); heap.push([s.e.len - s.along, s.e.b]);
+  while (heap.size) {
+    const [d, n] = heap.pop();
+    if (d > dist.get(n) || d > max) continue;
+    for (const e of by.get(n) || []) {
+      const m = e.a === n ? e.b : e.a;
+      const nd = d + e.len;
+      if (nd < (dist.get(m) ?? Infinity)) { dist.set(m, nd); heap.push([nd, m]); }
+    }
+  }
+  const out = [slice(s.e, 0, s.e.len)];
+  for (const e of edges) {
+    if (e === s.e) continue;
+    const da = dist.get(e.a) ?? Infinity, db = dist.get(e.b) ?? Infinity;
+    if (Math.min(da, db) >= max) continue;
+    // Cut the far end at the distance reached
+    out.push(da <= db ? slice(e, 0, Math.min(e.len, max - da)) : slice(e, e.len, Math.max(0, e.len - (max - db))));
+  }
+  return out.filter((l) => l.length > 1);
+}

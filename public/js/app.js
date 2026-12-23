@@ -2,7 +2,8 @@
 import { state, on, emit } from './state.js';
 import { $, esc, getJSON, storage, CLASSES, CLASS_ORDER, wallNow, km, PUNCTUALITY, punctualityOf, classLabel } from './util.js';
 import { service } from './timetable.js';
-import { initMap, refreshStations, refreshTrains, showTrail, flyTo, setStyle, STYLES, trainScreenPos, OVERLAYS, setOverlay, isOverlayOn, SIGNAL_TYPES, getMap, trainCard } from './map.js';
+import { initMap, refreshStations, refreshTrains, showTrail, flyTo, setStyle, STYLES, trainScreenPos, OVERLAYS, setOverlay, isOverlayOn, SIGNAL_TYPES, getMap, trainCard, showLines } from './map.js';
+import { linesFrom } from './rail.js';
 import { connectLive, socketOpen } from './live.js';
 import { initSearch, resetSearchIndex } from './search.js';
 import { openTrain, closeTrain, trainChanged } from './train.js';
@@ -78,9 +79,13 @@ if (EMBED) {
       // Wide enough to see the trains on their way in and out
       const st = state.stationByCrs.get(m.crs);
       setTimeout(() => getMap()?.flyTo({ center: [st.lo, st.la], zoom: 10.5, duration: 900 }), 50);
+      const want = m.crs;
+      showLines([]);
+      linesFrom([st.lo, st.la], 10).then((l) => { if (embedCrs === want) showLines(l); }, () => {});
     } else if (!m.crs && Array.isArray(m.at)) {
       embedCrs = null;
       flyTo(m.at[1], m.at[0], 14);
+      showLines([]);
     }
     refreshTrains();
   });

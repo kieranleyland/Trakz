@@ -215,6 +215,7 @@ function addLayers() {
 
   map.addSource('stations', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addSource('trail', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addSource('board-lines', { type: 'geojson', data: linesData() });
   // Only the trains that changed are sent after this (see sendTrains)
   map.addSource('trains', { type: 'geojson', data: { type: 'FeatureCollection', features: [...feats.values()] } });
 
@@ -237,6 +238,15 @@ function addLayers() {
     },
     paint: { 'text-color': ink, 'text-halo-color': paper, 'text-halo-width': 1.5 },
   });
+  // Beside Departures: the railway lines leaving the station, so it's clear which way the trains go
+  map.addLayer({
+    id: 'board-lines-case', type: 'line', source: 'board-lines', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': paper, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 14, 8] },
+  }, 'stations');
+  map.addLayer({
+    id: 'board-lines', type: 'line', source: 'board-lines', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': dark ? '#8fb8ff' : '#0061a4', 'line-opacity': 0.75, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2, 14, 4.5] },
+  }, 'stations');
   map.addLayer({
     id: 'trail', type: 'line', source: 'trail',
     paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-opacity': 0.6, 'line-dasharray': [1.5, 1.5] },
@@ -744,4 +754,12 @@ export function fitStations(points) {
   for (const p of points) b.extend(p);
   const mobile = innerWidth <= 720;
   map.fitBounds(b, { maxZoom: 12, duration: 900, padding: mobile ? { top: 80, bottom: innerHeight * 0.5, left: 30, right: 30 } : { left: 60, top: 60, right: 60, bottom: 100 } });
+}
+
+/** Beside Departures: draw the railway lines leaving the board's station (none: clear them). */
+let boardLines = [];
+const linesData = () => ({ type: 'FeatureCollection', features: boardLines.map((c) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } })) });
+export function showLines(lines) {
+  boardLines = lines || [];
+  map?.getSource('board-lines')?.setData(linesData());
 }
