@@ -1,4 +1,4 @@
-// Bikes on this train: allowed or not, and whether a reservation is needed, from each operator's own cycle rules
+// Bikes on this train: allowed or not, and whether a reservation is needed (always free), from each operator's own cycle rules
 // (read December 2026). Full-size bikes only: folding bikes are carried at any time.
 //   Greater Anglia: not into Liverpool Street 07:45-09:45 or out 16:30-18:30, nor into Cambridge 07:45-08:45; only the
 //     Norwich to London Intercity needs a reservation.
@@ -10,6 +10,7 @@
 //   GWR: "Our cycle and scooter policy", October 2026. TfL: "Cycles on public transport" (Elizabeth line, Overground).
 //   ScotRail: the routes where a space must be reserved. LNER: reservations compulsory on all services.
 //   Northern: any time, no reservations. Merseyrail: first come, first served. CrossCountry: reserve where offered.
+//   Gatwick Express and Heathrow Express: not in the weekday peaks. Caledonian Sleeper: all bikes need a reservation.
 //   Transport for Wales: welcome, maybe not at very busy times. East Midlands Railway: up to two a train.
 // Avanti, Hull Trains, TransPennine Express, Grand Central: reservation required on their own pages; Lumo: folding bikes only.
 const MIN = 60_000;
@@ -45,13 +46,11 @@ const TL_FREE = ['BDM', 'FLT', 'HLN', 'LEA', 'LUT', 'LTN'];
 const XR_CORE = ['PAD', 'BDS', 'TCR', 'ZFD', 'LST', 'ZLW', 'CWX', 'CUS', 'WWC', 'ABW'];
 const SW_INNER = ['PUT', 'BNS', 'BNI', 'NSH', 'MTL', 'RMD', 'SMG', 'TWI', 'WTN', 'FEL', 'STW', 'CHK', 'KWB', 'BFD', 'SYL', 'ISL', 'HOU'];
 const GN_NORTH = ['KLN', 'WTG', 'DOW', 'LTP', 'ELY', 'WBC', 'CMB'];
-const RES = { need: 'Bike reservation required', free: 'No bike reservation needed: first come, first served', ask: 'Bike reservation recommended' };
-
 /**
- * Bikes on one train. calls: its public stops [{ crs, arrW, depW }]; from, to: the part travelled.
- * Returns { no, text, res } (no: full-size bikes not allowed; res: what's said about reservations), or null when unknown.
+ * Bikes on one train. calls: its public stops [{ crs, arrW, depW }]; from, to: the part travelled; bus: a replacement bus.
+ * Returns { no, need, spaces } (no: full-size bikes restricted; need: reservation required), or null when unknown.
  */
-export function bikeRule(atoc, calls = [], from = null, to = null) {
+export function bikeRule(atoc, calls = [], from = null, to = null, bus = false) {
   const last = calls.length - 1;
   const iFrom = Math.max(0, calls.findIndex((c) => c.crs === from));
   const has = (...crs) => crs.some((x) => calls.some((c) => c.crs === x));
@@ -66,74 +65,75 @@ export function bikeRule(atoc, calls = [], from = null, to = null) {
   const into = (set, a, b) => calls.some((c, i) => i > iFrom && set.includes(c.crs) && within(c.arrW ?? c.depW, a, b));
   /** Leaves one of these between a and b (wherever you board after that). */
   const outOf = (set, a, b) => calls.some((c, i) => i < last && set.includes(c.crs) && within(c.depW ?? c.arrW, a, b));
-  const no = (when) => ({ no: true, text: `Bikes not allowed on this train (${when}). Folding bikes only`, res: '' });
-  const yes = (res, text = 'Bikes allowed on this train, if there\'s space') => ({ no: false, text, res });
-  const known = calls.length > 1;
-  const plain = (res) => ({ no: false, text: known ? 'Bikes allowed on this train, if there\'s space' : '', res });
+  const no = () => ({ no: true, need: false, spaces: false });
+  const need = () => ({ no: false, need: true, spaces: true });
+  /** spaces: the operator says its trains have a place for them. */
+  const ok = (spaces = false) => ({ no: false, need: false, spaces });
+  // Full-size bikes aren't carried on these operators' replacement buses
+  if (bus) return ['SW', 'SN', 'TL', 'GN', 'GW', 'CH', 'CC', 'ME'].includes(atoc) ? no() : null;
 
   switch (atoc) {
     case 'LE':
-      if (has('NRW') && has('LST')) return yes(RES.need, 'Bikes allowed on this train');
-      if (into(['LST'], '07:45', '09:45') || (calls[last]?.crs === 'SRA' && into(['SRA'], '07:45', '09:45'))) return no('weekdays, arriving in London 07:45 to 09:45');
-      if (outOf(['LST'], '16:30', '18:30') || (calls[0]?.crs === 'SRA' && outOf(['SRA'], '16:30', '18:30'))) return no('weekdays, leaving London 16:30 to 18:30');
-      if (into(['CBG'], '07:45', '08:45')) return no('weekdays, arriving in Cambridge 07:45 to 08:45');
-      return plain(RES.free);
+      if (has('NRW') && has('LST')) return need();
+      if (into(['LST'], '07:45', '09:45') || (calls[last]?.crs === 'SRA' && into(['SRA'], '07:45', '09:45'))) return no();
+      if (outOf(['LST'], '16:30', '18:30') || (calls[0]?.crs === 'SRA' && outOf(['SRA'], '16:30', '18:30'))) return no();
+      if (into(['CBG'], '07:45', '08:45')) return no();
+      return ok();
     case 'LM':
-      if (into(['EUS'], '07:00', '09:59')) return no('weekdays, arriving at London Euston 07:00 to 09:59');
-      if (outOf(['EUS'], '16:00', '18:59')) return no('weekdays, leaving London Euston 16:00 to 18:59');
-      return plain(RES.free);
+      if (into(['EUS'], '07:00', '09:59')) return no();
+      if (outOf(['EUS'], '16:00', '18:59')) return no();
+      return ok(true);
     case 'CC':
-      if (into(['FST'], '07:14', '09:30')) return no('weekdays, arriving at Fenchurch Street 07:14 to 09:30');
-      if (outOf(['FST'], '16:30', '18:35')) return no('weekdays, leaving Fenchurch Street 16:30 to 18:35');
-      return plain(RES.free);
+      if (into(['FST'], '07:14', '09:30')) return no();
+      if (outOf(['FST'], '16:30', '18:35')) return no();
+      return ok();
     case 'CH': {
       const at = ['MYB', 'OXF', 'BMO'];
-      if (into(at, '07:45', '10:00')) return no('weekdays, arriving in London, Oxford or Birmingham 07:45 to 10:00');
-      if (outOf(at, '16:30', '19:30')) return no('weekdays, leaving London, Oxford or Birmingham 16:30 to 19:30');
-      return plain(RES.free);
+      if (into(at, '07:45', '10:00')) return no();
+      if (outOf(at, '16:30', '19:30')) return no();
+      return ok();
     }
     case 'TL': {
-      if (known && TL_FREE.includes(from) && TL_FREE.includes(to)) return plain(RES.free);
+      if (TL_FREE.includes(from) && TL_FREE.includes(to)) return ok();
       const a = calls.findIndex((c) => TL_CORE.includes(c.crs));
       const z = calls.findLastIndex((c) => TL_CORE.includes(c.crs));
-      if (a > iFrom && within(calls[a].arrW ?? calls[a].depW, '07:00', '10:00')) return no('weekdays, into central London 07:00 to 10:00');
-      if (z >= 0 && z < last && within(calls[z].depW ?? calls[z].arrW, '16:00', '19:00')) return no('weekdays, out of central London 16:00 to 19:00');
-      return plain(RES.free);
+      if (a > iFrom && within(calls[a].arrW ?? calls[a].depW, '07:00', '10:00')) return no();
+      if (z >= 0 && z < last && within(calls[z].depW ?? calls[z].arrW, '16:00', '19:00')) return no();
+      return ok();
     }
     case 'SN': {
       const at = [...LONDON_SN, 'BTN', 'KPA'];
-      const map = ', unless your trip is inside a green zone on Southern\'s cycle map';
-      if (into(at, '07:00', '10:00')) return no(`weekdays, arriving in London or Brighton 07:00 to 10:00${map}`);
-      if (outOf(at, '16:00', '19:00')) return no(`weekdays, leaving London or Brighton 16:00 to 19:00${map}`);
-      return plain(RES.free);
+      if (into(at, '07:00', '10:00')) return no();
+      if (outOf(at, '16:00', '19:00')) return no();
+      return ok();
     }
     case 'GN': {
-      if ([from, to].every((x) => ['SVG', 'HFN', 'WAS'].includes(x)) && known) return plain(RES.free);
-      if (into(['KGX', 'STP', 'MOG'], '07:00', '09:30')) return no('weekdays, arriving in London 07:00 to 09:30');
-      if (outOf(['KGX', 'STP', 'MOG'], '16:00', '19:00')) return no('weekdays, leaving London 16:00 to 19:00');
+      if ([from, to].every((x) => ['SVG', 'HFN', 'WAS'].includes(x))) return ok();
+      if (into(['KGX', 'STP', 'MOG'], '07:00', '09:30')) return no();
+      if (outOf(['KGX', 'STP', 'MOG'], '16:00', '19:00')) return no();
       // The tunnels to Moorgate: never
-      if (['MOG', 'OLD', 'EXR', 'HHY', 'DYP'].includes(from)) return no('never between Drayton Park and Moorgate');
-      if (has('MOG')) return yes(RES.free, 'Bikes allowed on this train, but never between Drayton Park and Moorgate');
-      if (GN_NORTH.includes(from) && into(['CBG'], '07:45', '08:45')) return no('weekdays, arriving in Cambridge 07:45 to 08:45');
-      return plain(RES.free);
+      if (['MOG', 'OLD', 'EXR', 'HHY', 'DYP'].includes(from)) return no();
+      if (has('MOG')) return no();
+      if (GN_NORTH.includes(from) && into(['CBG'], '07:45', '08:45')) return no();
+      return ok();
     }
     case 'SE': {
       // Beyond the places named, peak trains carry bikes too
       const gate = calls.findIndex((c) => ['GLM', 'HYS', 'OTF', 'TON'].includes(c.crs) || (c.crs === 'AFK' && has('STP')));
-      if (into(LONDON_SE, '07:00', '09:59')) return no('weekdays, arriving in London 07:00 to 09:59');
-      if (outOf(LONDON_SE, '16:00', '18:59') && !(gate > 0 && iFrom >= gate)) return no('weekdays, leaving London 16:00 to 18:59');
-      return plain(RES.free);
+      if (into(LONDON_SE, '07:00', '09:59')) return no();
+      if (outOf(LONDON_SE, '16:00', '18:59') && !(gate > 0 && iFrom >= gate)) return no();
+      return ok();
     }
     case 'SW': {
-      if (into(['WAT'], '07:15', '10:00')) return no('weekdays, arriving at London Waterloo 07:15 to 10:00');
-      if (outOf(['WAT'], '16:45', '19:00')) return no('weekdays, leaving London Waterloo 16:45 to 19:00');
-      if (has(...SW_INNER) && outOf(['CLJ'], '07:45', '09:00')) return no('weekdays, leaving Clapham Junction 07:45 to 09:00');
-      return has('WAT') && has('SAL') ? yes(RES.need, 'Bikes allowed on this train') : plain(RES.free);
+      if (into(['WAT'], '07:15', '10:00')) return no();
+      if (outOf(['WAT'], '16:45', '19:00')) return no();
+      if (has(...SW_INNER) && outOf(['CLJ'], '07:45', '09:00')) return no();
+      return has('WAT') && has('SAL') ? need() : ok();
     }
     case 'GW': {
       const night = has('PAD') && has('PNZ') && calls.some((c) => c.crs === 'PAD' && [22, 23, 0, 4, 5, 6].includes(new Date(c.depW ?? c.arrW).getUTCHours()));
-      if (night || into(['PAD'], '07:30', '09:30') || outOf(['PAD'], '16:00', '19:00')) return yes(RES.need, 'Bikes allowed on this train');
-      return plain(`${RES.ask} where offered`);
+      if (night || into(['PAD'], '07:30', '09:30') || outOf(['PAD'], '16:00', '19:00')) return need();
+      return ok();
     }
     case 'XR': {
       const core = calls.map((c, i) => [c, i]).filter(([c]) => XR_CORE.includes(c.crs));
@@ -142,30 +142,39 @@ export function bikeRule(atoc, calls = [], from = null, to = null) {
         return (i > iFrom || (more && i === iFrom)) && within(i > 0 ? c.arrW ?? c.depW : c.depW, '07:30', '09:30') && (i > 0 || more)
           || (i < last || more) && within(c.depW ?? c.arrW, '16:00', '19:00') && (i >= iFrom || i === core.at(-1)[1]);
       });
-      if (hit) return no('weekdays 07:30 to 09:30 and 16:00 to 19:00, in or through central London');
-      return plain(RES.free);
+      if (hit) return no();
+      return ok();
     }
     case 'LO': {
       const w = calls[iFrom]?.depW;
       const am = within(w, '07:30', '09:30') && calls[0]?.crs !== 'LST';
       const pm = within(w, '16:00', '19:00') && calls[last]?.crs !== 'LST';
-      if (am || pm) return no('weekdays 07:30 to 09:30 and 16:00 to 19:00');
-      return plain(RES.free);
+      if (am || pm) return no();
+      return ok();
     }
     case 'SR': {
       const ends = [calls[0]?.crs, calls[last]?.crs];
       const pair = (a, b) => (a.includes(ends[0]) && b.includes(ends[1])) || (a.includes(ends[1]) && b.includes(ends[0]));
-      const need = pair(['GLQ', 'GLC', 'EDB'], ['ABD', 'INV']) || pair(['GLQ', 'GLC'], ['OBN', 'FTW', 'MLG']) || pair(['ABD'], ['INV']) || pair(['INV'], ['WCK', 'THS', 'KYL']);
-      return need ? yes(RES.need, 'Bikes allowed on this train') : plain(RES.free);
+      const book = pair(['GLQ', 'GLC', 'EDB'], ['ABD', 'INV']) || pair(['GLQ', 'GLC'], ['OBN', 'FTW', 'MLG']) || pair(['ABD'], ['INV']) || pair(['INV'], ['WCK', 'THS', 'KYL']);
+      return book ? need() : ok(true);
     }
-    case 'GR': case 'VT': case 'HT': case 'TP': case 'GC':
-      return yes(RES.need, 'Bikes allowed on this train');
-    case 'LD': return { no: true, text: 'Bikes not allowed on this train. Folding bikes only', res: '' };
-    case 'NT': return yes(RES.free, 'Bikes allowed on this train, up to 2');
-    case 'ME': return yes(RES.free, 'Bikes allowed on this train, up to 2');
-    case 'XC': return plain(`${RES.ask} where offered`);
-    case 'AW': return yes(`${RES.ask} where offered`, 'Bikes allowed on this train, but maybe not when it\'s very busy');
-    case 'EM': return yes('Some routes need a bike reservation: check when you book', 'Bikes allowed on this train, up to 2');
+    case 'CS': case 'GR': case 'VT': case 'HT': case 'TP': case 'GC':
+      return need();
+    case 'LD': return no();
+    // Gatwick Express: as Southern, its sister. Heathrow Express: conditions of carriage
+    case 'GX':
+      return into(['VIC', 'BTN'], '07:00', '10:00') || outOf(['VIC', 'BTN'], '16:00', '19:00') ? no() : ok();
+    case 'HX':
+      return outOf(['HXX'], '06:30', '10:00') || outOf(['PAD'], '16:30', '19:00') ? no() : ok();
+    case 'NT': case 'ME': case 'XC': case 'AW': case 'IL': return ok(true);
+    case 'EM': return ok();
     default: return null;
   }
+}
+
+/** What's said on the page: [[icon, words]], '!' for what to look out for. */
+export function bikeLines(rule, hasSpaces = false) {
+  if (rule?.no) return [['!', 'Bicycle restrictions apply on this service']];
+  const spaces = hasSpaces || rule?.spaces;
+  return [...(rule?.need ? [['!', 'Bicycle reservation required']] : []), ...(spaces ? [['bike', 'Bicycle spaces']] : rule ? [['bike', 'Bicycles allowed']] : [])];
 }
