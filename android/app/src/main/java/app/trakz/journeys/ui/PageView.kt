@@ -208,7 +208,16 @@ fun PageView(hash: String, onLeave: (() -> Unit)? = null) {
         val pg = page ?: return@Box
         AnimatedContent(
             targetState = pg, contentKey = { it.lay },
-            transitionSpec = { fadeIn(tween(160, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(120)) }, label = "page",
+            transitionSpec = {
+                // Deeper into a journey slides in from the right, back slides in from the left (as the train page); else a fade
+                val d = depth(targetState.lay) - depth(initialState.lay)
+                val tw = tween<IntOffset>(300, easing = FastOutSlowInEasing)
+                when {
+                    d > 0 -> (androidx.compose.animation.slideInHorizontally(tw) { it } + fadeIn(tween(180))) togetherWith (androidx.compose.animation.slideOutHorizontally(tw) { -it / 4 } + fadeOut(tween(180)))
+                    d < 0 -> (androidx.compose.animation.slideInHorizontally(tw) { -it / 4 } + fadeIn(tween(180))) togetherWith (androidx.compose.animation.slideOutHorizontally(tw) { it } + fadeOut(tween(180)))
+                    else -> fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(140))
+                }
+            }, label = "page",
         ) { cur ->
             PageBody(cur, act)
         }
@@ -266,7 +275,8 @@ private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Arr
     val zz = if (b.path.firstOrNull() == -1 && b.path.size == 2) 3f else if (isSticky) max(zi, 1f) else zi
     val z = if (zz > 0f) Modifier.zIndex(zz) else Modifier
     val shape = when { b.rad < 0f -> CircleShape; b.rad > 0f -> RoundedCornerShape(b.rad.dp); else -> null }
-    var m: Modifier = z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((b.y + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, b.h.dp)
+    val gy = glide(b.y); val gh = glide(b.h)
+    var m: Modifier = z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((gy + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, gh.dp)
     if (b.spin) {
         // The site's loading ring turns as it does there (a CSS animation the page paint can't carry)
         val turn by androidx.compose.animation.core.rememberInfiniteTransition(label = "spin").animateFloat(
@@ -311,9 +321,9 @@ private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Arr
     }
     if (b.clip && !isSticky) {
         // A part that cuts off what overflows it (leg bars): its contents drawn inside its own bounds
-        Box(z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((b.y + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, b.h.dp).clipToBounds()) {
+        Box(z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((gy + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, gh.dp).clipToBounds()) {
             // Inside, places are from this box's own corner (the box itself already moved with sticky parts)
-            b.kids.forEach { k -> Item(k, -b.x, { -b.y }, act, zz, sticky) }
+            b.kids.forEach { k -> Item(k, -b.x, { -gy }, act, zz, sticky) }
         }
         return
     }
@@ -326,10 +336,10 @@ private fun BoxScope.Item(k: PItem, dx: Float, dy: () -> Float, act: (String, Ar
     when (k) {
         is PBox -> key(k.path) { Draw(k, dx, dy, act, zi = zi, sticky = sticky) }
         is PText -> TextAt(k, dx, dy, z)
-        is PIcon -> Image(
+        is PIcon -> { val ky = glide(k.y); Image(
             k.v, null, contentScale = if (k.stretch) ContentScale.FillBounds else ContentScale.Fit,
-            modifier = z.offset { IntOffset(((k.x + dx) * density).roundToInt(), ((k.y + dy()) * density).roundToInt()) }.requiredSize(k.w.dp, k.h.dp),
-        )
+            modifier = z.offset { IntOffset(((k.x + dx) * density).roundToInt(), ((ky + dy()) * density).roundToInt()) }.requiredSize(k.w.dp, k.h.dp),
+        ) }
     }
 }
 
@@ -359,6 +369,7 @@ private fun TextAt(t: PText, dx: Float, dy: () -> Float, z: Modifier = Modifier)
     // A single line is measured by its glyphs; the site centres them in the full line height
     val lift = if (one && t.f.line > t.h) (t.f.line - t.h) / 2f else 0f
     val w = if (t.mw > 0f) t.mw else t.w + if (one) 4f else 1.5f
+    val ty = glide(t.y)
     Text(
         t.t,
         style = style(t.f, t.col).copy(
@@ -366,7 +377,7 @@ private fun TextAt(t: PText, dx: Float, dy: () -> Float, z: Modifier = Modifier)
             textAlign = when { one -> TextAlign.Start; t.al == "center" -> TextAlign.Center; t.al == "right" || t.al == "end" -> TextAlign.End; else -> TextAlign.Start },
         ),
         softWrap = !one, maxLines = if (one) 1 else Int.MAX_VALUE, overflow = if (t.mw > 0f) TextOverflow.Ellipsis else TextOverflow.Visible,
-        modifier = z.offset { IntOffset(((t.x + dx) * density).roundToInt(), ((t.y - lift + dy()) * density).roundToInt()) }.requiredWidth(w.dp),
+        modifier = z.offset { IntOffset(((t.x + dx) * density).roundToInt(), ((ty - lift + dy()) * density).roundToInt()) }.requiredWidth(w.dp),
     )
 }
 
@@ -487,4 +498,15 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.gradient(bgi: Strin
         if (!bgi.startsWith("repeating")) { if (pos.last() < s.width) drawRect(raw.last().first, Offset(pos.last(), 0f), Size(s.width - pos.last(), s.height)); break }
         start += period
     }
+}
+
+/** A page part's place, gliding to where the site moves it (a list opening, a row appearing) instead of jumping. */
+@Composable
+private fun glide(v: Float): Float = androidx.compose.animation.core.animateFloatAsState(v, androidx.compose.animation.core.tween(240, easing = FastOutSlowInEasing), label = "glide").value
+
+/** How far into the site a page is, for which way it slides. */
+private fun depth(lay: String): Int {
+    // The layout key is hash|journey|leg|view|sheet|...: an open journey, then one of its legs, then a sheet each go one deeper
+    val p = lay.split('|')
+    return p[0].count { it == '/' } + listOf(1, 2, 4).count { p.getOrNull(it)?.isNotEmpty() == true }
 }
