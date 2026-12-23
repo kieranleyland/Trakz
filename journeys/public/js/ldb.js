@@ -105,6 +105,23 @@ export function terminates(s) {
   return { crs: r[0], name: r[1], st: r[2], et: r[3], at: r[4] };
 }
 
+/**
+ * Where part of the train comes off and ends its run, from the coaches Darwin gives leaving each stop
+ * (10 to Cambridge, then 5 to Ely: Cambridge): [[crs, name]]. Its last stop never counts.
+ */
+export function partEnds(s) {
+  const out = [];
+  const run = (s?.cp || []).filter((r) => !r[5]);
+  let prev = Number(s?.n) || null;
+  run.forEach((r, i) => {
+    const n = Number(r[6]);
+    if (!n) return;
+    if (prev && n < prev && i < run.length - 1) out.push([r[0], r[1]]);
+    prev = n;
+  });
+  return out;
+}
+
 /** Coach count along the route from the board station: [[station name, coaches]] at each change. */
 export function lengthChanges(s, here) {
   const out = s?.n ? [[here, s.n]] : [];

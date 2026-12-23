@@ -409,10 +409,13 @@ private fun TrainCut(k: WEl) {
     val p = P
     val runs = k.els.filter { it.has("db-coaches") }
     val words = k.els.filter { it.tag == "p" }
+    // Each part as wide as its carriages, but never too narrow for the place's name under it
+    val total = runs.sumOf { it.els.size.coerceAtLeast(1) }.coerceAtLeast(1)
+    val share = runs.map { (it.els.size.coerceAtLeast(1).toFloat() / total).let { f -> if (runs.size == 2) f.coerceIn(0.47f, 0.53f) else f } }
     Column(Modifier.padding(top = 10.dp).fillMaxWidth()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             runs.forEachIndexed { r, run ->
-                Row(Modifier.weight(run.els.size.coerceAtLeast(1).toFloat()), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(Modifier.weight(share[r]), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     run.els.forEachIndexed { i, c ->
                         val shape = RoundedCornerShape(topStart = if (r == 0 && i == 0) 11.dp else 2.dp, topEnd = 2.dp, bottomEnd = 2.dp, bottomStart = 2.dp)
                         val m = Modifier.weight(1f).height(24.dp)
@@ -436,8 +439,8 @@ private fun TrainCut(k: WEl) {
         Row(Modifier.padding(top = 3.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             k.child("db-ends")?.els?.forEach { Text(it.text, style = text(11, 500, 16), color = p.sub) }
         }
-        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            words.forEachIndexed { i, w -> Text(inline(w), style = text(14, 500, 20), color = p.ink, modifier = Modifier.weight((runs.getOrNull(i)?.els?.size ?: 1).coerceAtLeast(1).toFloat())) }
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            words.forEachIndexed { i, w -> Text(inline(w), style = text(13, 500, 18), color = p.ink, modifier = Modifier.weight(share.getOrElse(i) { 0.5f })) }
         }
     }
 }

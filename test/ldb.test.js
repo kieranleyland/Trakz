@@ -52,3 +52,14 @@ test('match by time and destination, and stop statuses', () => {
   assert.equal(e.get('HIT').x, true);
   assert.equal(e.get('KGX').late, 7);
 });
+
+test('partEnds: where part of a train comes off and ends', async () => {
+  const { partEnds } = await import('../journeys/public/js/ldb.js');
+  const cp = (rows) => rows.map(([c, n, len, x = 0]) => [c, n, '18:00', 'On time', null, x, len]);
+  // 1H86: 10 coaches to Cambridge, 5 on to Ely
+  assert.deepEqual(partEnds({ n: 10, cp: cp([['CBG', 'Cambridge', 5], ['CMB', 'Cambridge North', 5], ['ELY', 'Ely', 5]]) }), [['CBG', 'Cambridge']]);
+  // Same length, longer on the way, a different count at the last stop, or no counts: nothing
+  assert.deepEqual(partEnds({ n: 8, cp: cp([['NMP', 'Northampton', 12], ['BHM', 'Birmingham New Street', 8]]) }), []);
+  assert.deepEqual(partEnds({ n: null, cp: cp([['A', 'A', null], ['B', 'B', null]]) }), []);
+  assert.deepEqual(partEnds(null), []);
+});

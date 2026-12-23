@@ -10,7 +10,7 @@ import { directJourneys, changeJourneys, tubeJourneys, bestJourneys, extendJourn
 import { RAIL_TUBE, loadTube, tubeRunning, closedLines } from './tube.js';
 import { localTransfer, localRunning, localOptions } from './local.js';
 import { LINE_COLOURS, tflStatus, tflJourney, tflArrivals, tflLineId, tflOptions, tflCrowding, crowdAt, crowdLevel } from './tfl.js';
-import { ldbDepartures, departureEntry, matchService, gone, stopEntries, hm, diffMin, patternChange, patternWords, patternLabel, terminates, shortReason, causeOnly, alteration } from './ldb.js';
+import { ldbDepartures, departureEntry, matchService, gone, stopEntries, hm, diffMin, patternChange, patternWords, patternLabel, terminates, partEnds, shortReason, causeOnly, alteration } from './ldb.js';
 import { TRAKZ } from './state.js';
 import { showMap as showMapWeb, parkMap, mapLines, trainNow } from './trainmap.js';
 import { openWhen, whenDialog } from './when.js';
@@ -2434,7 +2434,7 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
   return `<section class="db-leg jl cat-${trainCat(l.dep)}">
     <div class="jl-head">
       <span class="db-badge jl-badge cat-${trainCat(l.dep)}">${esc(svcName(l.dep))}</span>
-      <div class="jl-titles"><p class="jl-title">${esc(svcOp(l.dep))}${bus ? ' rail replacement bus' : ''}</p><p class="jl-to">to ${destHtml(l.dep.dest, lv.x ? null : terminates(route.live[liveKey(l)]?.s))}</p>${b ? `<p class="jl-sub">${occIcons(b)}<span>${OCC[b.level]}</span></p>` : ''}</div>
+      <div class="jl-titles"><p class="jl-title">${esc(svcOp(l.dep))}${bus ? ' rail replacement bus' : ''}</p><p class="jl-to">to ${destHtml(lv.x || terminates(route.live[liveKey(l)]?.s) ? l.dep.dest : withPartEnds(l, l.dep.dest), lv.x ? null : terminates(route.live[liveKey(l)]?.s))}</p>${b ? `<p class="jl-sub">${occIcons(b)}<span>${OCC[b.level]}</span></p>` : ''}</div>
     </div>
     ${(lv.notices || []).filter((n) => n.text !== msg).map((n) => `<button class="db-msg" data-info="${k}"><span class="db-ic">${ICON.alert}</span><span>${esc(n.text)}</span><span class="db-chev">›</span></button>`).join('')}
     ${msg ? `<button class="db-msg x-note ${note.red ? '' : 'warn'}" data-info="${k}"><span class="x-ni" aria-hidden="true">!</span><span>${esc(msg)}</span><span class="db-chev">›</span></button>` : ''}
@@ -2716,7 +2716,7 @@ function lengthChanges(l, svc) {
   const lens = new Map([...(s?.cp || [])].filter((r) => r[0] && r[6]).map((r) => [r[0], Number(r[6])]));
   if (lens.size) {
     let prev = Number(s?.n) || (route.live[liveKey(l)]?.s?.fm || []).length || null;
-    for (const c of after.slice(1)) {
+    for (const c of after.slice(1, -1)) {
       const n = lens.get(c.crs);
       if (!n) continue;
       if (prev && n !== prev) {
@@ -2761,23 +2761,47 @@ function splitStrip(l, svc, x) {
   const cells = [];
   for (const u of x.units) for (let i = 0; i < (u[2] || 0); i++) cells.push(x.keep.has(u[0]));
   // The train the detached units go on to form
-  const gone = x.units.filter((u) => !x.keep.has(u[0])).map((u) => u[0]);
-  let next = null;
-  for (const u of gone) {
-    const k = `unit:${u}`;
-    if (!route.consist.has(k)) { loadConsists([k]).then(() => render()).catch(() => {}); continue; }
-    const r = route.consist.get(k);
-    const seg = r && r.key !== l.dep.key ? r.segs.find((g) => g.u.some((v) => v[0] === u) && (!x.time || g.fd >= x.time)) : null;
-    if (seg && r.d === String(l.dep.key).split('@')[1]) { next = { key: r.key, hc: r.hc, at: seg.fd, uid: r.uid, d: r.d }; if (route.detachedTo?.get(l.dep.key) !== r.key) (route.detachedTo ??= new Map()).set(l.dep.key, r.key); break; }
-  }
+  let next = nextOfDetached(l, x, (k) => loadConsists([k]).then(() => render()).catch(() => {}));
   // A timetabled divide here: where the other part goes, and that train
   const tDate = String(l.dep.key).split('@')[1];
   const part = (svc?.as || []).find(([k, , at]) => k === 'D' && at === x.crs);
   const partTo = part?.[3] || '';
   if (part) next = { key: partKey(part, tDate), uid: part[1], d: partDate(part, tDate) };
-  return `<div class="db-divide">${DIVIDE_HEAD}${trainCut(cells, 'off', (on) => (on ? `to <b>${esc(end)}</b>` : partTo ? `to <b>${esc(partTo)}</b>` : 'detached here'))}
+  return `<div class="db-divide">${DIVIDE_HEAD}${trainCut(cells, 'off', (on) => (on ? `to <b>${esc(end)}</b>` : partTo ? `to <b>${esc(partTo)}</b>` : `terminate at <b>${esc(name(x.crs))}</b>`))}
+    ${!partTo && next ? thenForms(next) : ''}
     ${next ? otherTrainHtml(next.key, next.uid, next.d, x.crs, '') : ''}
   </div>`;
+}
+/** The train the units that come off at `x` work next that day (the allocation feed), or null. `missing` is told what isn't loaded. */
+function nextOfDetached(l, x, missing) {
+  for (const u of x.units.filter((v) => !x.keep.has(v[0])).map((v) => v[0])) {
+    const k = `unit:${u}`;
+    if (!route.consist.has(k)) { missing?.(k); continue; }
+    const r = route.consist.get(k);
+    const seg = r && r.key !== l.dep.key ? r.segs.find((g) => g.u.some((v) => v[0] === u) && (!x.time || g.fd >= x.time)) : null;
+    if (seg && r.d === String(l.dep.key).split('@')[1]) return { key: r.key, hc: r.hc, at: seg.fd, uid: r.uid, d: r.d };
+  }
+  return null;
+}
+/** Load what the units coming off this train do next, and that train (its number and destination), before the page is drawn. */
+async function loadDetached(l) {
+  const svc = route.svc.get(l.dep.key);
+  const cuts = svc ? lengthChanges(l, svc).filter((x) => x.units && x.after < x.before) : [];
+  const want = [];
+  for (const x of cuts) nextOfDetached(l, x, (k) => want.push(k));
+  if (want.length) await loadConsists(want);
+  await Promise.all(cuts.map((x) => nextOfDetached(l, x)).filter((n) => n?.uid && !route.svc.has(n.key))
+    .map((n) => service(n.uid, n.d).then((v) => v && route.svc.set(n.key, v)).catch(() => {})));
+}
+/** What the carriages that end here work next ("They then form 2H86 to Cambridge North"), from the unit allocation. */
+function thenForms(next) {
+  const to = route.svc.get(next.key)?.calls?.filter((c) => !c.isPass && c.crs).at(-1)?.name;
+  return next.hc || to ? `<p>They then form ${next.hc ? `<b>${esc(next.hc)}</b>` : 'the train'}${to ? ` to <b>${esc(to)}</b>` : ''}.</p>` : '';
+}
+/** The train gets shorter here (live coach counts): how many go on, and that the rest end here. Which end isn't known. */
+function shortenCard(l, svc, x) {
+  const end = svc?.calls?.filter((c) => !c.isPass).at(-1)?.name || l.dep.dest;
+  return `<div class="db-divide">${DIVIDE_HEAD}${trainCutCounts([[x.after, '', `to <b>${esc(end)}</b>`], [x.before - x.after, 'off', `terminate at <b>${esc(name(x.crs))}</b>`]])}</div>`;
 }
 /** Where other units join the train (from the unit allocation): the coaches from here, front to rear, the ones joining marked. */
 function joinStrip(l, svc, x) {
@@ -2826,21 +2850,35 @@ function assocHtml(svc) {
 /**
  * The train itself, front on the left, cut where it divides or joins: numbered carriages, with where each part goes
  * under it. `cells` says for each carriage whether it stays (or, for a join, is new); `mark` is the class of the other
- * part's carriages. The captions are <p>s in a db-fork, which app versions without the drawing show as a fork.
+ * part's carriages. The captions are <p>s in a db-fork, which app versions before the drawing show as a fork.
  */
 function trainCut(cells, mark, words, marked = false) {
   const runs = [];
   cells.forEach((v, i) => { if (runs.at(-1)?.v === v) runs.at(-1).to = i + 1; else runs.push({ v, from: i + 1, to: i + 1 }); });
   const n = (r) => r.to - r.from + 1;
-  return `<div class="db-fork db-cut" style="grid-template-columns:${runs.map((r) => `minmax(64px,${n(r)}fr)`).join(' ')}">
+  return `<div class="db-fork db-cut" style="grid-template-columns:${runs.map((r) => `minmax(90px,${n(r)}fr)`).join(' ')}">
     ${runs.map((r) => `<div class="db-coaches" aria-hidden="true">${Array.from({ length: n(r) }, (_, i) => `<i class="${r.v === marked ? mark : ''}">${r.from + i}</i>`).join('')}</div>`).join('')}
     <div class="db-ends"><span>◀ Front</span><span>Rear</span></div>
     ${runs.map((r) => `<p>${n(r) > 1 ? `Carriages ${r.from}\u2060–\u2060${r.to}` : `Carriage ${r.from}`} ${words(r.v)}</p>`).join('')}</div>`;
 }
-/** Where a train divides, when the units aren't known: each part (front first) and where it goes; coach numbers only when the units say. */
-function forkHtml(parts) {
-  return `<div class="db-fork"><svg class="db-forksvg" viewBox="0 0 20 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 30H6C12 30 12 12 20 12M6 30C12 30 12 48 20 48"/></svg>
-    ${parts.map((x) => `<p>${x.range ? `Carriages ${x.range}` : 'Part'} to <b>${esc(x.to)}</b></p>`).join('')}</div>`;
+/**
+ * The same drawing from the live coach counts alone: how many carriages each part has. Which end each part is at isn't
+ * known, so no numbers and no front or rear. `parts`: [carriages, mark, words]; with no count (0) a part is one plain block.
+ */
+function trainCutCounts(parts) {
+  return `<div class="db-fork db-cut plain" style="grid-template-columns:${parts.map(([n]) => `minmax(90px,${n || 1}fr)`).join(' ')}">
+    ${parts.map(([n, mark]) => `<div class="db-coaches" aria-hidden="true">${`<i class="${mark}"></i>`.repeat(n || 1)}</div>`).join('')}
+    ${parts.map(([n, , words]) => `<p>${n ? `${n} ${n === 1 ? 'carriage' : 'carriages'}` : 'Part'} ${words}</p>`).join('')}</div>`;
+}
+/** Live coach counts either side of a stop: [arriving, leaving], when Darwin gives both and lists this train's own stops to `end`. */
+function liveCounts(l, crs, end) {
+  const s = route.live[liveKey(l)]?.s;
+  const cp = s?.cp || [];
+  const at = cp.findIndex((r) => r[0] === crs);
+  if (at < 0 || cp.at(-1)[0] !== end) return null;
+  const before = Number((at ? cp.slice(0, at).findLast((r) => r[6])?.[6] : 0) || s.n) || 0;
+  const after = Number(cp[at][6]) || 0;
+  return before && after && before !== after ? [before, after] : null;
 }
 const DIVIDE_HEAD = '<b class="db-divh">Train divides</b><p class="db-divsub">Train splits</p>';
 
@@ -3422,13 +3460,22 @@ export function endsHtml(text, joins = false) {
   return `<span class="bd-ends"><span>${esc(parts[0])}<span class="bd-i" role="button" tabindex="0" data-split="${esc(why)}" aria-label="${joins ? 'Why two starting points' : 'Why two destinations'}" title="${esc(why)}">i</span></span>${parts.slice(1).map((p) => `<span> and ${esc(p)}</span>`).join('')}</span>`;
 }
 
+/**
+ * The destination with the station where part of the train comes off and ends its run ("Ely and Cambridge", for 1H86),
+ * from the units or the live coach counts. A timetabled divide already names both places.
+ */
+const withPartEnds = (l, dest) => {
+  if (!dest || dest.includes(' and ') && endsHtml(dest).includes('bd-ends')) return dest;
+  const svc = route.svc.get(l.dep.key);
+  if (svc?.as?.some(([k]) => k === 'D')) return dest;
+  const last = svc?.calls?.filter((c) => !c.isPass && c.crs).at(-1)?.crs;
+  const at = svc ? lengthChanges(l, svc).filter((x) => x.after < x.before && x.crs !== last).map((x) => name(x.crs)) : partEnds(route.live[liveKey(l)]?.s).map(([c, n]) => (state.stationByCrs.has(c) ? name(c) : n));
+  return [dest, ...new Set(at.filter((n) => n && n !== dest))].join(' and ');
+};
 /** Where the train goes, for the header: the timetable's places (both, for a train that divides) unless Darwin says otherwise. */
 const headDest = (l) => {
   const tt0 = l.dep.dest || '';
-  // Divides on the way (unit allocation): the detached coaches' own destination too ("Weymouth and Poole")
-  const other = route.svc.get(route.detachedTo?.get(l.dep.key));
-  const oEnd = other?.calls?.filter((c) => !c.isPass && c.crs).at(-1)?.name;
-  const tt = oEnd && !tt0.split(' and ').includes(oEnd) ? `${tt0} and ${oEnd}` : tt0;
+  const tt = withPartEnds(l, tt0);
   const d = liveDest(l);
   if (!d) return tt;
   const ttParts = tt.split(' and ');
@@ -3570,7 +3617,7 @@ function infoHtml(j, k) {
   const lastRun = runs.lastIndexOf(true);
   const endsEarly = firstRun >= 0 && lastRun < calls.length - 1 && xs.slice(lastRun + 1).every(Boolean);
   const startsLate = firstRun > 0 && xs.slice(0, firstRun).every(Boolean);
-  const shortHere = new Map(lengthChanges(l, svc).map((x) => [x.crs, x.units && x.after < x.before ? splitStrip(l, svc, x) : x.unitsAfter && x.after > x.before ? joinStrip(l, svc, x) : `<div class="db-stopnote">${ICON.train.replace('<svg', '<svg class="db-stopic"')}<span>${x.after < x.before ? `Train shortens here: ${x.after} coaches go on` : `Train lengthens here: ${x.after} coaches from here`}</span></div>`]));
+  const shortHere = new Map(lengthChanges(l, svc).map((x) => [x.crs, x.units && x.after < x.before ? splitStrip(l, svc, x) : x.unitsAfter && x.after > x.before ? joinStrip(l, svc, x) : x.after < x.before ? shortenCard(l, svc, x) : `<div class="db-divide"><b>Train joins here</b>${trainCutCounts([[x.before, '', 'already on this train'], [x.after - x.before, 'new', 'join here']])}</div>`]));
   // Where the train divides or another joins: a short line that forks off (or merges in) at that station, ending in
   // a button to the other part's own train page
   const tDate = String(l.dep.key).split('@')[1];
@@ -3620,10 +3667,11 @@ function infoHtml(j, k) {
     // The coach strip already covers this divide or join (it shows the other train too)
     if (!f.via && shortHere.has(crs) && lengthChanges(l, svc).some((x) => x.crs === crs && x.units)) return '';
     const key = partKey(f.row, tDate);
+    const n = f.via ? null : liveCounts(l, crs, calls.at(-1)?.crs);
     const at = f.via ? ` at ${esc(f.via)}` : ' here';
     return k === 'D'
-      ? `<div class="db-divide">${DIVIDE_HEAD}${f.via ? `<p>At <b>${esc(f.via)}</b></p>` : ''}${forkHtml([{ range: '', to: wholeEnd }, { range: '', to: end }])}${otherTrainHtml(key, uid, partDate(f.row, tDate), crs, '')}</div>`
-      : `<div class="db-divide"><b>Train joins${at}</b><p>The part from <b>${esc(end)}</b> joins this train and continues to <b>${esc(wholeEnd)}</b>.</p>${otherTrainHtml(key, uid, partDate(f.row, tDate), crs, `Part from ${esc(end)}`, true)}</div>`;
+      ? `<div class="db-divide">${DIVIDE_HEAD}${f.via ? `<p>At <b>${esc(f.via)}</b></p>` : ''}${trainCutCounts(n && n[0] > n[1] ? [[n[1], '', `to <b>${esc(wholeEnd)}</b>`], [n[0] - n[1], 'off', `to <b>${esc(end)}</b>`]] : [[0, '', `to <b>${esc(wholeEnd)}</b>`], [0, 'off', `to <b>${esc(end)}</b>`]])}${otherTrainHtml(key, uid, partDate(f.row, tDate), crs, '')}</div>`
+      : `<div class="db-divide"><b>Train joins${at}</b>${n && n[1] > n[0] ? trainCutCounts([[n[0], '', 'already on this train'], [n[1] - n[0], 'new', `join from <b>${esc(end)}</b>`]]) : ''}<p>The part from <b>${esc(end)}</b> joins this train and continues to <b>${esc(wholeEnd)}</b>.</p>${otherTrainHtml(key, uid, partDate(f.row, tDate), crs, `Part from ${esc(end)}`, true)}</div>`;
   };
   void forkRows; void rideAt;
   const rows = calls.map((c, i) => stopRow(c, i, null, (forks.get(i) || []).map(forkCard).join(''))).join('');
@@ -4588,6 +4636,7 @@ export async function openTrainInfo(el, x, { crs, mode, lv, trust, onBack, quiet
     }
   }
   if (lv && mode === 'dep') await loadEarlier(x, crs);
+  await loadDetached(leg(route.svc.get(x.key)));
   if (route.trust.has(x.key)) route.liveAt = wallNow();
   show();
 }

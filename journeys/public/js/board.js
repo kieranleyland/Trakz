@@ -8,7 +8,7 @@ import { isStop, ensurePlace } from './places.js';
 import { LINE_COLOURS, tflStatus } from './tfl.js';
 import { loadUsual, usualLoad } from './ops.js';
 import { stationCalls, stationOthers, ttIndex, service, trainsByHeadcode } from './timetable.js';
-import { ldbDepartures, matchService, departureEntry, terminates, patternChange, patternWords, patternLabel, shortReason, causeOnly, alteration } from './ldb.js';
+import { ldbDepartures, matchService, departureEntry, terminates, partEnds, patternChange, patternWords, patternLabel, shortReason, causeOnly, alteration } from './ldb.js';
 import { suggest, trainCat, endsHtml, ICON, PERSON, openTrainInfo, domTree, kindHeader, modeBtn, svcIcon, svcName, destHtml, shorterThanPlanned, segFor, loadC2c, c2cShort, isExpress, isShip, modesPageHtml, wireModesPage, MODE_NAMES } from './route.js';
 import { parkMap } from './trainmap.js';
 import { trustReason } from './reasons.js';
@@ -661,6 +661,11 @@ function coachCount(x, l) {
   return seg ? seg.u.reduce((m, u) => m + (isLoco(u) ? 0 : u[2] || 0), 0) : 0;
 }
 const CAR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 11h18M8 5v6M16 5v6" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="19.5" r="1.5" fill="currentColor"/><circle cx="16" cy="19.5" r="1.5" fill="currentColor"/></svg>';
+/** Where the train goes, with the station where part of it comes off and ends ("Ely and Cambridge"); a timetabled divide names both already. */
+function goesTo(x, s) {
+  if (!x.dest || endParts(x.dest).length > 1) return x.dest;
+  return [x.dest, ...new Set(partEnds(s).map(([c, n]) => state.stationByCrs.get(c)?.n || n).filter((n) => n && n !== x.dest))].join(' and ');
+}
 function rowHtml(x, i) {
   const st = status(x);
   const rm = rowMode(x);
@@ -704,7 +709,7 @@ function rowHtml(x, i) {
       <span class="bd-t"><b class="${st?.x ? 'struck' : ''}">${fmtWall(timeOf(x))}</b>${st && !st.x ? `<em class="${st.cls} ${/\d/.test(st.text) ? '' : 'word'}">${esc(st.text)}</em>` : ''}</span>
       <span class="bd-mid">
         <span class="bd-op"><span class="bd-mode cat-${cat}">${svcIcon(x)}</span><span class="bd-opn">${esc(opName)}</span><span class="bd-hc">${esc(x.hc || '')}</span>${passing ? '<span class="bd-tag">Passes</span>' : ''}${gone && !st?.x ? `<span class="bd-tag">${passing ? 'Passed' : rm === 'dep' ? 'Departed' : 'Arrived'}</span>` : ''}</span>
-        <span class="bd-dest">${passing ? `${esc(x.origin)} to ${esc(x.dest)}` : (st?.ends ? destHtml(other, { here: true }) : termAt ? destHtml(other, termAt) : endsHtml(other, rm !== 'dep'))}</span>
+        <span class="bd-dest">${passing ? `${esc(x.origin)} to ${esc(x.dest)}` : (st?.ends ? destHtml(other, { here: true }) : termAt ? destHtml(other, termAt) : endsHtml(rm === 'dep' ? goesTo(x, l?.s) : other, rm !== 'dep'))}</span>
         ${arrTerm ? `<span class="bd-to">to ${destHtml(x.dest, arrTerm)}</span>` : ''}
         ${lvl ? `<span class="bd-occ"${!busyLevelLive(l?.s) ? ` data-credit="load:${esc(x.atoc || '')}"` : ''}>${occ(lvl)}<span>${OCC_WORD[lvl]}</span></span>` : ''}
         ${rm === 'arr' && !passing && !has(x.depW) ? '<span class="bd-term">Terminates here</span>' : ''}
@@ -1089,7 +1094,7 @@ function rowModel(x) {
     else if (st?.reason) note(causeOnly(st.reason), true);
   }
   const cut = (orig, term) => (term && (term.here || term.name !== orig) ? (term.here ? 'Terminates here' : term.name) : null);
-  const parts = passing ? [`${x.origin} to ${x.dest}`] : endParts(other);
+  const parts = passing ? [`${x.origin} to ${x.dest}`] : endParts(rm === 'dep' && !termAt && !st?.x ? goesTo(x, l?.s) : other);
   return {
     key: x.key, mode: rm, time: fmtWall(timeOf(x)), struck: !!st?.x, other: passing || kind === 'freight' || kind === 'ecs',
     live: st && !st.x ? { text: st.text, cls: st.cls } : null,
