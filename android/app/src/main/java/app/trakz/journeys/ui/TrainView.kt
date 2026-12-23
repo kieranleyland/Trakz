@@ -255,9 +255,9 @@ private fun Calls(ol: WEl) {
             val inB = (ride || li.has("on")) && !li.has("off")
             val above = if (i <= firstStop) Color.Transparent else if (inA) tc else p.chipBd
             val below = if (i >= lastStop) Color.Transparent else if (inB) tc else p.chipBd
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 20.dp, end = 20.dp)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 10.dp, end = 10.dp)) {
                 // Times: timetabled, then live
-                Column(Modifier.width(104.dp).padding(vertical = 12.dp), verticalArrangement = Arrangement.Center) {
+                Column(Modifier.width(98.dp).padding(vertical = 12.dp), verticalArrangement = Arrangement.Center) {
                     li.child("db-times")?.els?.forEach { t ->
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             t.tagged("span")?.let { s ->
@@ -296,11 +296,12 @@ private fun Calls(ol: WEl) {
                                 color = if (mine || ride) p.ink else p.sub, modifier = Modifier.weight(1f, fill = false).let { m -> if (a != null) m.clickable { openHref(a.href) } else m },
                             )
                             cn?.byClass("tp-pill")?.let { Text(it.text, style = text(12, 700, 16), color = p.onFg, modifier = Modifier.background(p.accentBg).padding(6.dp, 2.dp)) }
-                            cn?.byClass("occ")?.let { o -> Busy(level = Regex("l(\\d)").find(o.cls.joinToString(" "))?.groupValues?.get(1)?.toIntOrNull() ?: 0) }
                         }
                         // Platform in its square, as on the departures list
                         li.child("db-cpl")?.let { pl -> if (pl.text.isNotEmpty()) Text(pl.text, style = text(14, 800, 18), color = if (pl.has("changed")) Color.White else p.platInk, modifier = Modifier.padding(start = 8.dp).background(if (pl.has("changed")) p.late else p.plat).padding(7.dp, 2.dp)) }
                     }
+                    // How busy: under the stop's name (above any split card)
+                    li.child("db-cname")?.byClass("occ")?.let { o -> Box(Modifier.padding(top = 4.dp)) { Busy(level = Regex("l(\\d)").find(o.cls.joinToString(" "))?.groupValues?.get(1)?.toIntOrNull() ?: 0) } }
                     li.els.filter { it.has("db-stopnote") || it.has("db-partlink") }.forEach { n ->
                         val bad = n.has("bad")
                         Row(
