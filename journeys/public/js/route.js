@@ -9,7 +9,7 @@ import { trustReason } from './reasons.js';
 import { directJourneys, changeJourneys, tubeJourneys, bestJourneys, extendJourneys, joinStops, journey, viaNoLater, setChangeTimes, changeTime, setTight } from './plan.js';
 import { RAIL_TUBE, loadTube, tubeRunning, closedLines } from './tube.js';
 import { localTransfer, localRunning, localOptions } from './local.js';
-import { tflStatus, tflJourney, tflArrivals, tflLineId, tflOptions, tflCrowding, crowdAt, crowdLevel } from './tfl.js';
+import { LINE_COLOURS, tflStatus, tflJourney, tflArrivals, tflLineId, tflOptions, tflCrowding, crowdAt, crowdLevel } from './tfl.js';
 import { ldbDepartures, departureEntry, matchService, gone, stopEntries, hm, diffMin, patternChange, patternWords, patternLabel, terminates, shortReason, causeOnly, alteration } from './ldb.js';
 import { TRAKZ } from './state.js';
 import { showMap as showMapWeb, parkMap, mapLines, trainNow } from './trainmap.js';
@@ -1629,23 +1629,56 @@ function homeHtml() {
       ${tile('#trips', 'Saved journeys', savedN ? `${savedN} saved` : 'None saved')}
       ${tile('#map', 'Live map', 'Trains running now')}
     </nav>
-    ${tripCard ? `<h3 class="hm-h">Your next saved journey</h3>${tripCard}` : ''}
     ${(() => {
-      // Departures from the station you use most
-      const st = mostUsedStation() || here;
-      return st ? `<section class="hm-board" data-homestation="${esc(st)}" aria-label="Departures from ${esc(name(st))}">
+      // Widgets: the parts of home, in the order chosen; removed ones can be added back
+      const parts = {
+        trip: () => (tripCard ? `<h3 class="hm-h">Your next saved journey</h3>${tripCard}` : lead ? '' : `<div class="jp-nosaved"><span class="hm-bigic">${ICON.info}</span><b>You have no saved journeys</b><span>Save a journey from its details page to follow it live here.</span></div>`),
+        deps: () => { const st = mostUsedStation() || here; return st ? `<section class="hm-board" data-homestation="${esc(st)}" aria-label="Departures from ${esc(name(st))}">
       <div class="hm-board-h"><b>Departures from ${esc(name(st))}</b><a href="#board/${esc(st)}/dep">All departures</a></div>
       <ul class="hm-deps"><li class="na">Checking live times…</li></ul>
-    </section>` : '';
+    </section>` : ''; },
+        tfl: () => `<section class="hm-board hm-tfl" data-hometfl aria-label="TfL status"><div class="hm-board-h"><b>TfL status</b></div><ul class="hm-lines"><li class="na">Checking line status…</li></ul></section>`,
+        favs: () => (favs.length ? `<h3 class="hm-h">Favourite journeys</h3><ul class="hm-list">${favs.map((r, i) => routeRow(r, 'fav', i, 'Next trains…')).join('')}</ul>` : ''),
+        recent: () => (recent.length ? `<h3 class="hm-h">Recent searches</h3><ul class="hm-list">${recent.map((r, i) => routeRow(r, 'rec', i, r.via ? `via ${esc(name(r.via))}` : 'Search again')).join('')}</ul>` : ''),
+      };
+      const on = homeWidgets();
+      const editing = route.homeEdit;
+      const ctl = (id, i) => (editing ? `<div class="hm-wctl"><b>${WIDGETS[id]}</b><span><button type="button" class="db-iconbtn" data-hwup="${id}" aria-label="Move ${WIDGETS[id]} up" ${i ? '' : 'disabled'}>↑</button><button type="button" class="db-iconbtn" data-hwdown="${id}" aria-label="Move ${WIDGETS[id]} down" ${i < on.length - 1 ? '' : 'disabled'}>↓</button><button type="button" class="db-iconbtn" data-hwoff="${id}" aria-label="Remove ${WIDGETS[id]}">✕</button></span></div>` : '');
+      const off = Object.keys(WIDGETS).filter((k) => !on.includes(k));
+      return `${on.map((id, i) => `<div class="hm-w${editing ? ' editing' : ''}">${ctl(id, i)}${parts[id]() || (editing ? '<p class="hm-wempty">Nothing to show yet</p>' : '')}</div>`).join('')}
+    ${editing && off.length ? `<h3 class="hm-h">Add widgets</h3><ul class="hm-list">${off.map((k) => `<li><button type="button" class="hm-row" data-hwon="${k}"><span class="hm-ic">+</span><span class="hm-t"><b>${WIDGETS[k]}</b></span></button></li>`).join('')}</ul>` : ''}
+    <div class="hm-wedit"><button type="button" class="bd-btn" data-hwedit>${editing ? 'Done' : 'Customise home'}</button></div>`;
     })()}
-    ${tripCard || lead ? '' : `<div class="jp-nosaved"><span class="hm-bigic">${ICON.info}</span><b>You have no saved journeys</b><span>Save a journey from its details page to follow it live here.</span></div>`}
-    ${favs.length ? `<h3 class="hm-h">Favourite journeys</h3><ul class="hm-list">${favs.map((r, i) => routeRow(r, 'fav', i, 'Next trains…')).join('')}</ul>` : ''}
-    ${recent.length ? `<h3 class="hm-h">Recent searches</h3><ul class="hm-list">${recent.map((r, i) => routeRow(r, 'rec', i, r.via ? `via ${esc(name(r.via))}` : 'Search again')).join('')}</ul>` : ''}
   </div>`;
+}
+
+/** Home widgets: which parts show, in order (Customise home). */
+const WIDGETS = { trip: 'Next saved journey', deps: 'Departures near you', tfl: 'TfL status', favs: 'Favourite journeys', recent: 'Recent searches' };
+function homeWidgets() {
+  const v = storage.get('trakz.homeWidgets', null);
+  return Array.isArray(v) ? v.filter((k) => k in WIDGETS) : ['trip', 'deps', 'tfl', 'favs', 'recent'];
+}
+/** TfL status widget: lines with problems first, then the rest on good service. */
+async function fillTfl(el) {
+  const ul = el.querySelector('[data-hometfl] .hm-lines');
+  if (!ul) return;
+  const st = await tflStatus().catch(() => null);
+  if (!ul.isConnected) return;
+  if (!st?.size) { ul.innerHTML = '<li class="na">Line status is not available right now</li>'; return; }
+  const lines = [...st.values()].sort((a, b) => (a.sev === 10) - (b.sev === 10) || a.name.localeCompare(b.name));
+  ul.innerHTML = lines.map((l) => `<li class="${l.sev === 10 ? '' : 'bad'}"><span class="hm-line" style="background:${LINE_COLOURS[l.id] || 'var(--md-outline)'}"></span><b>${esc(l.name)}</b><span>${esc(l.desc || '')}</span></li>`).join('');
 }
 
 function wireHome(el) {
   fillDay(el);
+  fillTfl(el);
+  const setW = (v) => { storage.set('trakz.homeWidgets', v); render(); };
+  el.querySelector('[data-hwedit]')?.addEventListener('click', () => { route.homeEdit = !route.homeEdit; render(); });
+  el.querySelectorAll('[data-hwoff]').forEach((b) => (b.onclick = () => setW(homeWidgets().filter((k) => k !== b.dataset.hwoff))));
+  el.querySelectorAll('[data-hwon]').forEach((b) => (b.onclick = () => setW([...homeWidgets(), b.dataset.hwon])));
+  const move = (id, d) => { const v = homeWidgets(); const i = v.indexOf(id); const j = i + d; if (i < 0 || j < 0 || j >= v.length) return; [v[i], v[j]] = [v[j], v[i]]; setW(v); };
+  el.querySelectorAll('[data-hwup]').forEach((b) => (b.onclick = () => move(b.dataset.hwup, -1)));
+  el.querySelectorAll('[data-hwdown]').forEach((b) => (b.onclick = () => move(b.dataset.hwdown, 1)));
   fillBoard(el);
   fillStation(el);
   const go = (r) => { if (!r) return; location.hash = `#route/${encodeURIComponent(r.from)}/${encodeURIComponent(r.to)}`; };
