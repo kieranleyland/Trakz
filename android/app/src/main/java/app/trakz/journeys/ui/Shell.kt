@@ -55,6 +55,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 const val HOME = "#home"
 
 enum class Tab(val label: String, val hash: String?, val icon: ImageVector) {
+    HOME("Home", null, Icons.home),
     PLANNER("Planner", null, Icons.planner),
     SAVED("Saved", null, Icons.saved),
     DEPARTURES("Departures", null, Icons.departures),
@@ -63,7 +64,7 @@ enum class Tab(val label: String, val hash: String?, val icon: ImageVector) {
 
 /** Which screen is showing. The website calls in (through MainActivity's bridge) when it moves between pages. */
 object Nav {
-    var tab by mutableStateOf(Tab.PLANNER)
+    var tab by mutableStateOf(Tab.HOME)
     /** Departures' station (CRS), shown natively. */
     var crs by mutableStateOf<String?>(null)
     /** Departures shows arrivals instead. */
@@ -71,7 +72,7 @@ object Nav {
     /** The native Settings screen, over the tabs. */
     var settings by mutableStateOf(false)
     /** A page from the website shown over the current tab (arrivals, settings: not native yet). */
-    var webPage by mutableStateOf<String?>(HOME)
+    var webPage by mutableStateOf<String?>(null)
     /** A train to open by its key on Departures (a train's other section). */
     var trainKey by mutableStateOf<String?>(null)
     /** A train to open once the board loads: its departure time here (HH:MM). */
@@ -83,9 +84,9 @@ object Nav {
     internal var web: WebView? = null
     private var lastTab = Tab.PLANNER
     val native: Boolean get() = tab.hash == null && webPage == null
-    val atHome: Boolean get() = webPage == HOME
-    /** The home page (the website's, as on the site): Back from a tab comes here. */
-    fun goHome() { settings = false; openWeb(HOME) }
+    val atHome: Boolean get() = tab == Tab.HOME && webPage == null && !settings
+    /** The home tab (drawn natively from the site's home page): Back from a tab comes here. */
+    fun goHome() { settings = false; go(Tab.HOME) }
 
     fun go(t: Tab) {
         if (t == tab && webPage == null) return
@@ -108,7 +109,8 @@ object Nav {
             "board-web" -> { if (webPage == null) webPage = "#board"; tab = Tab.DEPARTURES }
             "trips" -> { webPage = null; tab = Tab.SAVED }
             "map" -> { webPage = null; tab = Tab.MAP; arg?.takeIf { '@' in it }?.let { mapFocus = it } }
-            "home" -> webPage = HOME
+            "home" -> { webPage = null; tab = Tab.HOME }
+            "settings" -> settings = true
             "route" -> {
                 val r = arg?.split('/')
                 if (r != null && r.size == 2 && r.all { it.length == 3 }) { wantRoute = r[0].uppercase() to r[1].uppercase(); webPage = null; tab = Tab.PLANNER }
@@ -150,7 +152,7 @@ private fun App(a: ComponentActivity, webRoot: View, web: WebView) {
         }
     }
     // Back on a native tab goes home, as each page's back button
-    BackHandler(enabled = native) { Nav.goHome() }
+    BackHandler(enabled = native) { if (Nav.atHome) a.finish() else Nav.goHome() }
     Column(Modifier.fillMaxSize().background(p.card).imePadding()) {
         Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding().background(p.bg)) {
             AndroidView(factory = { (webRoot.parent as? ViewGroup)?.removeView(webRoot); webRoot }, modifier = Modifier.fillMaxSize())
@@ -167,6 +169,7 @@ private fun App(a: ComponentActivity, webRoot: View, web: WebView) {
                     label = "tab",
                 ) { t ->
                     when (t) {
+                        Tab.HOME -> PageView(HOME)
                         Tab.PLANNER -> PageView("#route")
                         Tab.SAVED -> PageView("#trips")
                         Tab.MAP -> LiveMap()
@@ -181,7 +184,7 @@ private fun App(a: ComponentActivity, webRoot: View, web: WebView) {
             ) { PageView("#settings", onLeave = { Nav.settings = false }) }
         }
         // No menu on the home page, as the website
-        androidx.compose.animation.AnimatedVisibility(!Nav.atHome, enter = androidx.compose.animation.expandVertically(), exit = androidx.compose.animation.shrinkVertically()) { BottomBar() }
+        BottomBar()
     }
 }
 

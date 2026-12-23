@@ -100,6 +100,7 @@ object Icons {
     }.build()
     private fun circle(cx: Float, cy: Float, r: Float) = "M${cx - r},${cy}a$r,$r 0 1,0 ${2 * r},0a$r,$r 0 1,0 ${-2 * r},0"
 
+    val home = icon("home", "M3 11l9-7 9 7M5 9.5V20h5v-6h4v6h5V9.5")
     val planner = icon("planner", circle(6f, 6f, 2.5f), "M8.5 6H15a3.5 3.5 0 0 1 0 7H9a3.5 3.5 0 0 0 0 7h9M15 17l3 3-3 3")
     val saved = icon("saved", "M6 3h12v18l-6-4.5L6 21z")
     val departures = icon("departures", "M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z", circle(12f, 10f, 2.5f))

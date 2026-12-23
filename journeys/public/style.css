@@ -2895,7 +2895,7 @@ html.native-tabs .jd-foot { bottom: 0; }
 .hm-wctl button[disabled] { opacity: .35; }
 .hm-wempty { margin: 4px 12px; color: var(--md-on-surface-variant); font: 400 13px/18px var(--font); }
 .hm-wedit { display: flex; justify-content: center; margin: 22px 16px 8px; }
-.hm-lines { list-style: none; margin: 8px 0 0; padding: 0; max-height: 360px; overflow: auto; }
+.hm-lines { list-style: none; margin: 8px 0 0; padding: 0; }
 .hm-lines li { display: grid; grid-template-columns: 6px 1fr auto; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--md-outline-variant); font: 500 14px/19px var(--font); }
 .hm-lines li:first-child { border-top: 0; }
 .hm-lines li > span:last-child { color: var(--md-on-surface-variant); font-size: 13px; text-align: right; }

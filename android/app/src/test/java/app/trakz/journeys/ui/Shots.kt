@@ -45,6 +45,7 @@ class Shots {
         TrakzTheme { PageBody(pg) { _, _ -> } }
     }
     @Test fun pageStart() = page("page-start.json")
+    @Test fun pageHome() = page("page-home.json")
     @Test fun pageResults() = page("page-results.json")
     @Test fun pageDetail() = page("page-detail.json")
     @Test fun pageLeginfo() = page("page-leginfo.json")
