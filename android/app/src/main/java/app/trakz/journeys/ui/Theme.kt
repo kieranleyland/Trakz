@@ -58,22 +58,18 @@ val DarkPalette = Palette(
 val LocalPalette = staticCompositionLocalOf { DarkPalette }
 val P: Palette @Composable get() = LocalPalette.current
 
+/** Inter, as the site. The browser picks the letter shapes for the size (optical size): 14 for text, 24 for headings. */
 @OptIn(ExperimentalTextApi::class)
-private fun figtree(w: Int) = Font(R.font.figtree, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
-@OptIn(ExperimentalTextApi::class)
-val Figtree = FontFamily(figtree(400), figtree(500), figtree(600), figtree(700), figtree(800))
-
-@OptIn(ExperimentalTextApi::class)
-private fun grotesk(w: Int) = Font(R.font.space_grotesk, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
-@OptIn(ExperimentalTextApi::class)
-val SpaceGrotesk = FontFamily(grotesk(500), grotesk(600), grotesk(700))
+private fun inter(w: Int, opsz: Float) = Font(R.font.inter, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w), FontVariation.Setting("opsz", opsz)))
+val InterText = FontFamily(listOf(400, 500, 600, 700, 800).map { inter(it, 14f) })
+val InterHead = FontFamily(listOf(400, 500, 600, 700, 800).map { inter(it, 24f) })
 
 /** Headings: the site's --font-head. */
 fun head(size: Int, weight: Int = 700, line: Int = (size * 1.35).toInt()) =
-    TextStyle(fontFamily = SpaceGrotesk, fontSize = size.sp, fontWeight = FontWeight(weight), lineHeight = line.sp, letterSpacing = (-0.02 * size).sp)
+    TextStyle(fontFamily = InterHead, fontSize = size.sp, fontWeight = FontWeight(weight), lineHeight = line.sp, letterSpacing = (-0.02 * size).sp)
 
 fun text(size: Int, weight: Int = 500, line: Int = (size * 1.35).toInt()) =
-    TextStyle(fontFamily = Figtree, fontSize = size.sp, fontWeight = FontWeight(weight), lineHeight = line.sp)
+    TextStyle(fontFamily = InterText, fontSize = size.sp, fontWeight = FontWeight(weight), lineHeight = line.sp)
 
 @Composable
 fun TrakzTheme(content: @Composable () -> Unit) {

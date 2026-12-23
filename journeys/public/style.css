@@ -16,7 +16,7 @@
   --elev-1: 0 2px 8px rgba(21,19,31,.08);
   --elev-2: 0 6px 20px rgba(21,19,31,.14);
   --elev-3: 0 10px 30px rgba(21,19,31,.2);
-  --font: Figtree, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -817,7 +817,7 @@ body.jp-site {
   --md-surface-container-highest: #323845; --md-outline-variant: #3A404D; --md-outline: #6B7280;
   --ok: #86D36F; --late: #FF7F7A; --warn: #FFB35C; --plat: #1C46B8; --plat-ink: #fff; --accent: #A996FF; --accent-ink: #13161C;
   --badge-bg: #F4F5F7; --badge-ink: #13161C; --alert-bg: #5A606B; --alert-ink: #fff; --line: #A9B0BC;
-  --font: Figtree, system-ui, -apple-system, "Segoe UI", sans-serif; --font-head: var(--font); --radius: 0; --pill: 0;
+  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; --font-head: var(--font); --radius: 0; --pill: 0;
   overflow: auto; height: auto; min-height: 100%; font: 400 15px/1.45 var(--font); letter-spacing: 0;
   background: var(--md-surface); color: var(--md-on-surface);
 }
@@ -826,28 +826,28 @@ html[data-design="daylight"] body.jp-site {
   --md-surface-container-highest: #E6EAF0; --md-outline-variant: #D7DCE4; --md-outline: #8A93A3;
   --ok: #1B873F; --late: #D2281F; --warn: #A85F00; --plat: #0B3D91; --plat-ink: #fff; --accent: #0A5BD3; --accent-ink: #fff;
   --badge-bg: #161A21; --badge-ink: #fff; --alert-bg: #FDECEA; --alert-ink: #5C1210; --line: #8A93A3;
-  --font: Figtree, system-ui, -apple-system, "Segoe UI", sans-serif; --radius: 0;
+  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; --radius: 0;
 }
 html[data-design="signal"] body.jp-site {
   --md-surface: #000000; --band: #0A0A0A; --card: #151515; --md-on-surface: #FFFFFF; --md-on-surface-variant: #CFCFCF;
   --md-surface-container-highest: #2A2A2A; --md-outline-variant: #333; --md-outline: #777;
   --ok: #4ADE80; --late: #FF6B6B; --warn: #FFD400; --plat: #FFD400; --plat-ink: #000; --accent: #FFD400; --accent-ink: #000;
   --badge-bg: #FFD400; --badge-ink: #000; --alert-bg: #FFD400; --alert-ink: #000; --line: #FFFFFF;
-  --font: Figtree, system-ui, -apple-system, "Segoe UI", sans-serif; --radius: 0; --pill: 0;
+  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; --radius: 0; --pill: 0;
 }
 html[data-design="platform"] body.jp-site {
   --md-surface: #0D1828; --band: #091220; --card: #15243A; --md-on-surface: #F3F6FA; --md-on-surface-variant: #9DB0C8;
   --md-surface-container-highest: #22354F; --md-outline-variant: #2A3D58; --md-outline: #5D7391;
   --ok: #5DD39E; --late: #FF8A65; --warn: #FFB74D; --plat: #FF7A1A; --plat-ink: #0D1828; --accent: #FF7A1A; --accent-ink: #0D1828;
   --badge-bg: #F3F6FA; --badge-ink: #0D1828; --alert-bg: #FF7A1A; --alert-ink: #0D1828; --line: #9DB0C8;
-  --font: Figtree, system-ui, -apple-system, "Segoe UI", sans-serif; --radius: 0; --pill: 0;
+  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; --radius: 0; --pill: 0;
 }
 html[data-design="paper"] body.jp-site {
   --md-surface: #F3EDE3; --band: #FBF7F0; --card: #FFFDF8; --md-on-surface: #2A251F; --md-on-surface-variant: #6D6357;
   --md-surface-container-highest: #EDE4D5; --md-outline-variant: #E2D7C5; --md-outline: #A89A86;
   --ok: #2E7D32; --late: #B83227; --warn: #9A5800; --plat: #2A251F; --plat-ink: #FFFDF8; --accent: #8A4B2A; --accent-ink: #FFFDF8;
   --badge-bg: #2A251F; --badge-ink: #FFFDF8; --alert-bg: #F6E1D6; --alert-ink: #4A1E10; --line: #A89A86;
-  --font: Figtree, system-ui, -apple-system, "Segoe UI", sans-serif; --font-head: var(--font); --radius: 0; --pill: 0;
+  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; --font-head: var(--font); --radius: 0; --pill: 0;
 }
 .jp-site .page { position: static; inset: auto; overflow: visible; padding: 0 0 calc(72px + env(safe-area-inset-bottom)); }
 .jp-site .page-body { height: auto; overflow: visible; max-width: 640px; margin: 0 auto; padding: 0 0 8px; }
@@ -1862,14 +1862,14 @@ a.db-partlink b { margin-left: auto; font-size: 20px; }
 a.db-partlink:hover span { text-decoration: underline; }
 .db-stopnote svg.db-stopic { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-/* ===== Live lists (default): warm paper, white cards, teal, Space Grotesk headings; day and night ===== */
+/* ===== Live lists (default): warm paper, white cards, teal, Inter; day and night ===== */
 html[data-design="lists"] body.jp-site {
   --md-surface: #F3F1EC; --band: #FFFFFF; --card: #FFFFFF; --md-on-surface: #1A1C1E; --md-on-surface-variant: #5C6066;
   --md-surface-container-highest: #EEEBE4; --md-outline-variant: #E2DED5; --md-outline: #9A958B;
   --ok: #1B7A47; --late: #B3261E; --warn: #8A5300; --plat: #1A1C1E; --plat-ink: #fff; --accent: #0F6B63; --accent-ink: #fff;
   --badge-bg: #1A1C1E; --badge-ink: #fff; --alert-bg: #B3261E; --alert-ink: #fff; --line: #9A958B;
   --amber-bg: #FBEFD5; --amber-ink: #6B4A0B;
-  --font: Figtree, system-ui, -apple-system, "Segoe UI", sans-serif; --font-head: "Space Grotesk", Figtree, system-ui, sans-serif;
+  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; --font-head: Inter, system-ui, sans-serif;
   --radius: 0; --pill: 0;
 }
 html[data-design="lists"][data-theme="dark"] body.jp-site {

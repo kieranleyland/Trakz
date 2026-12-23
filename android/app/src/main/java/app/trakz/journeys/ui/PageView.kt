@@ -123,7 +123,7 @@ private fun color(s: String?): Color? {
     return Color(v[0] / 255f, v[1] / 255f, v[2] / 255f, if (v.size > 3) v[3] else 1f)
 }
 private fun JSONObject.f(k: String) = optDouble(k, 0.0).toFloat()
-private fun font(a: JSONArray?): PFont = if (a == null) PFont("Figtree", 16f, 400, 0f, false, 0f)
+private fun font(a: JSONArray?): PFont = if (a == null) PFont("Inter", 16f, 400, 0f, false, 0f)
 else PFont(a.optString(0), a.optDouble(1).toFloat(), a.optInt(2, 400), a.optDouble(3).toFloat(), a.optInt(4) == 1, a.optDouble(5).toFloat())
 
 private fun item(o: JSONObject): PItem? {
@@ -344,9 +344,9 @@ private fun BoxScope.Item(k: PItem, dx: Float, dy: () -> Float, act: (String, Ar
 }
 
 private fun family(f: PFont): FontFamily = when {
-    f.family.contains("Grotesk", true) -> SpaceGrotesk
     f.family.contains("Georgia", true) || f.family.contains("serif", true) && !f.family.contains("sans", true) -> FontFamily.Serif
-    else -> Figtree
+    f.size >= 20f -> InterHead
+    else -> InterText
 }
 
 @Composable

@@ -2,18 +2,18 @@
 import { storage } from './util.js';
 
 export const DESIGNS = [
-  { id: 'lists', name: 'Live lists', note: 'Warm and calm, day or night', theme: 'light', font: 'Figtree:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700',
-    bg: '#F3F1EC', ink: '#1A1C1E', rt: '#1B7A47', plat: '#1A1C1E', platInk: '#fff', badge: '#0F6B63', badgeInk: '#fff', accent: '#0F6B63', accentInk: '#fff', r: 6, face: 'Figtree' },
-  { id: 'midnight', name: 'Midnight', note: 'Dark navy', theme: 'dark', font: 'Figtree:wght@400;500;600;700;800',
-    bg: '#262B34', ink: '#F1F3F6', rt: '#86D36F', plat: '#1C46B8', platInk: '#fff', badge: '#F4F5F7', badgeInk: '#13161C', accent: '#A996FF', accentInk: '#13161C', r: 4, face: 'Figtree' },
-  { id: 'daylight', name: 'Daylight', note: 'Light and crisp', theme: 'light', font: 'Figtree:wght@400;500;600;700;800',
-    bg: '#FFFFFF', ink: '#161A21', rt: '#1B873F', plat: '#0B3D91', platInk: '#fff', badge: '#161A21', badgeInk: '#fff', accent: '#0A5BD3', accentInk: '#fff', r: 4, face: 'Figtree' },
-  { id: 'signal', name: 'Signal', note: 'High contrast', theme: 'dark', font: 'Figtree:wght@400;500;600;700;800',
-    bg: '#151515', ink: '#FFFFFF', rt: '#4ADE80', plat: '#FFD400', platInk: '#000', badge: '#FFD400', badgeInk: '#000', accent: '#FFD400', accentInk: '#000', r: 2, face: 'Figtree' },
-  { id: 'platform', name: 'Platform', note: 'Deep blue with orange', theme: 'dark', font: 'Figtree:wght@400;500;600;700;800',
-    bg: '#15243A', ink: '#F3F6FA', rt: '#5DD39E', plat: '#FF7A1A', platInk: '#0D1828', badge: '#F3F6FA', badgeInk: '#0D1828', accent: '#FF7A1A', accentInk: '#0D1828', r: 8, face: 'Figtree' },
-  { id: 'paper', name: 'Paper', note: 'Warm and calm', theme: 'light', font: 'Figtree:wght@400;500;600;700;800',
-    bg: '#FFFDF8', ink: '#2A251F', rt: '#2E7D32', plat: '#2A251F', platInk: '#FFFDF8', badge: '#2A251F', badgeInk: '#FFFDF8', accent: '#8A4B2A', accentInk: '#FFFDF8', r: 3, face: 'Figtree' },
+  { id: 'lists', name: 'Live lists', note: 'Warm and calm, day or night', theme: 'light', font: 'Inter:opsz,wght@14..32,400..800',
+    bg: '#F3F1EC', ink: '#1A1C1E', rt: '#1B7A47', plat: '#1A1C1E', platInk: '#fff', badge: '#0F6B63', badgeInk: '#fff', accent: '#0F6B63', accentInk: '#fff', r: 6, face: 'Inter' },
+  { id: 'midnight', name: 'Midnight', note: 'Dark navy', theme: 'dark', font: 'Inter:opsz,wght@14..32,400..800',
+    bg: '#262B34', ink: '#F1F3F6', rt: '#86D36F', plat: '#1C46B8', platInk: '#fff', badge: '#F4F5F7', badgeInk: '#13161C', accent: '#A996FF', accentInk: '#13161C', r: 4, face: 'Inter' },
+  { id: 'daylight', name: 'Daylight', note: 'Light and crisp', theme: 'light', font: 'Inter:opsz,wght@14..32,400..800',
+    bg: '#FFFFFF', ink: '#161A21', rt: '#1B873F', plat: '#0B3D91', platInk: '#fff', badge: '#161A21', badgeInk: '#fff', accent: '#0A5BD3', accentInk: '#fff', r: 4, face: 'Inter' },
+  { id: 'signal', name: 'Signal', note: 'High contrast', theme: 'dark', font: 'Inter:opsz,wght@14..32,400..800',
+    bg: '#151515', ink: '#FFFFFF', rt: '#4ADE80', plat: '#FFD400', platInk: '#000', badge: '#FFD400', badgeInk: '#000', accent: '#FFD400', accentInk: '#000', r: 2, face: 'Inter' },
+  { id: 'platform', name: 'Platform', note: 'Deep blue with orange', theme: 'dark', font: 'Inter:opsz,wght@14..32,400..800',
+    bg: '#15243A', ink: '#F3F6FA', rt: '#5DD39E', plat: '#FF7A1A', platInk: '#0D1828', badge: '#F3F6FA', badgeInk: '#0D1828', accent: '#FF7A1A', accentInk: '#0D1828', r: 8, face: 'Inter' },
+  { id: 'paper', name: 'Paper', note: 'Warm and calm', theme: 'light', font: 'Inter:opsz,wght@14..32,400..800',
+    bg: '#FFFDF8', ink: '#2A251F', rt: '#2E7D32', plat: '#2A251F', platInk: '#FFFDF8', badge: '#2A251F', badgeInk: '#FFFDF8', accent: '#8A4B2A', accentInk: '#FFFDF8', r: 3, face: 'Inter' },
 ];
 
 export const DEFAULT_DESIGN = 'lists';

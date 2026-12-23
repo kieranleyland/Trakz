@@ -808,7 +808,7 @@ body.wide-page .page-body > * { max-width: 1480px; }
   --md-primary-container: #DCE8FB; --md-on-primary-container: #0A3A85;
   --md-secondary-container: #E6EAF0; --md-on-secondary-container: #161A21;
   --ok: #1B873F; --late: #D2281F; --warn: #A85F00;
-  --font: Figtree, system-ui, -apple-system, "Segoe UI", sans-serif; --radius: 10px; --pill: 4px;
+  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; --radius: 10px; --pill: 4px;
   color-scheme: light;
 }
 :root[data-design="daylight"][data-theme="dark"] {
@@ -902,7 +902,7 @@ html.embed.embed-layers .panel { display: block; }
 /* Inside Trakz Journeys (departures map): no Signals or Layers buttons */
 html.embed .map-tools [data-tool="signals"], html.embed .map-tools [data-tool="layers"] { display: none !important; }
 
-/* The same look as Trakz Journeys (Live lists): warm paper, teal accent, Figtree text with Space Grotesk headings */
+/* The same look as Trakz Journeys (Live lists): warm paper, teal accent, Inter */
 :root[data-design="daylight"] {
   --md-primary: #0F6B63; --md-on-primary: #fff; --accent: #0F6B63; --accent-ink: #fff;
   --md-surface: #F3F1EC; --band: #FFFFFF; --card: #FFFFFF; --glass: rgba(255, 255, 255, .97);
@@ -913,7 +913,7 @@ html.embed .map-tools [data-tool="signals"], html.embed .map-tools [data-tool="l
   --md-primary-container: #D7EEEA; --md-on-primary-container: #0B3F3A;
   --md-secondary-container: #EEEBE4; --md-on-secondary-container: #1A1C1E;
   --ok: #1B7A47; --late: #B3261E; --warn: #8A5300; --amber-bg: #FBEFD5; --amber-ink: #6B4A0B;
-  --font: Figtree, system-ui, -apple-system, "Segoe UI", sans-serif; --font-head: "Space Grotesk", Figtree, system-ui, sans-serif;
+  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; --font-head: Inter, system-ui, sans-serif;
   --radius: 16px; --pill: 6px;
 }
 :root[data-design="daylight"][data-theme="dark"] {
