@@ -1675,7 +1675,7 @@ html.wp-open, html.wp-open body { overflow: hidden; }
 
 /* Desktop: Departures beside the live map (the map shows the trains on the board) */
 .bd-map { display: none; }
-@media (min-width: 1100px) {
+@media (min-width: 1000px) {
   html.split-map .bd-map { display: block; position: fixed; z-index: 20; top: 60px; right: 0; bottom: 0; width: 46vw; border-left: 1px solid var(--md-outline-variant); background: var(--md-surface); }
   html.split-map .bd-map iframe { width: 100%; height: 100%; border: 0; display: block; }
   html.split-map .jp-site .page { margin-right: 46vw; }
@@ -1752,7 +1752,7 @@ html[data-theme="dark"] .conn-tight { background: #3A3000; color: #FFE38A; }
 
 /* Beside the map (wide screens): the panel fills everything left of the map, 24 px from it as from the
    screen's edge; the planner's panel is the same width */
-@media (min-width: 1100px) {
+@media (min-width: 1000px) {
   .db-search.bd-stack { max-width: none; }
   .db-search:not(.bd-stack) { grid-template-columns: calc(54vw - 48px) minmax(0, 1fr); }
 }
@@ -1797,7 +1797,7 @@ html[data-theme="dark"] .conn-tight { background: #3A3000; color: #FFE38A; }
   .db-search:not(.bd-stack) { grid-template-columns: min(var(--side), calc(100vw - 48px)) minmax(0, 1fr); }
   .db-search.bd-stack { max-width: var(--side); }
 }
-@media (min-width: 1100px) {
+@media (min-width: 1000px) {
   .db-search.bd-stack { max-width: var(--side); }
   html.split-map .bd-map { width: calc(100vw - var(--side) - 48px); }
   html.split-map .jp-site .page { margin-right: calc(100vw - var(--side) - 48px); }
@@ -2246,7 +2246,7 @@ html[data-design="lists"] .bd-list > .bd-dateline { display: none; }
 html[data-design="lists"] .bd-list { margin-top: 0; padding-top: 12px; }
 html[data-design="lists"] .bdc .bd-t em.warn { color: var(--late); }
 html[data-design="lists"] .bd-list > .bd-notes { margin: 0 12px 10px; }
-@media (min-width: 1100px) {
+@media (min-width: 1000px) {
   /* Desktop: the list in a 465px column flush to the left, the map filling the rest */
   html[data-design="lists"].split-map .jp-site .page { margin-right: 0; width: 465px; }
   html[data-design="lists"].split-map .jp-site .page-body { padding: 0; max-width: none; }
@@ -3013,3 +3013,39 @@ html[data-theme="dark"] .jd-band.info .x-ni { background: #DADDE1; color: #2A2E3
 .pf-join label { min-width: 0; }
 .pf-join input { width: 100%; min-width: 0; }
 .pf-join button { flex: none; }
+
+/* Desktop: every page alike. One header (back at the same spot, 20px title), one list column, one width for full pages */
+@media (min-width: 1000px) {
+  :root { --col: 465px; --wide: 1040px; }
+  html[data-design="lists"] .dk-plan { grid-template-columns: var(--col) minmax(0, 1fr); }
+  .jp-site .db-titles h2, .jp-site .jd-titles h2 { font-size: 20px; line-height: 25px; }
+  .jp-site .db-head > .pg-home + .db-titles, .jp-site .jd-head > .jd-titles { padding-left: 4px; }
+  .jp-site .bd-titlebar > .pg-home, .jp-site .pg-home-sp { margin-right: 0; }
+  .jp-site .db-head { background: var(--card); border-bottom: 1px solid var(--line2, var(--md-outline-variant)); margin-bottom: 0; }
+  /* Saved and Settings: the header across the page, what's under it as wide as Home and centred */
+  .jp-site .page-body:has(> .db-head):not(:has(.db-split)) { max-width: none; padding: 0 max(24px, calc((100vw - var(--wide)) / 2 + 24px)) 8px; }
+  .jp-site .page-body:not(:has(.db-split)) > .db-head { margin: 0 calc(50% - 50vw) 16px; }
+  .jp-site .page:has(> .page-body > .db-head) ~ .site-foot, .page:has(> .page-body > .db-head) .site-foot { max-width: var(--wide); margin-left: auto; margin-right: auto; }
+}
+@media (min-width: 1000px) {
+  html[data-design="lists"].split-map .jp-site .page { width: var(--col); }
+  html[data-design="lists"].split-map .bd-map { left: var(--col); }
+  html[data-design="lists"].split-map .jp-site .page-body > .db-head { margin: 0; }
+  html[data-design="lists"] .bd-top2 > .bd-group { margin-left: -4px; margin-right: -4px; }
+}
+/* Desktop text sizes: 28 greeting, 20 titles, 16 headings, times and stations, 14 options and buttons, 13 details, 12 footer */
+@media (min-width: 1000px) {
+  html[data-design="lists"] .jp-site .jp-hello { font-size: 28px; line-height: 34px; }
+  html[data-design="lists"] .jp-site :is(.hm-h, .jp-h, .cx-dateline > span, .hm-tile > b, .hm-board-h > b, .jp-watch > b, .db-infos > h3, .jl-title) { font-size: 16px; line-height: 22px; font-weight: 700; }
+  html[data-design="lists"] .jp-site :is(.bd-dest, .bd-t b, .lx-t > b, .lx-dash, .hm-board time, .hm-dep > b, .db-t > b, .db-cname, .db-name) { font-size: 16px; }
+  html[data-design="lists"] .jp-site :is(.cxc-when, .dk-empty > p, .jp-dbgo, .jd-save, .jd-share) { font-size: 14px; }
+  html[data-design="lists"] .jp-site :is(.jd-sum, .jd-date, .cx-updated, .bd-pl, .lx-pl, .db-cpl, .db-pl) { font-size: 13px; }
+  html[data-design="lists"] .jp-site :is(.bd-pl, .lx-pl, .db-cpl, .db-pl) { font-weight: 700; }
+  .jp-site .page-body:has(> .db-head) :is(.jp-watch, .jp-saved, .jp-empty) { margin-left: 0; margin-right: 0; }
+  html[data-design="lists"] .jp-site .hm-deps li > b, html[data-design="lists"] .jp-site .hm-deps li b { font-size: 16px; }
+  html[data-design="lists"] .jp-site .page .db-calls li > .db-cpl, html[data-design="lists"] .jp-site .page .db-leg .db-pl { font-size: 13px; font-weight: 700; }
+  html[data-design="lists"] .jp-site :is(.jl-to, .hm-t > b, .hm-deps li > span:not(.lx-pl)) { font-size: 14px; }
+}
+@media (min-width: 1000px) {
+  html[data-design="lists"].split-map .jp-site .page .site-foot { margin: 16px 16px 32px; padding: 0; max-width: none; }
+}

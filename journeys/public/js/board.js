@@ -53,7 +53,7 @@ const MAP_ORIGIN = location.origin;
 new MutationObserver(() => {
   mapFrame?.contentWindow?.postMessage({ trakz: 'theme', theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light' }, MAP_ORIGIN);
 }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-const wide = matchMedia('(min-width: 1100px)');
+const wide = matchMedia('(min-width: 1000px)');
 let mapFrame = null;
 let mapSent = '';
 function splitMap(on, send = true) {
