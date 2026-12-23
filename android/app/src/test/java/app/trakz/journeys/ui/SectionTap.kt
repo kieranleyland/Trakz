@@ -43,6 +43,36 @@ class SectionTap {
 
     private fun screens() = rule.setContent { TrakzTheme { if (Nav.tab == Tab.DEPARTURES) Departures() else Text("Tab ${Nav.tab}") } }
 
+    /** A time stays whole on one line, whatever its digits and the phone's text size. */
+    private fun oneLine(scale: Float) {
+        val times = listOf("21:39", "22:08", "22:26", "20:00", "00:06", "08:48")
+        rule.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(2.75f, scale)) {
+                TrakzTheme { androidx.compose.foundation.layout.Column { times.forEach { BoardCard(BoardRow(it, "dep", it, false, it, "ok", "train", "Greater Anglia", "", null, null, listOf("Norwich"), null, null, null, null, 1, "Quiet", false, "2", false, 5, false, false, false, emptyList()), androidx.compose.ui.Modifier) {} } } }
+            }
+        }
+        for (t in times) for (n in rule.onAllNodesWithText(t, useUnmergedTree = true).fetchSemanticsNodes().also { assertEquals(t, 2, it.size) }) {
+            val out = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            n.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(out)
+            assertEquals("$t at $scale", 1, out[0].lineCount)
+            val (needs, has) = out[0].getLineRight(0) to out[0].layoutInput.constraints.maxWidth
+            org.junit.Assert.assertTrue("$t at $scale: needs $needs, has $has", needs > 60f && needs <= has)
+        }
+    }
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun timesOnOneLine() = oneLine(1f)
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun timesOnOneLineLargeText() = oneLine(1.5f)
+
+    /** The menu has no Home button, and works from the home page too. */
+    @Test fun menuHasNoHome() {
+        Nav.tab = Tab.HOME
+        rule.setContent { TrakzTheme { BottomBar() } }
+        rule.onAllNodesWithText("Home").assertCountEquals(0)
+        for (t in Tab.entries - Tab.HOME) { rule.onNodeWithText(t.label).performClick(); assertEquals(t, Nav.tab) }
+        rule.runOnIdle { Nav.goHome() }; rule.waitForIdle(); assertEquals(Tab.HOME, Nav.tab)
+    }
+
     @Test fun fromDepartures() {
         Nav.crs = "WAT"; Nav.tab = Tab.DEPARTURES
         screens()

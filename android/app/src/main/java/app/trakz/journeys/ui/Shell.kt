@@ -195,24 +195,30 @@ private fun App(a: ComponentActivity, webRoot: View, web: WebView) {
                 exit = androidx.compose.animation.slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(200)),
             ) { PageView("#settings", onLeave = { Nav.settings = false }) }
         }
-        // No menu on the home page, as the website
         BottomBar()
     }
 }
 
+/** The menu, as the website's: no Home button (each page's back arrow goes there). */
+private val MENU = Tab.entries - Tab.HOME
+
 @Composable
-private fun BottomBar() {
+internal fun BottomBar() {
     val p = P
     val haptic = LocalHapticFeedback.current
     Column(Modifier.fillMaxWidth().background(p.card).navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
         BoxWithConstraints(Modifier.fillMaxWidth().height(60.dp)) {
-            val w = maxWidth / Tab.entries.size
-            val x by animateDpAsState(w * Nav.tab.ordinal, tween(280, easing = FastOutSlowInEasing), label = "tab")
+            val w = maxWidth / MENU.size
+            val at = MENU.indexOf(Nav.tab)
+            // On the home page no tab is on: the line waits, hidden, where it was
+            var last by remember { mutableStateOf(0) }
+            if (at >= 0) last = at
+            val x by animateDpAsState(w * last, tween(280, easing = FastOutSlowInEasing), label = "tab")
             // The line over the current tab slides across, as on the website
-            Box(Modifier.offset(x = x + w * .2f).width(w * .6f).height(3.dp).background(p.accent))
+            if (at >= 0) Box(Modifier.offset(x = x + w * .2f).width(w * .6f).height(3.dp).background(p.accent))
             Row(Modifier.fillMaxSize()) {
-                for (t in Tab.entries) {
+                for (t in MENU) {
                     val on = Nav.tab == t
                     val c by animateColorAsState(if (on) p.accent else p.sub, tween(200), label = "c")
                     Column(

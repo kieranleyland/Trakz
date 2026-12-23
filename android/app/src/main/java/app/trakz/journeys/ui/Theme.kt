@@ -73,6 +73,19 @@ fun head(size: Int, weight: Int = 700, line: Int = (size * 1.35).toInt()) =
 fun text(size: Int, weight: Int = 500, line: Int = (size * 1.35).toInt()) =
     TextStyle(fontFamily = InterText, fontSize = size.sp, fontWeight = FontWeight(weight), lineHeight = line.sp)
 
+/** A time's style: every digit as wide as the next, as on the site, so times line up. */
+fun timeText(size: Int, weight: Int, line: Int) = text(size, weight, line).copy(fontFeatureSettings = "tnum")
+
+/** The width a time needs in this style at the phone's own text size: never less than `min` (the site's column). */
+@Composable
+fun timeWidth(style: TextStyle, min: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    return androidx.compose.runtime.remember(style, min, density) {
+        with(density) { maxOf(min, (measurer.measure("00:00", style, softWrap = false, maxLines = 1).size.width + 1).toDp()) }
+    }
+}
+
 @Composable
 fun TrakzTheme(content: @Composable () -> Unit) {
     val dark = when (Look.mode) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }

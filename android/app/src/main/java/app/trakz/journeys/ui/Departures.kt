@@ -361,14 +361,14 @@ internal fun BoardCard(r: BoardRow, modifier: Modifier, onClick: () -> Unit) {
         // Passing, freight and not-in-service trains: everything greyed out, as on the site
         val grey = remember { androidx.compose.ui.graphics.Paint().apply { colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) }); alpha = .55f } }
         Row(Modifier.fillMaxWidth().graphicsLayer { alpha = if (r.past) .6f else 1f }.let { m -> if (r.other) m.drawWithContent { drawIntoCanvas { c -> c.saveLayer(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, size), grey); drawContent(); c.restore() } } else m }.padding(14.dp, 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.width(48.dp)) {
+            Column(Modifier.width(timeWidth(timeText(16, 700, 21), 48.dp))) {
                 Text(
-                    r.time, style = text(16, 700, 21).copy(textDecoration = if (r.struck) TextDecoration.LineThrough else null),
+                    r.time, maxLines = 1, softWrap = false, style = timeText(16, 700, 21).copy(textDecoration = if (r.struck) TextDecoration.LineThrough else null),
                     color = if (r.struck) p.sub else p.ink,
                 )
                 r.liveText?.let { t ->
                     val word = !t.any { it.isDigit() }
-                    Text(t, style = text(if (word) 12 else 16, 700, 21), maxLines = 1, color = when (r.liveCls) { "ok" -> p.ok; "warn", "late", "bad" -> p.late; else -> p.ink })
+                    Text(t, style = timeText(if (word) 12 else 16, 700, 21), maxLines = 1, softWrap = false, overflow = TextOverflow.Visible, color = when (r.liveCls) { "ok" -> p.ok; "warn", "late", "bad" -> p.late; else -> p.ink })
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

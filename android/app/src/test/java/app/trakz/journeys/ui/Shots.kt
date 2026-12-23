@@ -55,6 +55,21 @@ class Shots {
     @Test fun trainDivide() = train("train-divide.json", true)
     @Test fun trainCoaches() = train("train-coaches.json", false)
     @Test fun trainCoachesDark() = train("train-coaches.json", true)
+    /** Wide digits, at the usual and a larger text size: every time on one line. */
+    private fun times(scale: Float) = paparazzi.snapshot {
+        Look.mode = "dark"
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, scale)) {
+            TrakzTheme { Column(Modifier.fillMaxSize().background(P.bg)) {
+                listOf("21:39", "22:08", "22:26", "20:00", "08:48").forEach { BoardCard(row(it, "Greater Anglia", "Norwich", 1, "Quiet", "2"), Modifier.padding(12.dp, 0.dp, 12.dp, 10.dp)) {} }
+                BoardCard(row("22:39", "Greater Anglia", "Norwich", live = "Cancelled", cls = "bad"), Modifier.padding(12.dp, 0.dp)) {}
+            } }
+        }
+    }
+    @Test fun timesUsual() = times(1f)
+    @Test fun timesLarge() = times(1.3f)
+    @Test fun menuHome() { Nav.tab = Tab.HOME; paparazzi.snapshot { TrakzTheme { BottomBar() } } }
+    @Test fun menuSaved() { Nav.tab = Tab.SAVED; paparazzi.snapshot { TrakzTheme { BottomBar() } } }
     @Test fun boardLight() = board(false)
     @Test fun boardDark() = board(true)
 }

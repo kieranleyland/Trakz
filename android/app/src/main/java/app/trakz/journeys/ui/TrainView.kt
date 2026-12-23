@@ -299,16 +299,17 @@ private fun Calls(ol: WEl) {
             val below = if (i >= lastStop) Color.Transparent else if (inB) tc else p.chipBd
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 10.dp, end = 10.dp)) {
                 // Times: timetabled, then live
-                Column(Modifier.width(92.dp).padding(vertical = 12.dp), verticalArrangement = Arrangement.Center) {
+                val tw = timeWidth(timeText(15, 800, 22), 44.dp)
+                Column(Modifier.width(tw * 2 + 4.dp).padding(vertical = 12.dp), verticalArrangement = Arrangement.Center) {
                     li.child("db-times")?.els?.forEach { t ->
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             t.tagged("span")?.let { s ->
                                 val struck = s.has("struck") || s.has("x") || s.tag == "s"
-                                Text(s.text, style = text(15, if (mine) 800 else 400, 22).copy(textDecoration = if (struck) TextDecoration.LineThrough else null), color = if (mine) p.ink else p.sub, modifier = Modifier.width(44.dp), maxLines = 1, softWrap = false)
+                                Text(s.text, style = timeText(15, if (mine) 800 else 400, 22).copy(textDecoration = if (struck) TextDecoration.LineThrough else null), color = if (mine) p.ink else p.sub, modifier = Modifier.width(tw), maxLines = 1, softWrap = false)
                             }
                             t.tagged("em")?.let { m ->
                                 val col = when { !ride -> p.sub; m.has("ok") -> p.ok; m.has("late") || m.has("bad") || m.has("warn") -> p.late; else -> p.ink }
-                                Text(m.text, style = text(15, if (ride) 600 else 500, 22), color = col, maxLines = 1)
+                                Text(m.text, style = timeText(15, if (ride) 600 else 500, 22), color = col, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible)
                             }
                         }
                     }
@@ -551,7 +552,7 @@ private fun Divide(d: WEl) {
                                     o.els.forEach { c ->
                                         val bold = c.has("first") || c.has("last")
                                         Row(Modifier.padding(vertical = 3.dp)) {
-                                            Text(c.els.getOrNull(0)?.text.orEmpty(), style = text(13, 500, 18), color = p.sub, modifier = Modifier.width(48.dp))
+                                            Text(c.els.getOrNull(0)?.text.orEmpty(), style = timeText(13, 500, 18), color = p.sub, maxLines = 1, softWrap = false, modifier = Modifier.width(timeWidth(timeText(13, 500, 18), 48.dp)))
                                             Text(c.els.getOrNull(1)?.text.orEmpty(), style = text(13, if (bold) 700 else 500, 18), color = p.ink, modifier = Modifier.padding(start = 8.dp))
                                         }
                                     }
