@@ -2902,3 +2902,6 @@ html.native-tabs .jd-foot { bottom: 0; }
 .hm-lines li.bad > span:last-child { color: var(--warn, #b3261e); font-weight: 600; }
 .hm-lines li.na { display: block; color: var(--md-on-surface-variant); }
 .hm-line { width: 6px; height: 20px; border-radius: 2px; }
+/* Means of transport among the planner's switches */
+.jp-qlink { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0; border: 0; background: none; color: var(--md-on-surface); font: 500 16px/22px var(--font); text-align: left; cursor: pointer; }
+.jp-qlink b { font: 500 14px/20px var(--font); color: var(--md-on-surface-variant); }

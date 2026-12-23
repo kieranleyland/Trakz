@@ -1333,13 +1333,11 @@ function formHtml() {
       <button type="button" class="cxc-when" data-whendlg><span class="bd-oi">${F_CAL}</span>${esc(when)}</button>
     </div>
     <div class="cxc-chips" role="toolbar" aria-label="Search options">
+      <button type="button" class="cxc-chip cxc-opts" data-optpage="opts"><span class="cxc-oi">${F_SLIDERS}${n ? '<i></i>' : ''}</span>Options${n ? ` (${n})` : ''}</button>
       ${chip('data-chip="fastest"', 'Fastest connections', o.fastest !== false)}
-      ${chip('data-optdirect="via"', 'Stopovers', !!v)}
       ${chip('data-optdirect="modes"', 'Means of transport', off)}
-      ${chip('data-chip="fewer"', 'Fewer changes', !!o.fewer)}
       ${chip('data-chip="viable"', 'Viable connections only', !!o.viable)}
       ${chip('data-chip="direct"', 'Direct services', !!o.direct)}
-      <button type="button" class="cxc-chip cxc-opts" data-optpage="opts"><span class="cxc-oi">${F_SLIDERS}${n ? '<i></i>' : ''}</span>More options${n ? ` (${n})` : ''}</button>
     </div>`;
   }
   return `
@@ -1355,13 +1353,15 @@ function formHtml() {
 /** Fastest / Viable connections as switches under Options, each with an i that says what it does. */
 const QUICK = [
   ['fastest', 'Fastest connections', 'Shows the connections that get you there soonest while leaving as late as possible. Slower ones are hidden; turn this off to see every connection.'],
-  ['fewer', 'Fewer changes', 'Prefers connections with fewer changes: one with more changes is hidden when another with fewer leaves within half an hour of it and arrives no more than half an hour later.'],
   ['viable', 'Viable connections only', 'Shows only connections with nothing cancelled and no change that delays put at risk, based on live running information.'],
+  ['direct', 'Direct services', 'Shows only trains that go all the way without a change.'],
 ];
 function quickToggles(o) {
-  return `<div class="jp-quick">${QUICK.map(([k, label, help]) => {
+  // Fastest connections, Means of transport, Viable connections, Direct services (the rest is under Options)
+  const modesRow = `<div class="jp-qrow"><button type="button" class="jp-qlink" data-optdirect="modes"><span class="jp-qlabel">Means of transport</span><b>${esc(modesText())}</b><span class="bd-chev">${F_CHEV}</span></button></div>`;
+  return `<div class="jp-quick">${QUICK.map(([k, label, help], i) => {
     const on = k === 'fastest' ? o.fastest !== false : !!o[k];
-    return `<div class="jp-qrow"><label class="bd-tog jp-qtog"><input type="checkbox" role="switch" data-qopt="${k}" ${on ? 'checked' : ''}><span class="jp-qlabel">${label}</span><span class="sw" aria-hidden="true"></span></label><button type="button" class="jp-qi" data-qi="${k}" aria-expanded="${route.qInfo === k}" aria-label="About ${label}" title="What does this mean?">i</button></div>${route.qInfo === k ? `<p class="jp-qtip">${help}</p>` : ''}`;
+    return `<div class="jp-qrow"><label class="bd-tog jp-qtog"><input type="checkbox" role="switch" data-qopt="${k}" ${on ? 'checked' : ''}><span class="jp-qlabel">${label}</span><span class="sw" aria-hidden="true"></span></label><button type="button" class="jp-qi" data-qi="${k}" aria-expanded="${route.qInfo === k}" aria-label="About ${label}" title="What does this mean?">i</button></div>${route.qInfo === k ? `<p class="jp-qtip">${help}</p>` : ''}${i === 0 ? modesRow : ''}`;
   }).join('')}</div>`;
 }
 
@@ -1369,15 +1369,14 @@ const CHIP_TICK = '<svg class="cxc-tick" viewBox="0 0 24 24" aria-hidden="true">
 /** How many options differ from the standard ones (the number on the Options chip). */
 function optionsCount() {
   const o = route.opts;
-  return [MODES.some(([k]) => !o.modes?.[k]), o.direct, o.minChange !== 5, !!route.via].filter(Boolean).length;
+  return [o.minChange !== 5, !!route.via, !!o.fewer].filter(Boolean).length;
 }
 
 /** One line for the Options row: "Standard", or what's changed. */
 function optionsText() {
   const o = route.opts;
   const v = state.stationByCrs.get(route.via);
-  const off = MODES.filter(([k]) => !o.modes?.[k]).length;
-  return [off ? 'Means of transport' : '', o.direct ? 'Direct only' : '', o.minChange !== 5 ? `Min. ${o.minChange} min` : '', v ? `Via ${stopsText()}` : ''].filter(Boolean).join(' · ') || 'Standard';
+  return [o.fewer ? 'Fewer changes' : '', o.minChange !== 5 ? `Min. ${o.minChange} min` : '', v ? `Via ${stopsText()}` : ''].filter(Boolean).join(' · ') || 'Standard';
 }
 function modesText() {
   const on = MODES.filter(([k]) => route.opts.modes?.[k]);
@@ -1495,10 +1494,9 @@ function optionsHtml() {
   }
   const v = state.stationByCrs.get(route.via);
   return `${head('Options')}<div class="op-list">
-    ${link('modes', 'Means of transport', modesText())}
-    ${tog('direct', 'Direct services only', o.direct)}
     ${link('transfer', 'Transfer time', o.minChange === 5 ? 'Standard' : `Min. ${o.minChange} minutes`)}
     ${link('via', 'Stopovers', v ? stopsText() : 'None')}
+    ${tog('fewer', 'Fewer changes', o.fewer)}
   </div>
   <div class="op-pad"><button type="button" class="op-reset" data-optreset>Reset</button></div>`;
 }
