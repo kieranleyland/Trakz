@@ -2,8 +2,7 @@
 import { state, on, emit } from './state.js';
 import { $, esc, getJSON, storage, CLASSES, CLASS_ORDER, wallNow, km, PUNCTUALITY, punctualityOf, classLabel } from './util.js';
 import { service } from './timetable.js';
-import { initMap, refreshStations, refreshTrains, showTrail, flyTo, setStyle, STYLES, trainScreenPos, OVERLAYS, setOverlay, isOverlayOn, SIGNAL_TYPES, getMap, trainCard, showLines } from './map.js';
-import { route as railRoute, meters } from './rail.js';
+import { initMap, refreshStations, refreshTrains, showTrail, flyTo, setStyle, STYLES, trainScreenPos, OVERLAYS, setOverlay, isOverlayOn, SIGNAL_TYPES, getMap, trainCard } from './map.js';
 import { connectLive, socketOpen } from './live.js';
 import { initSearch, resetSearchIndex } from './search.js';
 import { openTrain, closeTrain, trainChanged } from './train.js';
@@ -51,37 +50,6 @@ on('map-blank', () => {
   embedPicking = true;
   try { routeTo(embedCrs ? { type: 'station', crs: embedCrs } : { type: 'home' }, { push: false }); } finally { embedPicking = false; }
 }); // selecting a train the board asked for (don't echo it back)
-// Beside Departures: the lines the board's trains take, from the station out to about 25 km each way,
-// along the track between the stops they make (nothing drawn where the track isn't known)
-const LINE_KM = 25;
-const legCache = new Map();
-let linesKey = '';
-function boardLines(m) {
-  const at = (c) => { const s = state.stationByCrs?.get(c); return s ? [s.lo, s.la] : null; };
-  const legs = new Set();
-  for (const p of Array.isArray(m.paths) ? m.paths : []) {
-    const stops = String(p).split(',');
-    const i = stops.indexOf(m.crs);
-    if (i < 0) continue;
-    for (const dir of [1, -1]) {
-      let km = 0;
-      for (let j = i; km < LINE_KM && j + dir >= 0 && j + dir < stops.length; j += dir) {
-        const a = at(stops[j]), b = at(stops[j + dir]);
-        if (!a || !b) break;
-        legs.add([stops[j], stops[j + dir]].sort().join('-'));
-        km += meters(a, b) / 1000;
-      }
-    }
-  }
-  const key = `${m.crs}|${[...legs].sort().join(';')}`;
-  if (key === linesKey) return;
-  linesKey = key;
-  if (!legs.size) { showLines([]); return; }
-  Promise.all([...legs].map((l) => {
-    if (!legCache.has(l)) { const [a, b] = l.split('-').map(at); legCache.set(l, railRoute(a, b).catch(() => null)); }
-    return legCache.get(l);
-  })).then((ls) => { if (linesKey === key) showLines(ls.filter(Boolean)); });
-}
 if (EMBED) {
   addEventListener('message', (e) => {
     if (e.origin !== JOURNEYS_ORIGIN) return;
@@ -110,13 +78,10 @@ if (EMBED) {
       // Wide enough to see the trains on their way in and out
       const st = state.stationByCrs.get(m.crs);
       setTimeout(() => getMap()?.flyTo({ center: [st.lo, st.la], zoom: 10, duration: 900 }), 50);
-      showLines([]);
     } else if (!m.crs && Array.isArray(m.at)) {
       embedCrs = null;
       flyTo(m.at[1], m.at[0], 14);
-      showLines([]);
     }
-    boardLines(m);
     refreshTrains();
   });
   // A train opened on the board: select it here (if it's running), else show only it once it starts

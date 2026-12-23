@@ -215,7 +215,6 @@ function addLayers() {
 
   map.addSource('stations', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addSource('trail', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  map.addSource('board-lines', { type: 'geojson', data: linesData() });
   // Only the trains that changed are sent after this (see sendTrains)
   map.addSource('trains', { type: 'geojson', data: { type: 'FeatureCollection', features: [...feats.values()] } });
 
@@ -238,14 +237,13 @@ function addLayers() {
     },
     paint: { 'text-color': ink, 'text-halo-color': paper, 'text-halo-width': 1.5 },
   });
-  // Beside Departures: the railway lines leaving the station, so it's clear which way the trains go
-  map.addLayer({
-    id: 'board-lines-case', type: 'line', source: 'board-lines', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': paper, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 14, 8] },
-  }, 'stations');
-  map.addLayer({
-    id: 'board-lines', type: 'line', source: 'board-lines', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': dark ? '#8fb8ff' : '#0061a4', 'line-opacity': 0.75, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2, 14, 4.5] },
+  // Experimental (Settings): the whole rail network picked out, from the base map's own railway lines
+  const src = map.getStyle().sources || {};
+  const rail = src.composite ? { source: 'composite', 'source-layer': 'road', filter: ['match', ['get', 'class'], ['major_rail', 'minor_rail'], true, false] }
+    : src.openmaptiles ? { source: 'openmaptiles', 'source-layer': 'transportation', filter: ['==', ['get', 'class'], 'rail'] } : null;
+  if (rail) map.addLayer({
+    id: 'rail-net', type: 'line', ...rail, layout: { 'line-cap': 'round', 'line-join': 'round', visibility: railNetOn() ? 'visible' : 'none' },
+    paint: { 'line-color': dark ? '#8fb8ff' : '#0061a4', 'line-opacity': 0.7, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.8, 10, 2, 14, 3.5] },
   }, 'stations');
   map.addLayer({
     id: 'trail', type: 'line', source: 'trail',
@@ -756,10 +754,6 @@ export function fitStations(points) {
   map.fitBounds(b, { maxZoom: 12, duration: 900, padding: mobile ? { top: 80, bottom: innerHeight * 0.5, left: 30, right: 30 } : { left: 60, top: 60, right: 60, bottom: 100 } });
 }
 
-/** Beside Departures: draw the railway lines leaving the board's station (none: clear them). */
-let boardLines = [];
-const linesData = () => ({ type: 'FeatureCollection', features: boardLines.map((c) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } })) });
-export function showLines(lines) {
-  boardLines = lines || [];
-  map?.getSource('board-lines')?.setData(linesData());
-}
+/** Experimental: the rail network highlighted (Settings, shared with the rest of the site). */
+const railNetOn = () => { try { return JSON.parse(localStorage.getItem('trakz.railNet')) === true; } catch { return false; } };
+addEventListener('storage', (e) => { if (e.key === 'trakz.railNet' && map?.getLayer('rail-net')) map.setLayoutProperty('rail-net', 'visibility', railNetOn() ? 'visible' : 'none'); });

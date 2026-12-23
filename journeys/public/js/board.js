@@ -96,16 +96,7 @@ function sendMap() {
       return [x.key, x.hc || '', `${x.hc ? `${x.hc} ` : ''}${rm === 'dep' ? 'to' : 'from'} ${rm === 'dep' ? x.dest : x.origin}`,
         `${passing ? 'Passes' : rm === 'dep' ? 'Leaves' : 'Arrives'} ${fmtWall(t)}${live}${plat ? ` · Pl. ${plat}` : ''}`];
     });
-    // The stops each train makes either side of this station, so the map can draw the lines they take
-    const paths = new Set();
-    for (const x of rows) {
-      const tt = b.tt.get(x.key);
-      if (!tt) continue;
-      const stops = tt.filter((c) => c.crs).map((c) => c.crs); // passing points too: they keep each leg short enough to follow the track
-      const i = stops.indexOf(b.crs);
-      if (i >= 0) paths.add(stops.slice(Math.max(0, i - 6), i + 7).join(','));
-    }
-    msg = { trakz: 'board', crs: b.crs, keys: b.crs ? rows.map((x) => x.key) : null, runs: [...runs], labels, paths: [...paths].sort() };
+    msg = { trakz: 'board', crs: b.crs, keys: b.crs ? rows.map((x) => x.key) : null, runs: [...runs], labels };
   }
   const text = JSON.stringify(msg);
   if (text === mapSent) return;

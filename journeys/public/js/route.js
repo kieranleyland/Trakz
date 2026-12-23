@@ -1919,6 +1919,8 @@ function settingsHtml() {
     ${NATIVE && typeof NATIVE.checkUpdate === 'function' ? '<div class="jp-watch"><b>App updates</b><span>Trakz looks for a new build each time you open it.</span><button type="button" class="bd-btn" data-act="app-update">Check for updates</button></div>' : ''}
     <div class="jp-watch"><b>Experimental: where to get off</b><span>Which side the doors open, and whether the way out is at the front, middle or rear of the train, at the stop you get off. Worked out from OpenStreetMap, so only where stations are mapped well, and it can be wrong: check the signs.</span>
       <div class="st-modes" role="radiogroup" aria-label="Where to get off">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${exitOn() === v}" data-exit-pick="${v}">${label}</button>`).join('')}</div></div>
+    <div class="jp-watch"><b>Experimental: highlight the rail network</b><span>Every railway line picked out on the maps, so it's clear where the tracks go.</span>
+      <div class="st-modes" role="radiogroup" aria-label="Highlight the rail network">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${railNetOn() === v}" data-railnet-pick="${v}">${label}</button>`).join('')}</div></div>
     <div class="jp-watch"><b>Experimental: Delay Repay</b><span>On a saved journey arriving late, a button to the train company's Delay Repay page with what it pays for the delay. Check the claim on their site.</span>
       <div class="st-modes" role="radiogroup" aria-label="Delay Repay">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${repayOn() === v}" data-repay-pick="${v}">${label}</button>`).join('')}</div></div>
     <div class="jp-watch"><b>About</b><span><a href="/privacy.html">Privacy</a> · <a href="/privacy.html#sources">Data sources</a> · <a href="https://github.com/kieranleyland/trakz-journeys" rel="noopener">Open source on GitHub</a></span></div>`;
@@ -1973,6 +1975,7 @@ function wireSettings(el) {
   wireWatch(el);
   wireProfile(el);
   el.querySelectorAll('[data-mode-pick]').forEach((b) => (b.onclick = () => { setMode(b.dataset.modePick); render(); }));
+  el.querySelectorAll('[data-railnet-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.railNet', b.dataset.railnetPick === 'true'); render(); }));
   el.querySelectorAll('[data-repay-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.delayRepay', b.dataset.repayPick === 'true'); render(); }));
   el.querySelectorAll('[data-exit-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.exitInfo', b.dataset.exitPick === 'true'); render(); syncNative(); syncWatch(); }));
 }
@@ -2944,6 +2947,7 @@ function detailHtml(j) {
 
 /** Delay Repay: how late you get to your destination (live), and what the train company pays for it, from its own terms. */
 const repayOn = () => !!storage.get('trakz.delayRepay', false);
+const railNetOn = () => storage.get('trakz.railNet', false) === true;
 function repayHtml(j, lives, ts) {
   const last = j.legs.at(-1);
   if (!repayOn() || !savedTrips().some((t) => t.key === tripKey(j))) return '';
@@ -4606,11 +4610,12 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       return a < 0 || b < 0 ? [] : calls.slice(a, b + 1).map((c) => ({ crs: c.crs, name: c.name || name(c.crs), arrW: c.arrW, depW: c.depW, plat: c.plat || '' }));
     },
     stations() { return [...state.stationByCrs.values()].map((s) => [s.c, s.n]); },
-    settings() { return { mode: currentMode(), exit: exitOn(), repay: repayOn(), profile: profileOn() }; },
+    settings() { return { mode: currentMode(), exit: exitOn(), repay: repayOn(), profile: profileOn(), railNet: railNetOn() }; },
     setSetting(k, v) {
       if (k === 'mode' && ['auto', 'light', 'dark'].includes(v)) setMode(v);
       else if (k === 'exit') { storage.set('trakz.exitInfo', !!v); syncNative(); syncWatch(); }
       else if (k === 'repay') storage.set('trakz.delayRepay', !!v);
+      else if (k === 'railNet') storage.set('trakz.railNet', !!v);
       render();
       return api.settings();
     },

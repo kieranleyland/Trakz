@@ -86,6 +86,7 @@ import com.mapbox.maps.ScreenCoordinate
 import com.mapbox.maps.Style
 import com.mapbox.maps.extension.style.expressions.generated.Expression
 import com.mapbox.maps.extension.style.layers.addLayer
+import com.mapbox.maps.extension.style.layers.getLayer
 import com.mapbox.maps.extension.style.layers.generated.circleLayer
 import com.mapbox.maps.extension.style.layers.generated.symbolLayer
 import com.mapbox.maps.extension.style.layers.getLayerAs
@@ -274,6 +275,12 @@ fun LiveMap() {
         })
     }
     // Stations from the site's list (tap one for its departures)
+    // Rail network highlight: the site's experimental setting
+    LaunchedEffect(tick) {
+        val style = st.style ?: return@LaunchedEffect
+        val on = runCatching { org.json.JSONObject(WebCalls.call("settings")).optBoolean("railNet") }.getOrDefault(false)
+        (style.getLayer("rail-net") as? com.mapbox.maps.extension.style.layers.generated.LineLayer)?.visibility(if (on) com.mapbox.maps.extension.style.layers.properties.generated.Visibility.VISIBLE else com.mapbox.maps.extension.style.layers.properties.generated.Visibility.NONE)
+    }
     LaunchedEffect(tick > 0) {
         if (tick == 0) return@LaunchedEffect
         val list = Api.stations(ctx).filter { !it.lat.isNaN() }
@@ -378,6 +385,17 @@ private fun setUp(style: Style, p: Palette) {
     style.addSource(geoJsonSource("stations") {})
     style.addSource(geoJsonSource("trains") {})
     style.addSource(geoJsonSource("me") {})
+    // Experimental (Settings): the whole rail network picked out, from the base map's own railway lines; hidden until turned on
+    style.addLayer(com.mapbox.maps.extension.style.layers.generated.lineLayer("rail-net", "composite") {
+        sourceLayer("road")
+        filter(Expression.any(Expression.eq(Expression.get("class"), Expression.literal("major_rail")), Expression.eq(Expression.get("class"), Expression.literal("minor_rail"))))
+        lineCap(com.mapbox.maps.extension.style.layers.properties.generated.LineCap.ROUND)
+        lineJoin(com.mapbox.maps.extension.style.layers.properties.generated.LineJoin.ROUND)
+        lineColor(if (p.dark) "#8fb8ff" else "#0061a4")
+        lineOpacity(0.7)
+        lineWidth(Expression.interpolate { linear(); zoom(); stop { literal(5.0); literal(0.8) }; stop { literal(10.0); literal(2.0) }; stop { literal(14.0); literal(3.5) } })
+        visibility(com.mapbox.maps.extension.style.layers.properties.generated.Visibility.NONE)
+    })
     val font = listOf("DIN Pro Bold", "Arial Unicode MS Bold")
     style.addLayer(circleLayer("stations", "stations") {
         minZoom(9.0)
