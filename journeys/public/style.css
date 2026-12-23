@@ -2884,3 +2884,6 @@ html.native-tabs .jd-foot { bottom: 0; }
 .db-coach .db-cfeat { justify-content: flex-start; gap: 4px; min-height: 18px; margin-top: 8px; }
 .db-coach .db-cfeat b { width: 16px; height: 16px; background: none; color: var(--md-on-surface-variant); }
 .db-strip:not(:has(.db-cfeat b)) .db-cfeat { display: flex; }
+
+/* Passing, freight and not-in-service rows: everything in them greyed out */
+.bd-row.other > * { filter: grayscale(1); opacity: .55; }

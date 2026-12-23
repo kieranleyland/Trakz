@@ -33,11 +33,14 @@ const rowMode = (x) => (has(x.passW) ? 'dep' : VIEW.v === 'arr' ? 'arr' : 'dep')
 const timeOf = (c) => c.passW ?? (VIEW.v === 'arr' ? c.arrW ?? c.depW : c.depW ?? c.arrW);
 /** Kind of movement, for the "show" settings. */
 const kindOf = (x) => (x.flags.includes('F') ? 'freight' : x.flags.includes('E') ? 'ecs' : x.passW !== null && x.passW !== undefined ? 'pass' : x.flags.includes('B') ? 'bus' : 'pax');
-const SHOW = [['pass', 'Passing trains'], ['freight', 'Freight trains'], ['ecs', 'Not in service']];
+// One switch for everything that isn't a passenger call here: passing trains, freight and trains not in service
+const SHOW = [['pass', 'Passing trains']];
+const withOthers = (s) => ({ ...s, freight: !!s.pass, ecs: !!s.pass });
 // Means of transport on the board (as in the journey planner)
 const RAIL_KEYS = ['express', 'stopping', 'rrb', 'metro', 'ferry'];
 const STOP_KEYS = ['metro', 'bus', 'tram', 'ferry'];
 const ALL_MODES = { express: true, stopping: true, rrb: true, metro: true, bus: true, tram: true, ferry: true };
+b.show = withOthers(b.show);
 b.modes = { ...ALL_MODES, ...(b.show.pax === false ? { express: false, stopping: false } : {}), ...(b.show.bus === false ? { rrb: false } : {}), ...storage.get('trakz.boardModes', {}) };
 /** The means of transport a timetable call is. */
 const modeOf = (x) => (isShip(x) ? 'ferry' : x.flags.includes('B') ? 'rrb' : x.atoc === 'TW' ? 'metro' : isExpress(x) ? 'express' : 'stopping');
@@ -769,7 +772,7 @@ function openFilter() {
     const showChanged = JSON.stringify(f.show) !== JSON.stringify(b.show);
     if (modesChanged || showChanged || f.op !== b.filter.op) {
       b.modes = f.modes; storage.set('trakz.boardModes', b.modes);
-      b.show = f.show; storage.set('trakz.boardShow', b.show);
+      b.show = withOthers(f.show); storage.set('trakz.boardShow', b.show);
       b.filter.op = f.op;
       if (showChanged && wantOthers() && !b.others.length && b.calls.length) {
         const c = center();
@@ -1088,7 +1091,7 @@ function rowModel(x) {
   const cut = (orig, term) => (term && (term.here || term.name !== orig) ? (term.here ? 'Terminates here' : term.name) : null);
   const parts = passing ? [`${x.origin} to ${x.dest}`] : endParts(other);
   return {
-    key: x.key, mode: rm, time: fmtWall(timeOf(x)), struck: !!st?.x,
+    key: x.key, mode: rm, time: fmtWall(timeOf(x)), struck: !!st?.x, other: passing || kind === 'freight' || kind === 'ecs',
     live: st && !st.x ? { text: st.text, cls: st.cls } : null,
     icon: isShip(x) ? 'ferry' : x.flags.includes('B') ? 'bus' : 'train',
     cat: kind === 'freight' ? 'frt' : kind === 'ecs' ? 'ecs' : trainCat(x),
@@ -1230,7 +1233,7 @@ export const boardApp = {
     const modesChanged = JSON.stringify(modes) !== JSON.stringify(b.modes);
     const showChanged = JSON.stringify(show) !== JSON.stringify(b.show);
     b.modes = modes; storage.set('trakz.boardModes', b.modes);
-    b.show = show; storage.set('trakz.boardShow', b.show);
+    b.show = withOthers(show); storage.set('trakz.boardShow', b.show);
     b.filter.op = f.op || null;
     if (showChanged && wantOthers() && !b.others.length && b.calls.length) {
       const c = center();

@@ -10,7 +10,7 @@ data class BoardRow(
     val icon: String, val op: String, val hc: String, val tag: String?, val tag2: String?, val dest: List<String>, val destCut: String?,
     val split: String?, val toDest: String?, val toCut: String?, val busy: Int, val busyWord: String, val endsHere: Boolean,
     val plat: String, val platChanged: Boolean, val coaches: Int, val past: Boolean, val x: Boolean, val ends: Boolean,
-    val bands: List<BoardBand>,
+    val bands: List<BoardBand>, val other: Boolean = false,
 )
 data class BoardNotice(val text: String, val bold: String?, val kind: String)
 data class BoardModel(
@@ -46,6 +46,7 @@ fun parseBoard(json: String): BoardModel? {
                 plat = r.optString("plat"), platChanged = r.optBoolean("platChanged"), coaches = r.optInt("coaches"),
                 past = r.optBoolean("past"), x = r.optBoolean("x"), ends = r.optBoolean("ends"),
                 bands = r.optJSONArray("bands").list { BoardBand(it.optString("kind"), it.optString("text"), it.optBoolean("warn"), it.optBoolean("beta"), it.str("more")) },
+                other = r.optBoolean("other"),
             )
         },
     )
