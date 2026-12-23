@@ -132,12 +132,15 @@ fun Departures() {
         while (train != null) { delay(30_000); parseTree(runCatching { WebCalls.call("trainRefresh") }.getOrNull())?.let { if (train != null) train = it } }
     }
     // A train's other section: its own page, the board moved to it
-    LaunchedEffect(Nav.trainKey, crs) {
-        val key = Nav.trainKey ?: return@LaunchedEffect
+    // (Watched, not keyed on: clearing the key must not cancel the page being opened)
+    LaunchedEffect(crs) {
         val c = crs ?: return@LaunchedEffect
-        Nav.trainKey = null
-        parseTree(runCatching { WebCalls.call("trainAt", c, key, timeoutMs = 20_000) }.getOrNull())?.let { train = it }
-        ask("boardModel")
+        androidx.compose.runtime.snapshotFlow { Nav.trainKey }.collect { key ->
+            if (key == null) return@collect
+            Nav.trainKey = null
+            parseTree(runCatching { WebCalls.call("trainAt", c, key, timeoutMs = 25_000) }.getOrNull())?.let { train = it }
+            ask("boardModel")
+        }
     }
     // Opened for one train (from the live map or a journey)
     LaunchedEffect(model) {

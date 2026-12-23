@@ -2870,7 +2870,9 @@ html.live-map .page, html.live-map .site-foot { display: none; }
 /* Inside the Android app: the app draws the menu itself */
 html.native-tabs .db-tabbar { display: none !important; }
 html.native-tabs .jp-site .page { padding-bottom: 16px; }
-html.native-tabs .jd-foot { bottom: 0; }
+/* In the app: Save and Share always just above the menu, wherever the page is scrolled */
+html.native-tabs .jd-foot { position: fixed; left: 0; right: 0; bottom: 0; }
+html.native-tabs .jd-page:has(.jd-foot), html.native-tabs #page:has(.jd-foot) { padding-bottom: 84px; }
 
 /* Coach sequence: each coach as a card (number, class, how full, what it has), as the Android app draws it */
 .db-strip { background: var(--paper, var(--md-surface)); }
@@ -2905,3 +2907,10 @@ html.native-tabs .jd-foot { bottom: 0; }
 /* Means of transport among the planner's switches */
 .jp-qlink { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0; border: 0; background: none; color: var(--md-on-surface); font: 500 16px/22px var(--font); text-align: left; cursor: pointer; }
 .jp-qlink b { font: 500 14px/20px var(--font); color: var(--md-on-surface-variant); }
+/* Train divides: heading, then each part (front first) on a fork */
+.db-divide .db-divh { text-decoration: underline; text-underline-offset: 3px; }
+.db-divide .db-divsub { margin: 2px 0 0; color: var(--md-on-surface-variant); }
+.db-fork { position: relative; margin: 10px 0 2px; padding-left: 30px; }
+.db-fork p { margin: 0; padding: 4px 0; font: 500 14px/20px var(--font); }
+.db-forksvg { position: absolute; left: 0; top: 4px; bottom: 4px; width: 22px; height: calc(100% - 8px); fill: none; stroke: var(--accent); stroke-width: 3; vector-effect: non-scaling-stroke; overflow: visible; }
+.db-forksvg path { vector-effect: non-scaling-stroke; }

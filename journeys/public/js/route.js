@@ -2162,6 +2162,7 @@ export const ICON = {
   save: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-5-6 5z"/></svg>',
   map: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>',
   share: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>',
+  infoI: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
   info: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 17v2M17 17v2M3 12h18"/></svg>',
   pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z" class="fill"/><circle cx="12" cy="10" r="2.5" class="ink"/></svg>',
 };
@@ -2744,11 +2745,11 @@ function lengthChanges(l, svc) {
 /** Another train shown inline (the part that divides off, or the train detached coaches form): its stops from `crs`. */
 function otherTrainHtml(key, uid, date, crs, title, upTo = false) {
   const o = route.svc.get(key);
-  if (!o) { if (uid && !route.svcWant?.has(key)) { (route.svcWant ??= new Set()).add(key); service(uid, date).then((x) => { if (x) { route.svc.set(key, x); render(); } }).catch(() => {}); } return `<div class="db-other"><p class="db-other-h">${title}</p></div>`; }
+  if (!o) { if (uid && !route.svcWant?.has(key)) { (route.svcWant ??= new Set()).add(key); service(uid, date).then((x) => { if (x) { route.svc.set(key, x); render(); } }).catch(() => {}); } return `<div class="db-other">${title ? `<p class="db-other-h">${title}</p>` : ''}<a class="db-other-open" href="#board/${esc(crs)}/dep/${encodeURIComponent(key)}">View section</a></div>`; }
   const calls = (o.calls || []).filter((c) => !c.isPass && c.crs);
   const at = calls.findIndex((c) => c.crs === crs);
   const rest = upTo ? calls.slice(0, at < 0 ? calls.length : at + 1) : calls.slice(at < 0 ? 0 : at);
-  return `<div class="db-other"><p class="db-other-h">${title}${o.hc ? ` · <b>${esc(o.hc)}</b>` : ''}${upTo ? (rest[0] ? ` from <b>${esc(rest[0].name)}</b>` : '') : rest.at(-1) ? ` to <b>${esc(rest.at(-1).name)}</b>` : ''}</p>
+  return `<div class="db-other">${title ? `<p class="db-other-h">${title}${o.hc ? ` · <b>${esc(o.hc)}</b>` : ''}${upTo ? (rest[0] ? ` from <b>${esc(rest[0].name)}</b>` : '') : rest.at(-1) ? ` to <b>${esc(rest.at(-1).name)}</b>` : ''}</p>` : ''}
     <a class="db-other-open" href="#board/${esc(upTo ? rest[0]?.crs || crs : crs)}/dep/${encodeURIComponent(key)}">View section</a></div>`;
 }
 /**
@@ -2777,10 +2778,10 @@ function splitStrip(l, svc, x) {
   const part = (svc?.as || []).find(([k, , at]) => k === 'D' && at === x.crs);
   const partTo = part?.[3] || '';
   if (part) next = { key: partKey(part, tDate), uid: part[1], d: partDate(part, tDate) };
-  return `<div class="db-divide"><b>Train divides here</b>
-    
-    <p>${goOn ? `<span class="ok">Coaches ${goOn}</span> continue to ${esc(end)}.` : `${x.after} of the ${x.before} coaches continue to ${esc(end)}.`}${off ? `<br>${partTo ? `<span class="ok">Coaches ${off}</span> go to ${esc(partTo)}.` : `<span class="mute">Coaches ${off} are detached here.</span>`}` : ''}</p>
-    ${next ? otherTrainHtml(next.key, next.uid, next.d, x.crs, partTo ? `Coaches ${off || ''} to ${esc(partTo)}`.replace('  ', ' ') : `Coaches ${off || 'detached here'} then form`) : ''}
+  const parts = [{ range: goOn, to: end }, { range: off, to: partTo || 'detached here' }];
+  if (off && goOn && Number(off.split('–')[0]) < Number(goOn.split('–')[0])) parts.reverse();
+  return `<div class="db-divide">${DIVIDE_HEAD}${forkHtml(parts)}
+    ${next ? otherTrainHtml(next.key, next.uid, next.d, x.crs, '') : ''}
   </div>`;
 }
 /** Where other units join the train (from the unit allocation): the coaches from here, front to rear, the ones joining marked. */
@@ -2826,9 +2827,15 @@ function assocHtml(svc) {
       : k === 'd' ? `Until <b>${at}</b> this is part of the train from ${esc(other)}.`
         : k === 'J' ? `The train from ${esc(other)} joins this one at <b>${at}</b>.`
           : `Joins the train to ${esc(other)} at <b>${at}</b>.`;
-    return `<p class="db-msg static db-pat info"><span class="db-ic">${ICON.alert}</span><span>${t}</span></p>`;
+    return `<p class="db-msg static db-pat info"><span class="db-ic">${ICON.infoI}</span><span>${t}</span></p>`;
   }).join('');
 }
+/** Where a train divides: each part (front first) and where it goes; coach numbers only when the units say. */
+function forkHtml(parts) {
+  return `<div class="db-fork"><svg class="db-forksvg" viewBox="0 0 20 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 30H6C12 30 12 12 20 12M6 30C12 30 12 48 20 48"/></svg>
+    ${parts.map((x) => `<p>${x.range ? `Carriages ${x.range}` : 'Part'} to <b>${esc(x.to)}</b></p>`).join('')}</div>`;
+}
+const DIVIDE_HEAD = '<b class="db-divh">Train divides</b><p class="db-divsub">Train splits</p>';
 
 // Island platforms (two numbers, one platform between the tracks), from OpenStreetMap platform tags
 let islands = null, islandsP = null;
@@ -3405,7 +3412,7 @@ export function endsHtml(text, joins = false) {
   const why = joins
     ? `This train comes in two parts that join on the way: one from ${parts.slice(0, -1).join(', ')} and the other from ${parts.at(-1)}.`
     : `This train divides on the way: one part goes to ${parts.slice(0, -1).join(', ')} and the other to ${parts.at(-1)}. Check the coach sequence in Journey information for which part to sit in.`;
-  return `<span class="bd-ends"><span>${esc(parts[0])}<span class="bd-i" role="button" tabindex="0" data-split="${esc(why)}" aria-label="${joins ? 'Why two starting points' : 'Why two destinations'}" title="${esc(why)}">i</span></span>${parts.slice(1).map((p) => `<span>and ${esc(p)}</span>`).join('')}</span>`;
+  return `<span class="bd-ends"><span>${esc(parts[0])}<span class="bd-i" role="button" tabindex="0" data-split="${esc(why)}" aria-label="${joins ? 'Why two starting points' : 'Why two destinations'}" title="${esc(why)}">i</span></span>${parts.slice(1).map((p) => `<span> and ${esc(p)}</span>`).join('')}</span>`;
 }
 
 /** Where the train goes, for the header: the timetable's places (both, for a train that divides) unless Darwin says otherwise. */
@@ -3608,7 +3615,7 @@ function infoHtml(j, k) {
     const key = partKey(f.row, tDate);
     const at = f.via ? ` at ${esc(f.via)}` : ' here';
     return k === 'D'
-      ? `<div class="db-divide"><b>Train divides${at}</b><p>This train continues to <b>${esc(wholeEnd)}</b>. Part of it goes to <b>${esc(end)}</b>.</p>${otherTrainHtml(key, uid, partDate(f.row, tDate), crs, `Part to ${esc(end)}`)}</div>`
+      ? `<div class="db-divide">${DIVIDE_HEAD}${f.via ? `<p>At <b>${esc(f.via)}</b></p>` : ''}${forkHtml([{ range: '', to: wholeEnd }, { range: '', to: end }])}${otherTrainHtml(key, uid, partDate(f.row, tDate), crs, '')}</div>`
       : `<div class="db-divide"><b>Train joins${at}</b><p>The part from <b>${esc(end)}</b> joins this train and continues to <b>${esc(wholeEnd)}</b>.</p>${otherTrainHtml(key, uid, partDate(f.row, tDate), crs, `Part from ${esc(end)}`, true)}</div>`;
   };
   void forkRows; void rideAt;
@@ -4425,7 +4432,8 @@ function wireDetail(el, j) {
     let url = `${location.origin}/#route/${encodeURIComponent(j.legs[0].from)}/${encodeURIComponent(j.legs.at(-1).to)}`;
     try { url = `${location.origin}/#shared?j=${await packJourney(plain(j))}`; } catch { /* old browser: the route only */ }
     try {
-      if (navigator.share) await navigator.share({ title: 'Journey', text, url });
+      if (typeof window.TrakzNative?.share === 'function') window.TrakzNative.share(`${text}\n${url}`);
+      else if (navigator.share) await navigator.share({ title: 'Journey', text, url });
       else { await navigator.clipboard.writeText(`${text}\n${url}`); emit('toast', 'Journey copied'); }
     } catch { /* cancelled */ }
   };

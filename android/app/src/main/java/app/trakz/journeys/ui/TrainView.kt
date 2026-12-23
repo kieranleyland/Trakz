@@ -74,6 +74,7 @@ private fun inline(e: WEl, base: SpanStyle = SpanStyle()): AnnotatedString {
                 is WText -> withStyle(st) { append(n.text) }
                 is WEl -> {
                     if (n.has("bd-beta")) { withStyle(st.merge(SpanStyle(fontWeight = FontWeight(600)))) { append(" Beta") }; return }
+                    if (n.has("bd-i")) return // the site's (i) button beside a name: not part of the text
                     val s2 = when {
                         n.tag == "b" || n.tag == "strong" -> st.merge(SpanStyle(fontWeight = FontWeight.Bold))
                         n.tag == "a" -> st.merge(SpanStyle(color = p.accent))
@@ -165,6 +166,13 @@ private fun Block(e: WEl) {
                     c.byClass("db-pl")?.let { pl -> Text(pl.text, style = text(15, 800, 20), color = if (pl.has("changed")) Color.White else p.platInk, modifier = Modifier.background(if (pl.has("changed")) p.late else p.plat).padding(8.dp, 3.dp)) }
                     Spacer(Modifier.weight(1f))
                     c.byClass("db-small")?.let { Text(it.text, style = text(13, 500, 18), color = p.sub) }
+                } else if (c.has("db-msg")) Row(
+                    // Divides / joins: a grey banner with an (i)
+                    Modifier.padding(top = 4.dp).fillMaxWidth().background(p.bandBg).padding(14.dp, 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    WIcon(c.svg, p.bandInk, 20.dp)
+                    Text(inline(c), style = text(14, 500, 20), color = p.bandInk)
                 } else Text(inline(c), style = text(15, 500, 22), color = p.ink)
             }
         }
@@ -231,13 +239,22 @@ private fun Calls(ol: WEl) {
     val p = P
     val tc = catColour(ol)
     val rows = ol.els.filter { it.tag == "li" }
-    Column(Modifier.fillMaxWidth().background(p.card).padding(vertical = 8.dp)) {
+    // The line starts at the first stop and ends at the last (not out of the top or bottom)
+    val firstStop = rows.indexOfFirst { it.child("db-cname") != null }
+    val lastStop = rows.indexOfLast { it.child("db-cname") != null }
+    // Stops after the one you get off at are hollow; the rest are filled
+    val offAt = rows.indexOfFirst { it.has("off") }
+    // One card for the whole list, on the page background
+    Column(Modifier.padding(12.dp, 10.dp).fillMaxWidth().background(p.card).padding(vertical = 8.dp)) {
         rows.forEachIndexed { i, li ->
             val ride = li.has("ride")
             val mine = li.has("mine")
             val passed = li.has("passed")
-            val above = if (i == 0) Color.Transparent else if (ride && !li.has("on")) tc else p.chipBd
-            val below = if (i == rows.lastIndex) Color.Transparent else if (ride && !li.has("off")) tc else p.chipBd
+            // Your part of the line runs from the stop you get on to the stop you get off, dots included
+            val inA = (ride || li.has("off")) && !li.has("on")
+            val inB = (ride || li.has("on")) && !li.has("off")
+            val above = if (i <= firstStop) Color.Transparent else if (inA) tc else p.chipBd
+            val below = if (i >= lastStop) Color.Transparent else if (inB) tc else p.chipBd
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 20.dp, end = 20.dp)) {
                 // Times: timetabled, then live
                 Column(Modifier.width(104.dp).padding(vertical = 12.dp), verticalArrangement = Arrangement.Center) {
@@ -262,9 +279,11 @@ private fun Calls(ol: WEl) {
                     }
                     val ring = if (ride || mine) tc else p.chipBd
                     val pin = li.child("db-dot")?.svg
+                    val hollow = offAt >= 0 && i > offAt
                     if (pin != null) WIcon(pin, ring, 20.dp, modifier = Modifier.background(p.card))
-                    else if (mine) Box(Modifier.size(16.dp).background(p.card, CircleShape).border(4.dp, ring, CircleShape))
-                    else Box(Modifier.size(12.dp).background(p.card, CircleShape).border(3.dp, ring, CircleShape))
+                    else if (mine) Box(Modifier.size(18.dp).background(ring, CircleShape))
+                    else if (hollow) Box(Modifier.size(12.dp).background(p.card, CircleShape).border(3.dp, ring, CircleShape))
+                    else Box(Modifier.size(12.dp).background(ring, CircleShape))
                 }
                 Column(Modifier.weight(1f).padding(start = 6.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -279,7 +298,8 @@ private fun Calls(ol: WEl) {
                             cn?.byClass("tp-pill")?.let { Text(it.text, style = text(12, 700, 16), color = p.onFg, modifier = Modifier.background(p.accentBg).padding(6.dp, 2.dp)) }
                             cn?.byClass("occ")?.let { o -> Busy(level = Regex("l(\\d)").find(o.cls.joinToString(" "))?.groupValues?.get(1)?.toIntOrNull() ?: 0) }
                         }
-                        li.child("db-cpl")?.let { pl -> if (pl.text.isNotEmpty()) Text(pl.text, style = text(15, 500, 22), color = if (pl.has("changed")) p.late else p.sub2, modifier = Modifier.padding(start = 8.dp)) }
+                        // Platform in its square, as on the departures list
+                        li.child("db-cpl")?.let { pl -> if (pl.text.isNotEmpty()) Text(pl.text, style = text(14, 800, 18), color = if (pl.has("changed")) Color.White else p.platInk, modifier = Modifier.padding(start = 8.dp).background(if (pl.has("changed")) p.late else p.plat).padding(7.dp, 2.dp)) }
                     }
                     li.els.filter { it.has("db-stopnote") || it.has("db-partlink") }.forEach { n ->
                         val bad = n.has("bad")
@@ -393,6 +413,23 @@ private fun Divide(d: WEl) {
             d.kids.forEachIndexed { i, k ->
                 if (k !is WEl) return@forEachIndexed
                 when {
+                    k.has("db-divh") -> Text(k.text, style = text(15, 700, 20).copy(textDecoration = TextDecoration.Underline), color = p.ink)
+                    k.has("db-divsub") -> Text(k.text, style = text(14, 500, 20), color = p.sub, modifier = Modifier.padding(top = 2.dp))
+                    k.has("db-fork") -> Row(Modifier.padding(top = 10.dp).height(IntrinsicSize.Min)) {
+                        // One line splitting in two: a part of the train for each row
+                        androidx.compose.foundation.Canvas(Modifier.width(24.dp).fillMaxHeight()) {
+                            val w = size.width; val h = size.height; val sw = 3.dp.toPx()
+                            val y1 = h * .25f; val y2 = h * .75f; val mid = h / 2
+                            val path = androidx.compose.ui.graphics.Path().apply {
+                                moveTo(0f, mid); lineTo(w * .3f, mid); cubicTo(w * .6f, mid, w * .6f, y1, w, y1)
+                                moveTo(w * .3f, mid); cubicTo(w * .6f, mid, w * .6f, y2, w, y2)
+                            }
+                            drawPath(path, p.accent, style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                        }
+                        Column(Modifier.padding(start = 8.dp)) {
+                            k.els.filter { it.tag == "p" }.forEach { Text(inline(it), style = text(14, 500, 20), color = p.ink, modifier = Modifier.padding(vertical = 4.dp)) }
+                        }
+                    }
                     k.tag == "b" -> Text(k.text, style = text(15, 700, 20), color = p.ink)
                     k.tag == "p" -> Text(inline(k), style = text(14, 500, 20), color = p.ink, modifier = Modifier.padding(top = 6.dp))
                     k.has("db-other") -> Column(

@@ -50,6 +50,7 @@ class Shots {
     @Test fun pageDetail() = page("page-detail.json")
     @Test fun pageLeginfo() = page("page-leginfo.json")
     @Test fun trainStops() = train("train-stops.json", false)
+    @Test fun trainDivide() = train("train-divide.json", true)
     @Test fun trainCoaches() = train("train-coaches.json", false)
     @Test fun trainCoachesDark() = train("train-coaches.json", true)
     @Test fun boardLight() = board(false)

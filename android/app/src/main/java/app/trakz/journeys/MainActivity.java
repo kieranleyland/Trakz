@@ -158,6 +158,14 @@ public class MainActivity extends androidx.activity.ComponentActivity {
 
         /** "Check for updates" on the site's My journeys page. */
         @JavascriptInterface
+        public void share(String text) {
+            // Android's share sheet (the web view has none)
+            runOnUiThread(() -> {
+                android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text == null ? "" : text);
+                startActivity(android.content.Intent.createChooser(send, "Share journey"));
+            });
+        }
+        @JavascriptInterface
         public void checkUpdate() { runOnUiThread(() -> Updater.check(MainActivity.this, true)); }
     }
 }
