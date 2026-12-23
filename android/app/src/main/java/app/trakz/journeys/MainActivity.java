@@ -71,7 +71,8 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         // Pull down at the top of a page to reload it (not while you're dragging a map)
         pull = new androidx.swiperefreshlayout.widget.SwipeRefreshLayout(this);
         pull.addView(web, new android.view.ViewGroup.LayoutParams(-1, -1));
-        pull.setOnChildScrollUpCallback((parent, child) -> refreshBlocked || web.getScrollY() > 0);
+        // No pull-to-refresh on the home page
+        pull.setOnChildScrollUpCallback((parent, child) -> refreshBlocked || web.getScrollY() > 0 || app.trakz.journeys.ui.Nav.INSTANCE.getAtHome());
         pull.setOnRefreshListener(() -> web.reload());
         pull.setColorSchemeColors(Color.parseColor("#4FD1BD"));
         pull.setProgressBackgroundColorSchemeColor(Color.parseColor("#1C1F22"));
