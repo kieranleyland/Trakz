@@ -2171,6 +2171,8 @@ function listHtml() {
   const now = wallNow();
   let day = null;
   let items = '';
+  // Every day heading in the list alike: Wed 23 December (with the year only when it isn't this one)
+  const dayTitle = (d) => new Date(dateWallMs(d)).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'long', ...(d.slice(0, 4) === wallDate(now).slice(0, 4) ? {} : { year: 'numeric' }) });
   const hide = route.opts.fastest ? slower(route.rows.filter(showable)) : new Set();
   // Fewer changes: drop a connection when one with fewer changes leaves around the same time and isn't much later
   if (route.opts.fewer) {
@@ -2181,12 +2183,12 @@ function listHtml() {
   route.rows.forEach((j, i) => {
     if (!showable(j) || hide.has(j)) return;
     const d = wallDate(j.depW);
-    if (d !== day) { if (day !== null) items += `<li class="jp-day">${new Date(dateWallMs(d)).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}</li>`; day = d; }
+    if (d !== day) { if (day !== null) items += `<li class="jp-day">${dayTitle(d)}</li>`; day = d; }
     items += connCard(j, i, now);
   });
   const hidden = [...hide].filter((j) => showable(j)).length;
   const first = route.rows[0] ? wallDate(route.rows[0].depW) : wallDate(route.at ?? wallNow());
-  const long = new Date(dateWallMs(first)).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'long', ...(first.slice(0, 4) === wallDate(wallNow()).slice(0, 4) ? {} : { year: 'numeric' }) });
+  const long = dayTitle(first);
   return `
     <div class="cx-dateline"><span>${long}</span><button type="button" class="cx-btn ${route.at === null ? 'on' : ''}" data-act="now">Now</button><button type="button" class="cx-btn" data-more="earlier">Earlier</button></div>
     ${route.finding ? '<p class="cx-finding">Looking for connections with changes…</p>' : ''}

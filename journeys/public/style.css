@@ -1550,7 +1550,7 @@ html[data-theme="dark"] .cat-ld { --tc: #F0F3F5; --ti: #131821; }
 .op-tabs button { padding: 12px 6px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--md-on-surface); font: 400 16px/20px var(--font); cursor: pointer; }
 .op-tabs button[aria-selected="true"] { font-weight: 700; border-bottom-color: var(--accent); }
 .db-occwhy { display: block; margin-top: 2px; color: var(--md-on-surface-variant); font: 400 14px/19px var(--font); }
-.cx-plus { margin-left: 2px; font-size: 11px; font-weight: 700; color: var(--md-on-surface-variant); }
+.cx-plus { position: relative; top: -.5em; vertical-align: baseline; line-height: 0; margin-left: 2px; font-size: 11px; font-weight: 700; color: var(--md-on-surface-variant); }
 /* Connection details: room between the header and the journey */
 .db-head + .db-sub { padding-top: 10px; }
 .db-head { margin-bottom: 4px; }
@@ -1983,7 +1983,7 @@ html[data-design="lists"] .jp-site .conn.lx, html[data-design="lists"] .conn.lx 
 .lx-band.bad { background: #B3261E; color: #fff; }
 .conn.lx.past { opacity: .6; }
 html[data-design="lists"] .cx-list { display: flex; flex-direction: column; gap: 10px; padding: 0 12px; margin: 0; list-style: none; }
-html[data-design="lists"] .cx-list > .jp-day { padding: 6px 4px 0; font: 700 14px/20px var(--font); }
+html[data-design="lists"] .cx-list > .jp-day { margin: 8px 0 0; padding: 6px 4px 0; font: 700 14px/20px var(--font); letter-spacing: normal; text-transform: none; color: var(--md-on-surface); }
 html[data-design="lists"] .jp-site .jp-results { margin-left: 0; margin-right: 0; }
 html[data-design="lists"] .jp-more { margin: 10px 12px; width: calc(100% - 24px); height: 44px; border-radius: 0; border: 1px solid var(--chip-bd); background: var(--card); color: var(--md-on-surface); font: 600 14px/1 var(--font); }
 
@@ -3036,7 +3036,7 @@ html[data-theme="dark"] .jd-band.info .x-ni { background: #DADDE1; color: #2A2E3
 /* Desktop text sizes: 28 greeting, 20 titles, 16 headings, times and stations, 14 options and buttons, 13 details, 12 footer */
 @media (min-width: 1000px) {
   html[data-design="lists"] .jp-site .jp-hello { font-size: 28px; line-height: 34px; }
-  html[data-design="lists"] .jp-site :is(.hm-h, .jp-h, .cx-dateline > span, .hm-tile > b, .hm-board-h > b, .jp-watch > b, .db-infos > h3, .jl-title) { font-size: 16px; line-height: 22px; font-weight: 700; }
+  html[data-design="lists"] .jp-site :is(.hm-h, .jp-h, .cx-dateline > span, .cx-list > .jp-day, .hm-tile > b, .hm-board-h > b, .jp-watch > b, .db-infos > h3, .jl-title) { font-size: 16px; line-height: 22px; font-weight: 700; }
   html[data-design="lists"] .jp-site :is(.bd-dest, .bd-t b, .lx-t > b, .lx-dash, .hm-board time, .hm-dep > b, .db-t > b, .db-cname, .db-name) { font-size: 16px; }
   html[data-design="lists"] .jp-site :is(.cxc-when, .dk-empty > p, .jp-dbgo, .jd-save, .jd-share) { font-size: 14px; }
   html[data-design="lists"] .jp-site :is(.jd-sum, .jd-date, .cx-updated, .bd-pl, .lx-pl, .db-cpl, .db-pl) { font-size: 13px; }
