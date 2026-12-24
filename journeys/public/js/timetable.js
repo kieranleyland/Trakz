@@ -60,6 +60,19 @@ export async function stationCalls(crs, dates, { ecs = false } = {}) {
   return out;
 }
 
+/**
+ * Station calls without the trains a changed timetable swapped for new ones. On days like Christmas Eve operators
+ * withdraw their usual trains (flag C) and add new ones in their place (flag N), often with the same number at the same
+ * minute: nobody's train is cancelled there. A withdrawn train stays when only a bus, or nothing, takes its place.
+ */
+export function withoutReplaced(calls, near = 15 * 60_000) {
+  const has = (f, x) => !!x.flags?.includes(f);
+  const added = calls.filter((x) => has('N', x) && !has('C', x) && !has('B', x));
+  const close = (p, q) => p != null && q != null && Math.abs(p - q) <= near;
+  return calls.filter((x) => !has('C', x) || !added.some((y) => y.atoc === x.atoc
+    && (x.depW != null ? y.dest === x.dest && close(y.depW, x.depW) : y.origin === x.origin && close(y.arrW, x.arrW))));
+}
+
 const others = new Map(); // "date/AB" -> Promise({ CRS: rows })
 /**
  * Movements at a station that aren't public calls (dated timetables only): passenger trains passing

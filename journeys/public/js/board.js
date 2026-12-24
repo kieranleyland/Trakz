@@ -7,7 +7,7 @@ import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, toWall, ukOf
 import { isStop, ensurePlace } from './places.js';
 import { LINE_COLOURS, tflStatus } from './tfl.js';
 import { loadUsual, usualLoad } from './ops.js';
-import { stationCalls, stationOthers, ttIndex, service, trainsByHeadcode } from './timetable.js';
+import { stationCalls, withoutReplaced, stationOthers, ttIndex, service, trainsByHeadcode } from './timetable.js';
 import { ldbDepartures, matchService, departureEntry, terminates, partEnds, gainsCoaches, patternChange, patternWords, patternLabel, shortReason, causeOnly, alteration } from './ldb.js';
 import { suggest, trainCat, endsHtml, gainsBtn, GAINS, ICON, PERSON, openTrainInfo, domTree, kindHeader, modeBtn, svcIcon, svcName, destHtml, shorterThanPlanned, segFor, loadC2c, c2cShort, isExpress, isShip, modesPageHtml, wireModesPage, MODE_NAMES } from './route.js';
 import { parkMap } from './trainmap.js';
@@ -244,7 +244,7 @@ async function load() {
     const want = [wallDate(c - 86_400_000), wallDate(c), wallDate(c + 86_400_000)].filter((d) => all.has(d));
     const [calls, others] = await Promise.all([stationCalls(b.crs, want, { ecs: true }), wantOthers() ? stationOthers(b.crs, want).catch(() => []) : []]);
     if (seq !== b.seq) return;
-    b.calls = calls;
+    b.calls = withoutReplaced(calls);
     b.others = others;
     b.loading = false;
     render();
