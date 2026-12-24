@@ -13,6 +13,7 @@ import { TrustHistory } from '../../../src/trusthist.js';
 import { KafkaLite } from '../../../src/kafka-lite.js';
 import { ConsistBook, parseConsist } from '../../../src/consist.js';
 import { gate, settle } from '../../../src/fairuse.js';
+import { LearnedStore } from './learned-store.js';
 
 // c2c Live Train Formation & Capacity allows 750 requests a month: at most one an hour, capped at 700
 const C2C = { ttlMs: 3_600_000, cap: 700, retryMs: 900_000 };
@@ -20,8 +21,7 @@ import { locationIndexFromCompact, emptyLocationIndex } from '../../../src/locat
 
 const BROADCAST_MS = 2_000;
 const WATCHDOG_MS = 30_000;
-// Learned berth positions are one storage row each: saved hourly to stay well inside the free tier's daily row allowance
-const PERSIST_MS = 60 * 60_000;
+// Everything is saved in a few large values: the free tier allows 100,000 rows written a day (scripts/cf-usage.mjs shows the use)
 const TRUST_PERSIST_MS = 15 * 60_000;
 const SNAPSHOT_MS = 5 * 60_000;
 // Durable Objects limit the CPU time of a single invocation. The feed connections run inside one
@@ -42,6 +42,15 @@ export class TrakzHub extends DurableObject {
     this.locations = emptyLocationIndex();
     this.indexLoadedAt = 0;
     this.learner = new BerthLearner();
+    // Positions saved before they were packed together were one row each in this table
+    this.learned = new LearnedStore(ctx.storage, this.learner, () => {
+      try {
+        return ctx.storage.sql.exec('SELECT key, lat, lon, n, label FROM learned2').toArray().map((r) => [r.key, r.lat, r.lon, r.n, r.label]);
+      } catch (err) {
+        if (/no such table/i.test(err.message)) return [];
+        throw err;
+      }
+    });
     this.trust = new TrustBook(this.locations);
     // Trains that leave memory are kept for looking back (3 run dates), written in a few large values
     this.hist = new TrustHistory(ctx.storage);
@@ -65,7 +74,6 @@ export class TrakzHub extends DurableObject {
     this.gen = 0;
     this.lastRotate = 0;
     this.abort = null;
-    this.lastPersist = Date.now();
     // First save a minute after starting: an object that keeps getting reset must still save
     this.lastTrustPersist = Date.now() - TRUST_PERSIST_MS + 60_000;
     this.alarmAt = null;
@@ -74,19 +82,12 @@ export class TrakzHub extends DurableObject {
     this.lastSnapshot = Date.now();
 
     ctx.blockConcurrencyWhile(async () => {
-      const sql = ctx.storage.sql;
-      // v2: positions learned before plausibility checks were partly contaminated, so start afresh
-      // Writes can be refused (daily storage allowance): the hub must still start and serve
+      // Storage can be refused (daily allowance): the hub must still start and serve
       try {
-        sql.exec('DROP TABLE IF EXISTS learned');
-        sql.exec('CREATE TABLE IF NOT EXISTS learned2 (key TEXT PRIMARY KEY, lat REAL, lon REAL, n INTEGER, label TEXT)');
+        console.log(`[hub] loaded ${await this.learned.load()} learned berth positions`);
       } catch (err) {
-        console.warn('[hub] storage setup failed:', err.message);
+        console.warn('[hub] loading learned berths failed:', err.message);
       }
-      let rows = [];
-      try { rows = sql.exec('SELECT key, lat, lon, n, label FROM learned2').toArray(); } catch { /* no table yet */ }
-      this.learner.load(rows.map((r) => [r.key, r.lat, r.lon, r.n, r.label]));
-      console.log(`[hub] loaded ${rows.length} learned berth positions`);
       // TRUST records saved before a restart (so trains already running keep their details)
       try {
         const saved = await ctx.storage.list({ prefix: 'trust:' });
@@ -211,7 +212,7 @@ export class TrakzHub extends DurableObject {
     }
   }
 
-  persistLearned(force = false) {
+  persist() {
     this.persistSnapshot();
     if (Date.now() - (this.lastTrustLink || 0) >= 120_000) {
       this.lastTrustLink = Date.now();
@@ -222,29 +223,13 @@ export class TrakzHub extends DurableObject {
       this.lastTrustPersist = Date.now();
       this.persistTrust();
       this.persistConsist();
+      this.learned.save().then((n) => { if (n) console.log(`[hub] saved ${this.learner.size} learned berth positions in ${n} rows`); })
+        .catch((err) => console.warn('[hub] saving learned berths failed:', err.message));
       this.hist.flush().catch((err) => { this.hist.stats.failed++; console.warn('[hub] saving look-back history failed:', err.message); });
-    }
-    if (!force && Date.now() - this.lastPersist < PERSIST_MS) return;
-    this.lastPersist = Date.now();
-    const rows = this.learner.takeDirty();
-    const gone = this.learner.takeForgotten();
-    if (!rows.length && !gone.length) return;
-    try {
-      const sql = this.ctx.storage.sql;
-      for (const key of gone) sql.exec('DELETE FROM learned2 WHERE key = ?', key);
-      for (const [key, lat, lon, n, label] of rows) {
-        sql.exec(
-          'INSERT INTO learned2 (key, lat, lon, n, label) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET lat = excluded.lat, lon = excluded.lon, n = excluded.n, label = excluded.label',
-          key, lat, lon, n, label,
-        );
-      }
-      console.log(`[hub] saved ${rows.length} learned berth positions`);
-    } catch (err) {
-      console.warn('[hub] saving learned berths failed:', err.message);
     }
   }
 
-  // A few large values every 5 minutes (not one row per train) keeps storage writes low.
+  // A few large values every 15 minutes (not one row per train) keeps storage writes low.
   async persistTrust() {
     try {
       const recs = this.trust.exportRecords();
@@ -384,7 +369,7 @@ export class TrakzHub extends DurableObject {
   broadcast() {
     if (Date.now() - this.alarmChecked >= 60_000) this.ctx.waitUntil?.(this.setAlarmSafe());
     this.tracker.prune();
-    this.persistLearned();
+    this.persist();
     const { upserts, removes } = this.tracker.drain();
     const sockets = this.ctx.getWebSockets();
     if (!sockets.length) return;
