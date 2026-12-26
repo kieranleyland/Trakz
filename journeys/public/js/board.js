@@ -275,6 +275,23 @@ const keepLastPast = (list, past) => {
   return list.filter((x) => !gone.includes(x) || keep.has(x));
 };
 
+/**
+ * Taken out of the timetable in advance (Boxing Day, engineering works): there is no such train today, so it isn't
+ * listed, as on National Rail's boards. One that National Rail does show as cancelled is a real cancellation.
+ */
+const withdrawn = (x) => !!x.flags?.includes('C') && !b.ldb[x.key]?.x;
+/** Why the list is empty. */
+function emptyText() {
+  if (b.filter.before || b.filter.after || b.filter.op) return 'No trains match the filter in this time range.';
+  if (modesText() !== 'All') return 'No trains for the means of transport chosen in this time range.';
+  const day = wallDate(center());
+  const calls = b.calls.filter((x) => ['pax', 'bus'].includes(kindOf(x)) && has(timeOf(x)) && wallDate(timeOf(x)) === day);
+  if (calls.length && calls.every(withdrawn)) {
+    return `No planned service ${day === wallDate(wallNow()) ? 'today' : `on ${new Date(dateWallMs(day)).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'long' }).replace(',', '')}`}.`;
+  }
+  return 'No trains in this time range.';
+}
+
 function visible({ all = false } = {}) {
   const c = center();
   const from = c - (nowMode() ? 3 * H : 10 * 60_000 + b.early * H);
@@ -283,6 +300,7 @@ function visible({ all = false } = {}) {
   const list = [...b.calls, ...(wantOthers() ? b.others : [])].filter((x) => {
     const t = timeOf(x);
     if (t === null || t === undefined || t < from || t > to) return false;
+    if (!all && withdrawn(x)) return false;
     const k = kindOf(x);
     if (k === 'pax' || k === 'bus' ? !b.modes[modeOf(x)] : !b.show[k]) return false;
     if (op && x.atoc !== op) return false;
@@ -600,7 +618,7 @@ function cancelledToCity(x) {
   if (!city || rowMode(x) !== 'dep' || status(x)?.x) return 0;
   const same = new Set(cancelledBefore(x));
   const t = timeOf(x);
-  let n = b.calls.filter((y) => y !== x && !same.has(y) && rowMode(y) === 'dep' && status(y)?.x && cityOf(b.ldb[y.key]?.s?.d || y.dest) === city && (b.ldb[y.key]?.s?.d || y.dest) !== (l?.d || x.dest)
+  let n = b.calls.filter((y) => y !== x && !same.has(y) && rowMode(y) === 'dep' && status(y)?.x && !withdrawn(y) && cityOf(b.ldb[y.key]?.s?.d || y.dest) === city && (b.ldb[y.key]?.s?.d || y.dest) !== (l?.d || x.dest)
     && timeOf(y) < t && t - timeOf(y) <= H).length;
   const seen = new Set();
   for (const [c, when] of earlierStops(x)) {
@@ -638,7 +656,7 @@ function cancelledBefore(x) {
   const t = timeOf(x);
   const s = b.ldb[x.key]?.s;
   const via = new Set([x.dest, ...(s?.cp || []).map((p) => p[1])].filter(Boolean));
-  const before = b.calls.filter((y) => y !== x && rowMode(y) === 'dep' && kindOf(y) !== 'freight' && kindOf(y) !== 'ecs' && !(y.passW !== null && y.passW !== undefined)
+  const before = b.calls.filter((y) => y !== x && !withdrawn(y) && rowMode(y) === 'dep' && kindOf(y) !== 'freight' && kindOf(y) !== 'ecs' && !(y.passW !== null && y.passW !== undefined)
     && via.has(y.dest) && timeOf(y) < t && t - timeOf(y) <= 90 * 60_000).sort((p, q) => timeOf(q) - timeOf(p));
   const run = before.findIndex((y) => !status(y)?.x);
   return run < 0 ? before : before.slice(0, run);
@@ -892,7 +910,7 @@ function render() {
             <p class="bd-src">Bus, tram and metro times from <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a>, live where the operator shares them${rows.some((x) => x.tfl) ? '; Tube and DLR from TfL' : ''}.</p>
             <button class="jp-more" data-act="later">Later</button>`
           : `${bannersHtml(rows)}
-            <ul class="bd-rows">${rows.map(rowHtml).join('') || `<li class="jp-empty">No trains${b.filter.before || b.filter.after || b.filter.op ? ' match the filter' : modesText() !== 'All' ? ' for the means of transport chosen' : ''} in this time range.</li>`}</ul>
+            <ul class="bd-rows">${rows.map(rowHtml).join('') || `<li class="jp-empty">${esc(emptyText())}</li>`}</ul>
             <button class="jp-more" data-act="later">Later ${VIEW.v === 'arr' ? 'arrivals' : 'departures'}</button>`}
       </div></div>
     </div>`;
@@ -1187,7 +1205,7 @@ export const boardApp = {
     const empty = !b.crs ? 'Search for a station to see its departures and arrivals.'
       : b.loading && !b.calls.length ? 'Loading the timetable…'
       : b.error ? `Couldn't load this station (${b.error}).`
-      : !rows.length ? `No trains${b.filter.before || b.filter.after || b.filter.op ? ' match the filter' : modesText() !== 'All' ? ' for the means of transport chosen' : ''} in this time range.` : null;
+      : !rows.length ? emptyText() : null;
     return {
       crs: b.crs, name: st?.n || '', stop: !!(b.crs && isStop(b.crs)), view: VIEW.v, live: b.live, at: b.at,
       when: b.live ? 'Live' : when, filter: filterText(), day: dayOf(c), updated: updatedText(), loading: b.loading,
