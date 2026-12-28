@@ -54,11 +54,13 @@ export function passThroughs(runs, crsOf, place) {
         const way = k.slice(i + 1, j).join();
         const w = ways.get(pair);
         if (!w.has(way)) w.set(way, []);
-        w.get(way).push(calls.slice(i + 1, j).map((c) => (mid(c) - a) / (b - a)));
+        const at = calls.slice(i + 1, j).map((c) => (mid(c) - a) / (b - a));
+        at.took = b - a;
+        w.get(way).push(at);
       }
     }
   });
-  const between = new Map(); // "A>B" -> [[crs, share], ...]
+  const between = new Map(); // "A>B" -> { found: [[crs, share], ...], least: minutes a train needs }
   for (const [pair, w] of ways) {
     const ends = pair.split('>');
     const list = [...w].map(([way, at]) => ({ way: way.split(','), at }));
@@ -73,7 +75,9 @@ export function passThroughs(runs, crsOf, place) {
     if (turnsBack([ends[0], ...full.way, ends[1]].map((x) => place(x)).filter(Boolean))) continue;
     const found = full.way.filter((x) => x[0] !== '.')
       .map((crs) => [crs, median(same.filter((x) => x.way.includes(crs)).flatMap((x) => x.at.map((v) => v[x.way.indexOf(crs)])))]);
-    if (found.length) between.set(pair, found);
+    // Quicker than half the quickest train that way: it went another way (Newark's flat crossing straight to Newark
+    // Castle, not by way of Northgate, where trains turn round)
+    if (found.length) between.set(pair, { found, least: Math.min(...same.flatMap((x) => x.at.map((v) => v.took))) / 2 - 0.5 });
   }
   return (calls) => {
     const k = calls.map((c) => keyOf(c[0]));
@@ -82,7 +86,9 @@ export function passThroughs(runs, crsOf, place) {
       const a = start(calls[i - 1]);
       const b = end(calls[i]);
       if (a == null || b == null || b < a) continue;
-      for (const [crs, share] of between.get(`${k[i - 1]}>${k[i]}`) || []) if (!k.includes(crs)) out.push([crs, Math.round((a + (b - a) * share) * 2) / 2]);
+      const gap = between.get(`${k[i - 1]}>${k[i]}`);
+      if (!gap || b - a < gap.least) continue;
+      for (const [crs, share] of gap.found) if (!k.includes(crs)) out.push([crs, Math.round((a + (b - a) * share) * 2) / 2]);
     }
     return out;
   };

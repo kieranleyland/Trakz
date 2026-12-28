@@ -34,3 +34,9 @@ test('too few trains, or a route that turns back, adds nothing', () => {
   const non = [p('NWRKCST', 0), p('AUDLEYE', 50)];
   assert.deepEqual(build([rev, rev, rev, non])(non), []);
 });
+
+test('a train too quick to have gone that way passes nothing there', () => {
+  const via = [p('NWRKFLX', 0), s('NWRKNG', 6), s('NWRKCST', 14)];
+  const quick = [p('NWRKFLX', 0), s('NWRKCST', 1.5)];
+  assert.deepEqual(build([via, via, via, via, quick])(quick), []);
+});
