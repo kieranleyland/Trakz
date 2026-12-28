@@ -321,7 +321,8 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
 
   // Stations trains run through that their schedules leave out (Whittlesford), for the boards' passing trains
   const byRail = (r) => r.calls && !BUS.has(r.status) && !SHIP.has(r.status);
-  const missedBy = passThroughs([...byUid.values()].flat().filter(byRail).map((r) => r.calls), crsOf, (crs) => stationByCrs.get(crs));
+  // (Learned without freight, which often goes by the goods loops beside a station: its own passes are still filled in)
+  const missedBy = passThroughs([...byUid.values()].flat().filter((r) => byRail(r) && r.other !== 'F').map((r) => r.calls), crsOf, (crs) => stationByCrs.get(crs));
 
   await fs.rm(path.join(outDir, 'tt'), { recursive: true, force: true });
   const stats = {};

@@ -62,11 +62,13 @@ export function passThroughs(runs, crsOf, place) {
   for (const [pair, w] of ways) {
     const ends = pair.split('>');
     const list = [...w].map(([way, at]) => ({ way: way.split(','), at }));
-    const full = list.filter((x) => x.at.length >= MIN_TRAINS && new Set([...x.way, ...ends]).size === x.way.length + 2)
-      .sort((x, y) => y.way.length - x.way.length || y.at.length - x.at.length)[0];
-    if (!full) continue;
-    const same = list.filter((x) => inOrder(x.way, full.way));
     const count = (l) => l.reduce((s, x) => s + x.at.length, 0);
+    const fits = (full) => list.filter((x) => inOrder(x.way, full.way));
+    // The way most trains fit, listing the most places
+    const full = list.filter((x) => x.at.length >= MIN_TRAINS && new Set([...x.way, ...ends]).size === x.way.length + 2)
+      .map((x) => ({ ...x, n: count(fits(x)) })).sort((x, y) => y.n - x.n || y.way.length - x.way.length)[0];
+    if (!full) continue;
+    const same = fits(full);
     if (count(list) - count(same) > MAX_OTHER_WAY * count(list)) continue;
     if (turnsBack([ends[0], ...full.way, ends[1]].map((x) => place(x)).filter(Boolean))) continue;
     const found = full.way.filter((x) => x[0] !== '.')

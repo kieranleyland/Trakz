@@ -23,6 +23,9 @@ test('a train in a goods loop does not hide the station; another route does', ()
   const many = Array(50).fill(slow);
   assert.equal(build([...many, loop, fast])(fast).length, 2);
   assert.equal(build([...many, ...Array(5).fill(loop), fast])(fast).length, 0);
+  // A rare longer listing that few trains fit does not win over the usual one
+  const odd = [p('AUDLEYE', 0), p('X1', 2), p('X2', 4), p('X3', 6), p('X4', 8), p('SHPRTHJ', 14)];
+  assert.equal(build([...Array(200).fill(slow), odd, odd, odd, fast])(fast).length, 2);
 });
 
 test('too few trains, or a route that turns back, adds nothing', () => {
