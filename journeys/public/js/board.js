@@ -31,6 +31,8 @@ const VIEW = { v: storage.get('trakz.boardView', 'dep') === 'arr' ? 'arr' : 'dep
 const has = (w) => w !== null && w !== undefined;
 const rowMode = (x) => (has(x.passW) ? 'dep' : VIEW.v === 'arr' ? 'arr' : 'dep');
 const timeOf = (c) => c.passW ?? (VIEW.v === 'arr' ? c.arrW ?? c.depW : c.depW ?? c.arrW);
+/** A passing train; "about" when its time here is worked out from other trains (its own schedule doesn't list it). */
+const passesWord = (x) => (x.flags.includes('A') ? 'Passes about' : 'Passes');
 /** Kind of movement, for the "show" settings. */
 const kindOf = (x) => (x.flags.includes('F') ? 'freight' : x.flags.includes('E') ? 'ecs' : x.passW !== null && x.passW !== undefined ? 'pass' : x.flags.includes('B') ? 'bus' : 'pax');
 // One switch for everything that isn't a passenger call here: passing trains, freight and trains not in service
@@ -94,7 +96,7 @@ function sendMap() {
       const live = st?.text && st.text !== fmtWall(t) ? `, ${/^\d/.test(st.text) ? `now ${st.text}` : st.text.toLowerCase()}` : '';
       const passing = x.passW !== null && x.passW !== undefined;
       return [x.key, x.hc || '', `${x.hc ? `${x.hc} ` : ''}${rm === 'dep' ? 'to' : 'from'} ${rm === 'dep' ? x.dest : x.origin}`,
-        `${passing ? 'Passes' : rm === 'dep' ? 'Leaves' : 'Arrives'} ${fmtWall(t)}${live}${plat ? ` · Pl. ${plat}` : ''}`];
+        `${passing ? passesWord(x) : rm === 'dep' ? 'Leaves' : 'Arrives'} ${fmtWall(t)}${live}${plat ? ` · Pl. ${plat}` : ''}`];
     });
     msg = { trakz: 'board', crs: b.crs, keys: b.crs ? rows.map((x) => x.key) : null, runs: [...runs], labels };
   }
@@ -731,7 +733,7 @@ function rowHtml(x, i) {
     <button class="bd-main" data-row="${esc(x.key)}" aria-label="Journey information: ${esc(what)}">
       <span class="bd-t"><b class="${st?.x ? 'struck' : ''}">${fmtWall(timeOf(x))}</b>${st && !st.x ? `<em class="${st.cls} ${/\d/.test(st.text) ? '' : 'word'}">${esc(st.text)}</em>` : ''}</span>
       <span class="bd-mid">
-        <span class="bd-op"><span class="bd-mode cat-${cat}">${svcIcon(x)}</span><span class="bd-opn">${esc(opName)}</span><span class="bd-hc">${esc(x.hc || '')}</span>${passing ? '<span class="bd-tag">Passes</span>' : ''}${gone && !st?.x ? `<span class="bd-tag">${passing ? 'Passed' : rm === 'dep' ? 'Departed' : 'Arrived'}</span>` : ''}</span>
+        <span class="bd-op"><span class="bd-mode cat-${cat}">${svcIcon(x)}</span><span class="bd-opn">${esc(opName)}</span><span class="bd-hc">${esc(x.hc || '')}</span>${passing ? `<span class="bd-tag">${passesWord(x)}</span>` : ''}${gone && !st?.x ? `<span class="bd-tag">${passing ? 'Passed' : rm === 'dep' ? 'Departed' : 'Arrived'}</span>` : ''}</span>
         <span class="bd-dest">${passing ? `${esc(x.origin)} to ${esc(x.dest)}` : (st?.ends ? destHtml(other, { here: true }) : termAt ? destHtml(other, termAt) : endsHtml(rm === 'dep' ? goesTo(x, l?.s) : other, rm !== 'dep') + (gains(x, l) ? gainsBtn() : ''))}</span>
         ${arrTerm ? `<span class="bd-to">to ${destHtml(x.dest, arrTerm)}</span>` : ''}
         ${lvl ? `<span class="bd-occ"${!busyLevelLive(l?.s) ? ` data-credit="load:${esc(x.atoc || '')}"` : ''}>${occ(lvl)}<span>${OCC_WORD[lvl]}</span></span>` : ''}
@@ -1161,7 +1163,7 @@ function rowModel(x) {
     cat: kind === 'freight' ? 'frt' : kind === 'ecs' ? 'ecs' : trainCat(x),
     op: kind === 'freight' ? 'Freight' : kind === 'ecs' ? 'Not in service' : x.flags.includes('B') ? 'Rail replacement bus' : (operatorName(x.atoc) || svcName(x)),
     hc: x.hc || '',
-    tag: passing ? 'Passes' : gone && !st?.x ? (rm === 'dep' ? 'Departed' : 'Arrived') : null,
+    tag: passing ? passesWord(x) : gone && !st?.x ? (rm === 'dep' ? 'Departed' : 'Arrived') : null,
     tag2: passing && gone && !st?.x ? 'Passed' : null,
     dest: parts, destCut: passing ? null : st?.ends ? 'Terminates here' : cut(other, termAt),
     split: parts.length > 1 ? (rm !== 'dep'

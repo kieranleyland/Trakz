@@ -10,7 +10,9 @@
 //                                    passing points have pass set and arr/dep null
 // Times are minutes after midnight (UK local) of <date>; trains running past midnight have values >= 1440.
 // am: "class|catering|reservations" from the schedule (see rec.am), left out when all are blank.
+// flags (x files): P = passes, A = its passing time is worked out from other trains (the schedule doesn't list it).
 // flags: C = cancelled (STP cancellation), B = bus, S = ship (ferry), O/N = STP overlay/new schedule.
+import { passThroughs } from './passthrough.js';
 import fs from 'node:fs/promises';
 import fss from 'node:fs';
 import path from 'node:path';
@@ -317,6 +319,10 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     return out;
   }
 
+  // Stations trains run through that their schedules leave out (Whittlesford), for the boards' passing trains
+  const byRail = (r) => r.calls && !BUS.has(r.status) && !SHIP.has(r.status);
+  const missedBy = passThroughs([...byUid.values()].flat().filter(byRail).map((r) => r.calls), crsOf, (crs) => stationByCrs.get(crs));
+
   await fs.rm(path.join(outDir, 'tt'), { recursive: true, force: true });
   const stats = {};
   for (const date of dates) {
@@ -365,11 +371,11 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
       const seenCrs = new Set();
       const seenOther = new Set();
       // Other movements row: [uid, hc, atoc, origin, dest, arr, dep, plat, flags, pass]
-      const other = (crs, arr, dep, plat, pass) => {
+      const other = (crs, arr, dep, plat, pass, approx = '') => {
         if (!crs || seenOther.has(crs)) return;
         seenOther.add(crs);
         if (!others.has(crs)) others.set(crs, []);
-        others.get(crs).push([uid, base.hc, base.atoc, origin, dest, arr, dep, plat, pass === null || pass === undefined ? flags : `${flags}P`, pass ?? null]);
+        others.get(crs).push([uid, base.hc, base.atoc, origin, dest, arr, dep, plat, pass === null || pass === undefined ? flags : `${flags}${approx}P`, pass ?? null]);
       };
       // Board text for trains that divide or join: "Weymouth and Poole" up to the station where it divides,
       // "Bournemouth and Weymouth" from where two join; a part's own board rows name the through train's end
@@ -395,6 +401,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
         boards.get(crs).push([uid, base.hc, base.atoc, rowOrigin, rowDest, act === 'U' ? null : arr, act === 'D' ? null : dep, plat, flags, originDep, destArr]);
         if (ed?.upTo && crs === ed.upTo) rowDest = dest;
       }
+      if (byRail(base)) for (const [crs, at] of missedBy(base.calls)) other(crs, null, null, '', at, 'A');
       const key = uid.slice(0, 2);
       const into = base.other === 'F' ? otherBuckets : buckets;
       if (!into.has(key)) into.set(key, {});
