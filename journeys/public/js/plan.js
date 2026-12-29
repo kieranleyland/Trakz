@@ -278,3 +278,26 @@ export function joinStops(firsts, onwards, stay, { minChange = 0, maxWait = MAX_
   }
   return out;
 }
+
+/**
+ * Joining the next train further along its way: legs `a` then `b` change at one station, but another train from where
+ * `a` starts may meet `b` at a later stop with longer to change (Cambridge South to Kings Cross for a Lumo train, 11
+ * minutes; a slower train to Stevenage, where it calls next, 36). Never leaves earlier, gets there on the same train.
+ * `here`: calls where `a` starts; `stops`: b's later stops you can board at, [{ crs, depW, plat, calls }], with that
+ * station's calls; `need(crs, a, b)`: time wanted to change there; `ok(leg)`: trains that may be used.
+ * Returns the two legs, or null when nothing is at least 5 minutes easier.
+ */
+export function joinFurtherOn(a, b, here, stops, need, ok = () => true) {
+  let best = null;
+  const now = b.dep.depW - a.arr.arrW;
+  for (const s of stops) {
+    for (const j of directJourneys(a.from, s.crs, here, s.calls, a.dep.depW, s.depW)) {
+      const l = j.legs[0];
+      if (l.dep.key === a.dep.key || l.dep.key === b.dep.key || !ok(l)) continue;
+      const gap = s.depW - l.arr.arrW;
+      if (gap < Math.max(need(s.crs, l, b), now + 5 * 60_000)) continue;
+      if (!best || gap > best.gap) best = { gap, a: { ...a, ...l }, b: { ...b, from: s.crs, dep: { ...b.dep, depW: s.depW, plat: s.plat || '' } } };
+    }
+  }
+  return best && [best.a, best.b];
+}

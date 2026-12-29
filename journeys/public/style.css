@@ -1446,6 +1446,11 @@ html[data-theme="dark"] .cat-ld { --tc: #F0F3F5; --ti: #131821; }
 .op-viafield { flex: 1; min-width: 0; }
 .op-viafield input { width: 100%; border: 0; border-bottom: 1px solid var(--md-outline, currentColor); background: transparent; color: inherit; font: 500 18px/26px var(--font); padding: 10px 0; outline: none; }
 .op-viadel svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.op-viadrag { cursor: grab; touch-action: none; }
+.op-viadrag svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; opacity: .7; }
+.op-vialist.making-room { transition: transform .18s ease; }
+.op-vialist.dragging { position: relative; z-index: 2; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.op-vialist.dragging .op-viadrag { cursor: grabbing; }
 .op-sheetbg { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 60; }
 .op-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 61; background: var(--card); padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 0; box-shadow: 0 -4px 24px rgba(0,0,0,.3); animation: rise .2s ease-out; }
 .op-wheels { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
@@ -3048,4 +3053,13 @@ html[data-theme="dark"] .jd-band.info .x-ni { background: #DADDE1; color: #2A2E3
 }
 @media (min-width: 1000px) {
   html[data-design="lists"].split-map .jp-site .page .site-foot { margin: 16px 16px 32px; padding: 0; max-width: none; }
+}
+
+/* Slim scroll bars with a mouse (Windows draws wide ones); phones keep their own */
+@media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--md-on-surface, #888) 28%, transparent); background-clip: padding-box; border: 2px solid transparent; border-radius: 8px; }
+  ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--md-on-surface, #888) 50%, transparent); background-clip: padding-box; border: 2px solid transparent; }
+  @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; } }
 }

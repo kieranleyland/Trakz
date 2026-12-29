@@ -9,7 +9,7 @@ import { LINE_COLOURS, tflStatus } from './tfl.js';
 import { loadUsual, usualLoad } from './ops.js';
 import { stationCalls, withoutReplaced, stationOthers, ttIndex, service, trainsByHeadcode } from './timetable.js';
 import { ldbDepartures, matchService, departureEntry, terminates, partEnds, gainsCoaches, patternChange, patternWords, patternLabel, shortReason, causeOnly, alteration } from './ldb.js';
-import { suggest, trainCat, endsHtml, gainsBtn, GAINS, ICON, PERSON, openTrainInfo, domTree, kindHeader, modeBtn, svcIcon, svcName, destHtml, shorterThanPlanned, segFor, loadC2c, c2cShort, isExpress, isShip, modesPageHtml, wireModesPage, MODE_NAMES } from './route.js';
+import { suggest, drawKeepingField, trainCat, endsHtml, gainsBtn, GAINS, ICON, PERSON, openTrainInfo, domTree, kindHeader, modeBtn, svcIcon, svcName, destHtml, shorterThanPlanned, segFor, loadC2c, c2cShort, isExpress, isShip, modesPageHtml, wireModesPage, MODE_NAMES } from './route.js';
 import { parkMap } from './trainmap.js';
 import { trustReason } from './reasons.js';
 import { openWhen, whenDialog } from './when.js';
@@ -882,6 +882,9 @@ function modesText() {
 }
 
 function render() {
+  if (b.el && !b.train) drawKeepingField(b.el, render, renderNow);
+}
+function renderNow() {
   const el = b.el;
   if (!el || b.train) return;
   const st = state.stationByCrs.get(b.crs);

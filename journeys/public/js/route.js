@@ -6,7 +6,7 @@ import { profileOn, lastSynced, onProfileChange, syncNow, createProfile, linkCod
 import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, toWall, ukOffsetMs, getJSON, slide } from './util.js';
 import { stationCalls, service, ttDates, dayAssoc, partKey, partDate } from './timetable.js';
 import { trustReason } from './reasons.js';
-import { directJourneys, changeJourneys, tubeJourneys, bestJourneys, extendJourneys, joinStops, journey, viaNoLater, setChangeTimes, changeTime, setTight } from './plan.js';
+import { directJourneys, changeJourneys, tubeJourneys, bestJourneys, extendJourneys, joinStops, journey, viaNoLater, setChangeTimes, changeTime, setTight, joinFurtherOn } from './plan.js';
 import { RAIL_TUBE, loadTube, tubeRunning, closedLines } from './tube.js';
 import { localTransfer, localRunning, localOptions } from './local.js';
 import { LINE_COLOURS, tflStatus, tflJourney, tflArrivals, tflLineId, tflOptions, tflCrowding, crowdAt, crowdLevel } from './tfl.js';
@@ -857,11 +857,11 @@ async function loadStops(j) {
 }
 
 /**
- * The results cards too: load the trains either side of each train-to-train change (first 8 journeys) and
+ * The results cards too: load the trains either side of each train-to-train change (first 12 journeys) and
  * move the change where the connection is longest, then fetch live times for the new change stations.
  */
 async function moveRowChanges(seq) {
-  const rows = route.rows.filter((j) => j.legs.length > 1).slice(0, 8);
+  const rows = route.rows.filter((j) => j.legs.length > 1).slice(0, 12);
   const need = new Map();
   for (const j of rows) {
     j.legs.forEach((l, k) => {
@@ -874,7 +874,9 @@ async function moveRowChanges(seq) {
   let moved = false;
   for (const j of rows) {
     const was = tripKey(j);
-    if (bestChanges(j)) { moved = true; if (route.detail === was) route.detail = tripKey(j); }
+    const further = await joinLater(j).catch(() => false);
+    if (seq !== route.seq) return;
+    if (bestChanges(j) || further) { moved = true; if (route.detail === was) route.detail = tripKey(j); }
   }
   if (!moved) return;
   // The same trains found twice with different change stations are now one journey
@@ -883,6 +885,35 @@ async function moveRowChanges(seq) {
   render();
   await refreshLive().catch(() => {});
   if (seq === route.seq) render();
+}
+
+/** Change on to the next train further along when another train gets there with longer to change (joinFurtherOn). */
+async function joinLater(j) {
+  const stops = j.vias || [route.via, route.via2];
+  let moved = false;
+  for (let k = 0; k < j.legs.length - 1; k++) {
+    const [a, b] = [j.legs[k], j.legs[k + 1]];
+    if (a.kind === 'tube' || b.kind === 'tube' || !a.dep || !b.dep || stops.includes(a.to) || isShip(a.dep) || isShip(b.dep)) continue;
+    const sb = route.svc.get(b.dep.key)?.calls.filter((c) => !c.isPass && c.crs);
+    if (!sb) continue;
+    const b0 = sb.findIndex((c) => c.crs === b.from && c.depW === b.dep.depW);
+    const b1 = sb.findIndex((c, n) => n > b0 && c.crs === b.to);
+    if (b0 < 0 || b1 < 0) continue;
+    const next = sb.slice(b0 + 1, b1).filter((c) => c.depW !== null && c.act !== 'D' && c.crs !== a.from).slice(0, 4);
+    if (!next.length) continue;
+    const dates = [...new Set([a.dep.date, wallDate(a.dep.depW), wallDate(b.dep.depW)])];
+    const [here, ...calls] = await Promise.all([a.from, ...next.map((c) => c.crs)].map((c) => stationCalls(c, dates)));
+    const got = joinFurtherOn(a, b, here, next.map((c, n) => ({ crs: c.crs, depW: c.depW, plat: c.plat, calls: calls[n] })),
+      (crs, x, y) => changeTime(crs, changeFloor(), x.dep.atoc, y.dep.atoc), (l) => !isShip(l.dep) && !!l.dep.flags?.includes('B') === !!a.dep.flags?.includes('B') && modesAllow({ legs: [l] }));
+    if (!got) continue;
+    const svc = await service(got[0].dep.uid, got[0].dep.date).catch(() => null);
+    if (svc) route.svc.set(got[0].dep.key, svc);
+    j.legs[k] = got[0];
+    j.legs[k + 1] = got[1];
+    Object.assign(j, journey(j.legs));
+    moved = true;
+  }
+  return moved;
 }
 
 /**
@@ -1567,10 +1598,11 @@ function optionsHtml() {
       const key = n === 1 ? 'via' : 'via2';
       const v = state.stationByCrs.get(route[key]);
       const mins = route[`${key}Mins`];
-      return `<div class="op-list op-vialist">
+      return `<div class="op-list op-vialist" data-viablock="${n}">
         <div class="op-via"><span class="op-viaicon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4"/></svg></span>
           <label class="op-viafield">${stationInput(key, v, 'Stopover')}</label>
-          ${v || n === 2 ? `<button type="button" class="db-iconbtn op-viadel" data-delvia="${n}" aria-label="Remove stopover">${STAY_BIN}</button>` : ''}</div>
+          ${v || n === 2 ? `<button type="button" class="db-iconbtn op-viadel" data-delvia="${n}" aria-label="Remove stopover">${STAY_BIN}</button>` : ''}
+          ${route.via && route.via2 ? `<button type="button" class="db-iconbtn op-viadrag" data-dragvia="${n}" aria-label="Swap the order of the stopovers" title="Drag to change the order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14M5 15h14"/></svg></button>` : ''}</div>
         ${v ? `<button type="button" class="op-row op-stayrow" data-stay="${n}"><span>Length of stay</span><span class="op-val">${mins ? stayText(mins) : 'None'}</span><span class="bd-chev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span></button>` : ''}
       </div>`;
     };
@@ -1590,6 +1622,53 @@ function optionsHtml() {
     ${tog('fewer', 'Fewer changes', o.fewer)}
   </div>
   <div class="op-pad"><button type="button" class="op-reset" data-optreset>Reset</button></div>`;
+}
+
+// A stopover being dragged: redraws wait until it's let go
+let stopDrag = null;
+/** Two stopovers: drag one past the other by its handle to swap them (a press, or Enter on the handle, swaps them too). */
+function wireStopDrag(el) {
+  const blocks = [...el.querySelectorAll('[data-viablock]')];
+  const swap = () => {
+    [route.via, route.via2, route.viaMins, route.via2Mins] = [route.via2, route.via, route.via2Mins, route.viaMins];
+    render();
+  };
+  el.querySelectorAll('[data-dragvia]').forEach((h) => {
+    const me = h.closest('[data-viablock]');
+    const other = blocks.find((x) => x !== me);
+    let from = null, moved = false, past = false;
+    h.onclick = () => { if (!moved) swap(); moved = false; };
+    h.addEventListener('pointerdown', (e) => {
+      if (e.button || !e.isTrusted) return; // (the app's own taps come through click alone)
+      from = e.clientY; moved = false; past = false;
+      stopDrag = { redraw: false };
+      h.setPointerCapture(e.pointerId);
+    });
+    h.addEventListener('pointermove', (e) => {
+      if (from === null) return;
+      const step = other.offsetTop - me.offsetTop; // down for the first, up for the second
+      const d = Math.max(Math.min(step, 0), Math.min(Math.max(step, 0), e.clientY - from));
+      if (!moved && Math.abs(e.clientY - from) < 5) return;
+      moved = true;
+      past = Math.abs(d) > Math.abs(step) / 2;
+      me.classList.add('dragging');
+      me.style.transform = `translateY(${d}px)`;
+      other.classList.add('making-room');
+      other.style.transform = past ? `translateY(${-step}px)` : '';
+    });
+    const end = (ok) => {
+      if (from === null) return;
+      from = null;
+      const { redraw } = stopDrag || {};
+      stopDrag = null;
+      if (moved && ok && past) { swap(); return; }
+      me.classList.remove('dragging');
+      me.style.transform = ''; other.style.transform = '';
+      if (redraw) setTimeout(render, 50); // after the click of a plain press
+    };
+    h.addEventListener('pointerup', () => end(true));
+    h.addEventListener('pointercancel', () => { end(false); moved = false; });
+  });
 }
 
 function wireOptions(el) {
@@ -1628,6 +1707,7 @@ function wireOptions(el) {
     route.via2 = null; route.via2Mins = 0; route.addVia2 = false;
     render();
   }));
+  wireStopDrag(el);
   el.querySelector('[data-act="add-stop"]')?.addEventListener('click', () => { route.addVia2 = true; render(); el.querySelector('input[data-end="via2"]')?.focus(); });
   el.querySelectorAll('[data-stay]').forEach((b) => (b.onclick = () => { route.staySheet = Number(b.dataset.stay); render(); }));
   el.querySelector('[data-act="stay-cancel"]')?.addEventListener('click', () => { route.staySheet = 0; render(); });
@@ -2357,7 +2437,7 @@ function stopRows(list, colour, xs = [], ents = null) {
   return list.map((x, i) => `<div class="db-istop ${xs[i] ? 'x' : ''}">
       <div class="db-tc">${x.arrW !== null && x.arrW !== undefined ? `<span>${fmtWall(x.arrW)}${liveAt(ents?.get(x.crs), x.arrW)}</span>` : ''}${x.depW !== null && x.depW !== undefined && x.depW !== x.arrW ? `<span>${fmtWall(x.depW)}${x.arrW === null || x.arrW === undefined ? liveAt(ents?.get(x.crs), x.depW) : ''}</span>` : ''}</div>
       <div class="db-iline" aria-hidden="true" style="${colour ? `--lc:${esc(colour)}` : ''}"><i></i></div>
-      <div class="db-iname">${esc(x.name)}</div>
+      <div class="db-iname">${esc(x.name)}${!xs[i] && (x.act === 'U' || x.act === 'D') ? `<small class="jl-note">${x.act === 'U' ? 'Service picks up only' : 'Service sets down only'}</small>` : ''}</div>
       ${x.plat ? `<span class="db-ipl">Pl. ${esc(x.plat)}</span>` : '<span></span>'}
       ${xs[i] ? `<div class="db-stopnote bad">${ICON.xcircle}<span>Stop cancelled</span></div>` : ''}
     </div>`).join('');
@@ -4129,21 +4209,34 @@ document.addEventListener('touchend', stripUp, { passive: true });
 document.addEventListener('touchcancel', stripUp, { passive: true });
 // The station field being typed in: a search finishing behind it mustn't redraw the page and take the field away
 let typing = null;
-let drawAfterTyping = false;
+const drawAfterTyping = new Set(); // pages waiting to redraw until it's done
 export const isTyping = () => !!typing?.isConnected && document.activeElement === typing;
 function doneTyping() {
   typing = null;
-  if (!drawAfterTyping) return;
+  if (!drawAfterTyping.size) return;
   // After the tap that ended it has landed on what's there now
-  setTimeout(() => { if (drawAfterTyping && !isTyping()) render(); }, 350);
+  setTimeout(() => { if (!isTyping()) for (const f of [...drawAfterTyping]) f(); }, 350);
+}
+/**
+ * Redraws a page that has station fields (this one and Departures) without taking a field away from under someone:
+ * while a name is being typed the redraw waits; a field only clicked into gets the cursor back.
+ */
+export function drawKeepingField(el, redraw, draw) {
+  if (isTyping()) { drawAfterTyping.add(redraw); return; }
+  drawAfterTyping.delete(redraw);
+  const f = document.activeElement;
+  const end = f?.matches?.('input[data-end]') && el?.contains(f) ? f.dataset.end : null;
+  draw();
+  if (end && !f.isConnected) el.querySelector(`input[data-end="${end}"]`)?.focus({ preventScroll: true });
 }
 function render() {
-  if (isTyping()) { drawAfterTyping = true; return; }
-  drawAfterTyping = false;
-  if (stripTouch) { renderLater = render; return; }
-  const back = stripScroll(route.el);
-  renderNow();
-  back();
+  drawKeepingField(route.el, render, () => {
+    if (stopDrag) { stopDrag.redraw = true; return; }
+    if (stripTouch) { renderLater = render; return; }
+    const back = stripScroll(route.el);
+    renderNow();
+    back();
+  });
 }
 function renderNow() {
   const el = route.el;
@@ -4344,12 +4437,14 @@ function suggBox() {
 
 /** A field that suggests rail stations at once, and metro, tram and bus stops after a short pause. */
 export function suggest(inp, pick, { railOnly = false, trains = null } = {}) {
-  inp._pick = pick; // the app's own station search picks through this
+  inp._pick = (code) => { typing = null; pick(code); }; // the app's own station search picks through this
   const box = suggBox();
   let items = [];
   let active = -1;
   let timer = 0;
   let typed = false;
+  let looking = false; // stops or trains still being looked up
+  let enter = false; // Enter pressed before anything was found: take the first one that is
   const place = () => {
     const r = inp.closest('label')?.getBoundingClientRect() || inp.getBoundingClientRect();
     box.style.left = `${r.left + window.scrollX}px`;
@@ -4380,6 +4475,7 @@ export function suggest(inp, pick, { railOnly = false, trains = null } = {}) {
   const choose = (i) => {
     const x = items[i];
     if (!x) return;
+    clearTimeout(timer);
     typed = false;
     typing = null;
     close();
@@ -4393,20 +4489,26 @@ export function suggest(inp, pick, { railOnly = false, trains = null } = {}) {
     if (document.activeElement?.matches?.('input[data-end]') && !document.activeElement.value) return;
     if (document.activeElement?.matches?.('input[data-end]')) document.activeElement.blur();
   };
+  const notFound = () => { close(); emit('toast', `No station or stop called "${inp.value}"`); };
   const update = () => {
     const q = inp.value.trim();
     typed = true;
     typing = inp;
     clearTimeout(timer);
+    looking = false;
+    enter = false;
     items = matchStations(q, 6);
     active = items.length ? 0 : -1;
     // A headcode or unit number: the trains it finds, first
     if (trains && trains.test(q)) {
       draw(true);
+      looking = true;
       trains.find(q).then((found) => {
         if (inp.value.trim() !== q || document.activeElement !== inp) return;
+        looking = false;
         items = [...found, ...items];
         active = items.length ? 0 : -1;
+        if (enter && items.length) { choose(0); return; }
         if (!items.length) box.innerHTML = '';
         draw(false);
         if (!found.length) { box.innerHTML = `<li class="sg-more">No train found for ${esc(q.toUpperCase())} today</li>`; box.hidden = false; }
@@ -4415,11 +4517,14 @@ export function suggest(inp, pick, { railOnly = false, trains = null } = {}) {
     }
     if (q.length < 3 || railOnly) { draw(false); return; }
     draw(true);
+    looking = true;
     timer = setTimeout(async () => {
       const stops = await matchStops(q);
       if (inp.value.trim() !== q || document.activeElement !== inp) return;
+      looking = false;
       items = [...items, ...stops.map((p) => ({ ...p, stop: true }))];
       if (active < 0 && items.length) active = 0;
+      if (enter) { if (items.length) choose(0); else notFound(); return; }
       draw(false);
     }, 220);
   };
@@ -4434,7 +4539,10 @@ export function suggest(inp, pick, { railOnly = false, trains = null } = {}) {
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (!box.hidden && items[active]) choose(active);
-      else if (typed) { const st = findStation(inp.value); if (st) { typed = false; typing = null; pick(st.c); } else emit('toast', `No station or stop called "${inp.value}"`); }
+      else if (typed) {
+        const st = findStation(inp.value);
+        if (st) { items = [st]; choose(0); } else if (looking) enter = true; else notFound();
+      }
     } else if (e.key === 'Escape') close();
   });
   inp.addEventListener('blur', () => {
@@ -5110,6 +5218,8 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       const o = box(e, cs, r, base);
       o.p = path;
       if (e.classList.contains('db-mapslot')) { o.map = 1; return o; }
+      if (e.dataset?.viablock) o.via = Number(e.dataset.viablock);
+      if (e.dataset?.dragvia) o.drag = Number(e.dataset.dragvia);
       if (e.parentElement?.classList.contains('jp-spin')) { o.spin = 1; delete o.rot; }
       const tag = e.tagName.toLowerCase();
       if (e.matches(CLICK) || e.onclick || e.onpointerdown) o.c = 1;

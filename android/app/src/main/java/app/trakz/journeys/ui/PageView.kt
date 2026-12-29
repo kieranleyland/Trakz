@@ -27,6 +27,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -107,6 +109,7 @@ data class PBox(
     val bg: Color?, val bgi: String?, val bgs: String?, val bgp: String?, val bd: List<Pair<Float, Color>?>?, val rad: Float, val op: Float, val rot: Float = 0f,
     val click: Boolean, val href: String?, val pos: String?, val pt: Float?, val pb: Float?, val vy: Float,
     val input: PInput?, val sx: Float?, val kids: List<PItem>, val map: Boolean = false, val clip: Boolean = false, val ct: Float? = null, val cb: Float? = null, val spin: Boolean = false,
+    val via: Int = 0, val drag: Int = 0,
 ) : PItem
 data class PPage(val bg: Color?, val root: PBox, val h: Float, val w: Float, val sy: Float, val vh: Float, val lay: String)
 
@@ -164,6 +167,7 @@ private fun item(o: JSONObject): PItem? {
         o.optString("pos").takeIf { it.isNotEmpty() }, if (o.has("pt") && !o.isNull("pt")) o.f("pt") else null, if (o.has("pb") && !o.isNull("pb")) o.f("pb") else null, o.f("vy"),
         inp, if (o.has("sx")) o.f("sx") else null, if (k == null) emptyList() else (0 until k.length()).mapNotNull { k.optJSONObject(it)?.let(::item) }, o.optInt("map") == 1, o.optInt("clip") == 1,
         if (o.has("ct")) o.f("ct") else null, if (o.has("cb")) o.f("cb") else null, o.optInt("spin") == 1,
+        o.optInt("via"), o.optInt("drag"),
     )
 }
 
@@ -236,6 +240,8 @@ fun PageBody(cur: PPage, act: (String, Array<Any?>) -> Unit) {
     LaunchedEffect(cur.lay) { scroll.scrollTo((cur.sy * density.density).roundToInt()) }
     val scrollPx = { scroll.value / density.density }
     var seenH by remember { mutableStateOf(cur.vh) }
+    // Swapped stopovers stay where they were dropped until the page comes back in the new order
+    LaunchedEffect(cur) { if (StopDrag.dropped) StopDrag.clear() }
     Box(Modifier.fillMaxSize().background(cur.bg ?: P.bg).onSizeChanged { seenH = it.height / density.density }) {
         Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
             Box(Modifier.requiredSize(cur.w.dp, max(cur.h, cur.vh).dp)) {
@@ -245,6 +251,21 @@ fun PageBody(cur: PPage, act: (String, Array<Any?>) -> Unit) {
         // Fixed parts (dialogs, bars) stay put on the screen
         fixedOf(cur.root).forEach { b -> key(b.path) { Box(Modifier.zIndex(2f)) { Draw(b, 0f, { b.vy - b.y }, act, fixedRoot = true) { null } } } }
     }
+}
+
+/** Dragging one of two stopovers past the other: how far each has moved (CSS px). Dropped past halfway, they swap. */
+object StopDrag {
+    var on by mutableStateOf(0); private set
+    private var off by mutableStateOf(0f)
+    var dropped = false; private set
+    val tops = HashMap<Int, Float>()
+    private fun step() = (tops[3 - on] ?: 0f) - (tops[on] ?: 0f)
+    fun start(n: Int) { on = n; off = 0f; dropped = false }
+    fun move(d: Float) { val s = step(); off = (off + d).coerceIn(min(s, 0f), max(s, 0f)) }
+    fun past() = on > 0 && kotlin.math.abs(off) > kotlin.math.abs(step()) / 2 && step() != 0f
+    fun drop() { off = step(); dropped = true }
+    fun clear() { on = 0; off = 0f; dropped = false }
+    fun shift(n: Int): Float = when { on == 0 -> 0f; n == on -> off; past() -> -step(); else -> 0f }
 }
 
 object PageCache { val pages = HashMap<String, PPage>() }
@@ -269,10 +290,11 @@ private fun stickyY(b: PBox, scrollPx: Float, vh: Float): Float? = when {
 private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Array<Any?>) -> Unit, fixedRoot: Boolean = false, zi: Float = 0f, sticky: (PBox) -> Float?) {
     if (b.pos == "fixed" && !fixedRoot) return
     val isSticky = b.pos == "sticky"
-    val ddy: () -> Float = if (isSticky) ({ (sticky(b) ?: b.y) - b.y }) else dy
+    val ddy: () -> Float = if (isSticky) ({ (sticky(b) ?: b.y) - b.y }) else if (b.via > 0) ({ dy() + StopDrag.shift(b.via) }) else dy
+    if (b.via > 0) androidx.compose.runtime.SideEffect { StopDrag.tops[b.via] = b.y }
     val ctx = LocalContext.current
     // Floating parts (the station list) sit over everything, the sticky header included
-    val zz = if (b.path.firstOrNull() == -1 && b.path.size == 2) 3f else if (isSticky) max(zi, 1f) else zi
+    val zz = if (b.path.firstOrNull() == -1 && b.path.size == 2) 3f else if (isSticky) max(zi, 1f) else if (b.via > 0 && StopDrag.on == b.via) max(zi, 0.5f) else zi
     val z = if (zz > 0f) Modifier.zIndex(zz) else Modifier
     val shape = when { b.rad < 0f -> CircleShape; b.rad > 0f -> RoundedCornerShape(b.rad.dp); else -> null }
     val gy = glide(b.y); val gh = glide(b.h)
@@ -307,6 +329,13 @@ private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Arr
         val h = b.href
         if (h != null && (h.startsWith("http") || h.startsWith("mailto:"))) runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(h))) }
         else act("pageTap", arrayOf(JSONArray(b.path)))
+    }
+    if (b.drag > 0) m = m.pointerInput(b.drag) {
+        detectVerticalDragGestures(
+            onDragStart = { StopDrag.start(b.drag) },
+            onDragCancel = { StopDrag.clear() },
+            onDragEnd = { if (StopDrag.past()) { StopDrag.drop(); act("pageTap", arrayOf(JSONArray(b.path))) } else StopDrag.clear() },
+        ) { ch, d -> ch.consume(); StopDrag.move(d / density) }
     }
     if (b.w > 0f && b.h > 0f && (b.bg != null || b.bgi != null || b.bd != null || b.click)) Box(m)
     b.input?.let { Input(b, dx, ddy, act, z) }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { directJourneys, changeJourneys, bestJourneys, extendJourneys, joinStops } from '../public/js/plan.js';
+import { directJourneys, changeJourneys, bestJourneys, extendJourneys, joinStops, joinFurtherOn } from '../public/js/plan.js';
 
 const M = 60_000;
 const call = (key, arr, dep, flags = '') => ({ key, uid: key, date: '2026-12-11', arrW: arr === null ? null : arr * M, depW: dep === null ? null : dep * M, flags });
@@ -156,4 +156,18 @@ test('a slower way with an ordinary change is dropped; one with more time at a s
   const on = directJourneys('X', 'B', [call('g', null, 40)], [call('g', 60, null)], 0, 90 * M);
   assert.deepEqual(bestJourneys(joinStops(ab, on, 0)).map((j) => j.depW / M), [5]);
   assert.deepEqual(bestJourneys(joinStops(ab, on, 0, { stopover: true })).map((j) => j.depW / M), [0, 5]);
+});
+
+test('joins the next train further on when that gives longer to change', () => {
+  // Cambridge South 13:16 to Kings Cross 14:04 for the 14:15, or 13:25 to Stevenage 14:00, where it calls at 14:36
+  const cms = [call('fast', null, 16), call('slow', null, 25), call('early', null, 5), call('late', null, 50), call('off', null, 26, 'C')];
+  const svg = [call('slow', 60, 61), call('early', 40, 41), call('late', 95, 96), call('off', 55, 56), call('lumo', null, 96)];
+  const a = { from: 'CMS', to: 'KGX', dep: cms[0], arr: call('fast', 64, null) };
+  const b = { from: 'KGX', to: 'EDB', dep: call('lumo', null, 75), arr: call('lumo', 320, null) };
+  const stop = [{ crs: 'SVG', depW: 96 * M, plat: '3', calls: svg }];
+  const [x, y] = joinFurtherOn(a, b, cms, stop, () => 4 * M);
+  assert.deepEqual([x.dep.key, x.to, x.arr.arrW / M, y.from, y.dep.depW / M, y.dep.plat, y.to], ['slow', 'SVG', 60, 'SVG', 96, '3', 'EDB']);
+  // Not when it's hardly easier, or too tight for the station
+  assert.equal(joinFurtherOn({ ...a, arr: call('fast', 41, null) }, b, cms, stop, () => 4 * M), null);
+  assert.equal(joinFurtherOn(a, b, cms, stop, () => 40 * M), null);
 });
