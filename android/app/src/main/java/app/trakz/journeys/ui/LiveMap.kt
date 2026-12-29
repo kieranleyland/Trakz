@@ -50,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -108,6 +109,8 @@ import com.mapbox.maps.plugin.gestures.OnMoveListener
 import com.mapbox.maps.plugin.gestures.addOnMapClickListener
 import com.mapbox.maps.plugin.gestures.gestures
 import com.mapbox.maps.plugin.scalebar.scalebar
+import com.mapbox.maps.plugin.logo.logo
+import com.mapbox.maps.plugin.attribution.attribution
 import com.mapbox.android.gestures.MoveGestureDetector
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -241,6 +244,10 @@ fun LiveMap() {
         st.map = map
         v.compass.enabled = false
         v.scalebar.enabled = false
+        // Mapbox's name and credits stay in sight above the menu
+        val up = 92f * ctx.resources.displayMetrics.density
+        v.logo.updateSettings { marginBottom = up }
+        v.attribution.updateSettings { marginBottom = up }
         v.gestures.rotateEnabled = false
         v.gestures.pitchEnabled = false
         if (map.cameraState.zoom < 1) map.setCamera(CameraOptions.Builder().center(Point.fromLngLat(-2.4, 53.8)).zoom(5.0).build())
@@ -262,7 +269,7 @@ fun LiveMap() {
                 }
                 map.queryRenderedFeatures(box, RenderedQueryOptions(listOf("stations", "station-names"), null)) { r2 ->
                     val stn = r2.value?.firstOrNull()?.queriedFeature?.feature
-                    if (stn != null) { Nav.crs = stn.getStringProperty("crs"); Nav.go(Tab.DEPARTURES) }
+                    if (stn != null) Nav.board(stn.getStringProperty("crs"))
                     else if (st.selected != null) { st.selected = null; st.follow = false; tick++ }
                 }
             }
@@ -322,23 +329,21 @@ fun LiveMap() {
     val locate = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> if (r.values.any { it }) findMe(ctx, st) }
 
     Column(Modifier.fillMaxSize().background(p.bg)) {
-        Row(Modifier.fillMaxWidth().background(p.card).padding(16.dp, 12.dp, 16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(Icons.back, "Back to home") { Nav.goHome() }
-            Spacer(Modifier.width(4.dp))
+        Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp, 16.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.height(44.dp).weight(1f), contentAlignment = Alignment.CenterStart) {
-                Text("Live map", style = text(20, 800), color = p.ink, modifier = Modifier.padding(start = 4.dp))
+                Text("Live map", style = head(22, 750), color = p.ink, modifier = Modifier.padding(start = 4.dp))
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             view?.let { v -> AndroidView(factory = { (v.parent as? android.view.ViewGroup)?.removeView(v); v }, modifier = Modifier.fillMaxSize()) }
             // Zoom and your location: square buttons as the site's maps
             Column(Modifier.align(Alignment.TopEnd).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.background(p.card)) {
+                Column(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(p.card)) {
                     CtrlBtn("+", "Zoom in") { st.map?.let { m -> m.ease(null, m.cameraState.zoom + 1, 250) } }
                     Box(Modifier.width(40.dp).height(1.dp).background(p.line))
                     CtrlBtn("−", "Zoom out") { st.map?.let { m -> m.ease(null, m.cameraState.zoom - 1, 250) } }
                 }
-                Box(Modifier.background(p.card)) {
+                Box(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(p.card)) {
                     CtrlBtn("◎", "Your location") {
                         if (ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                             ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) findMe(ctx, st)
@@ -484,7 +489,7 @@ private fun TrainCard(t: LiveTrain, st: MapState) {
         else -> "On time" to Color(0xFF2F9E44)
     }
     val next = info?.optJSONObject("next")
-    Column(Modifier.padding(12.dp).widthIn(max = 420.dp).fillMaxWidth().background(p.card).padding(16.dp, 14.dp)) {
+    Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 98.dp).widthIn(max = 420.dp).fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(26.dp)).background(p.card).padding(18.dp, 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(listOfNotNull(t.descr, info?.optString("dest")?.takeIf { it.isNotEmpty() }?.let { "to $it" }).joinToString(" "),
                 style = text(17, 800), color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -494,7 +499,7 @@ private fun TrainCard(t: LiveTrain, st: MapState) {
                 Icon(Icons.coach, "$cars coaches", tint = p.sub, modifier = Modifier.padding(start = 3.dp).size(16.dp))
             }
             chip?.let { (w, c) ->
-                Box(Modifier.padding(start = 8.dp).background(c).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                Box(Modifier.padding(start = 8.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(c).padding(horizontal = 9.dp, vertical = 2.dp)) {
                     Text(w, style = text(12, 800), color = if (c == Color(0xFFF59F00)) Color(0xFF1B1D1F) else Color.White)
                 }
             }
@@ -507,13 +512,11 @@ private fun TrainCard(t: LiveTrain, st: MapState) {
                 style = text(14, 600), color = p.ink, modifier = Modifier.padding(top = 8.dp))
         }
         if (t.uid != null) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f).height(40.dp).background(p.accent).clickable(enabled = next != null) {
+            Box(Modifier.weight(1f).height(46.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(p.ink).clickable(enabled = next != null) {
                 val n = next ?: return@clickable
-                Nav.crs = n.optString("crs")
-                if (n.optBoolean("last")) Nav.webArrivals(n.optString("crs"))
-                else { Nav.wantStd = hm(n.optLong("depW")); Nav.go(Tab.DEPARTURES) }
-            }, contentAlignment = Alignment.Center) { Text("Times and coaches", style = text(14, 800), color = p.onAccent) }
-            Box(Modifier.weight(1f).height(40.dp).border(1.dp, if (st.follow) p.accent else p.line).clickable {
+                Nav.board(n.optString("crs"), arr = n.optBoolean("last"), key = "${t.uid}@${t.runDate}")
+            }, contentAlignment = Alignment.Center) { Text("Times and coaches", style = text(14, 800), color = p.card) }
+            Box(Modifier.weight(1f).height(46.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(p.chip).clickable {
                 st.follow = !st.follow
                 if (st.follow) LiveFeed.trains[t.id]?.let { x -> if (x.lat != null && x.lon != null) st.map?.ease(Point.fromLngLat(x.lon, x.lat), 12.0, 700) }
             }, contentAlignment = Alignment.Center) { Text(if (st.follow) "Following" else "Follow", style = text(14, 800), color = if (st.follow) p.accent else p.ink) }

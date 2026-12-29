@@ -39,22 +39,22 @@ data class Palette(
 )
 
 val LightPalette = Palette(
-    bg = Color(0xFFF3F1EC), card = Color.White, ink = Color(0xFF1A1C1E), sub = Color(0xFF5C6066), line = Color(0xFFE2DED5),
-    accent = Color(0xFF0F6B63), onAccent = Color.White, accentBg = Color(0xFFEAF5F3), ok = Color(0xFF1B7A47),
-    warn = Color(0xFF8A5300), late = Color(0xFFB3261E), chip = Color(0xFFECE9E2), dark = false,
-    sub2 = Color(0xFF4B4F55), line2 = Color(0xFFECE9E2), chipBd = Color(0xFFD9D5CC), outline = Color(0xFF9A958B), highest = Color(0xFFEEEBE4),
-    plat = Color(0xFF1A1C1E), platInk = Color.White, platPast = Color(0xFFD9D5CC), amber = Color(0xFFFCEFD2), amberInk = Color(0xFF5A3B00),
-    msgInk = Color(0xFF6B4A0B), errBg = Color(0xFFFEE2E2), errInk = Color(0xFFB3261E), errNi = Color(0xFFB3261E), errNiInk = Color.White,
-    bandBg = Color(0xFFE9ECEF), bandInk = Color(0xFF2F3338), whyBg = Color(0xFFF4F5F7), onFg = Color(0xFF0A4A44),
+    bg = Color(0xFFE9EDEB), card = Color.White, ink = Color(0xFF0F1513), sub = Color(0xFF66716C), line = Color(0xFFE6EBE8),
+    accent = Color(0xFF087A62), onAccent = Color.White, accentBg = Color(0xFFEEF2F0), ok = Color(0xFF087A62),
+    warn = Color(0xFF8A5300), late = Color(0xFFCF2438), chip = Color(0xFFEEF2F0), dark = false,
+    sub2 = Color(0xFF4B5651), line2 = Color(0xFFE6EBE8), chipBd = Color(0xFFD5DCD8), outline = Color(0xFF8D9893), highest = Color(0xFFEEF2F0),
+    plat = Color(0xFFE6EBE8), platInk = Color(0xFF0F1513), platPast = Color(0xFFE6EBE8), amber = Color(0xFFFFF0C9), amberInk = Color(0xFF6B4700),
+    msgInk = Color(0xFF6B4700), errBg = Color(0xFFFFE1E4), errInk = Color(0xFFCF2438), errNi = Color(0xFFCF2438), errNiInk = Color.White,
+    bandBg = Color(0xFFEEF2F0), bandInk = Color(0xFF0F1513), whyBg = Color(0xFFEEF2F0), onFg = Color(0xFF087A62),
 )
 val DarkPalette = Palette(
-    bg = Color(0xFF121416), card = Color(0xFF1E2124), ink = Color(0xFFEDEBE6), sub = Color(0xFFA3A7AD), line = Color(0xFF2E3236),
-    accent = Color(0xFF7FD3C8), onAccent = Color(0xFF0B2A27), accentBg = Color(0xFF16403C), ok = Color(0xFF5BC28A),
-    warn = Color(0xFFF0B357), late = Color(0xFFFF7A70), chip = Color(0xFF2E3236), dark = true,
-    sub2 = Color(0xFFB4B8BE), line2 = Color(0xFF2E3236), chipBd = Color(0xFF3A3F44), outline = Color(0xFF6E737A), highest = Color(0xFF2A2E32),
-    plat = Color(0xFFEDEBE6), platInk = Color(0xFF121416), platPast = Color(0xFF3A3F44), amber = Color(0xFF3D2E12), amberInk = Color(0xFFF5D9A0),
-    msgInk = Color(0xFFF5D9A0), errBg = Color(0xFF5B1616), errInk = Color(0xFFFFB4AB), errNi = Color(0xFFFFB4AB), errNiInk = Color(0xFF3A1A17),
-    bandBg = Color(0xFF2A2E32), bandInk = Color(0xFFDADDE1), whyBg = Color(0xFF24282C), onFg = Color(0xFF7FD3C8),
+    bg = Color(0xFF0A0E0D), card = Color(0xFF171D1B), ink = Color(0xFFF2F6F4), sub = Color(0xFFA9B5B0), line = Color(0xFF28312E),
+    accent = Color(0xFF1AD3B1), onAccent = Color(0xFF062A22), accentBg = Color(0xFF222A27), ok = Color(0xFF1AD3B1),
+    warn = Color(0xFFFFD98A), late = Color(0xFFFF8A99), chip = Color(0xFF222A27), dark = true,
+    sub2 = Color(0xFFB9C4BF), line2 = Color(0xFF28312E), chipBd = Color(0xFF38433F), outline = Color(0xFF75817C), highest = Color(0xFF222A27),
+    plat = Color(0xFF2C3633), platInk = Color(0xFFF2F6F4), platPast = Color(0xFF2C3633), amber = Color(0xFF3A2C0A), amberInk = Color(0xFFFFD98A),
+    msgInk = Color(0xFFFFD98A), errBg = Color(0xFF4A1820), errInk = Color(0xFFFF8A99), errNi = Color(0xFFFF8A99), errNiInk = Color(0xFF3A0F16),
+    bandBg = Color(0xFF222A27), bandInk = Color(0xFFF2F6F4), whyBg = Color(0xFF222A27), onFg = Color(0xFF1AD3B1),
 )
 
 val LocalPalette = staticCompositionLocalOf { DarkPalette }
@@ -63,8 +63,8 @@ val P: Palette @Composable get() = LocalPalette.current
 /** Inter, as the site. The browser picks the letter shapes for the size (optical size): 14 for text, 24 for headings. */
 @OptIn(ExperimentalTextApi::class)
 private fun inter(w: Int, opsz: Float) = Font(R.font.inter, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w), FontVariation.Setting("opsz", opsz)))
-val InterText = FontFamily(listOf(400, 500, 600, 700, 800).map { inter(it, 14f) })
-val InterHead = FontFamily(listOf(400, 500, 600, 700, 800).map { inter(it, 24f) })
+val InterText = FontFamily(listOf(400, 500, 600, 650, 700, 750, 800).map { inter(it, 14f) })
+val InterHead = FontFamily(listOf(400, 500, 600, 650, 700, 750, 800).map { inter(it, 24f) })
 
 /** Headings: the site's --font-head. */
 fun head(size: Int, weight: Int = 700, line: Int = (size * 1.35).toInt()) =
@@ -115,6 +115,8 @@ object Icons {
     val planner = icon("planner", circle(6f, 6f, 2.5f), "M8.5 6H15a3.5 3.5 0 0 1 0 7H9a3.5 3.5 0 0 0 0 7h9M15 17l3 3-3 3")
     val saved = icon("saved", "M6 3h12v18l-6-4.5L6 21z")
     val departures = icon("departures", "M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z", circle(12f, 10f, 2.5f))
+    val departing = icon("departing", "M4 20h16M6 14L17 5M9.5 5H17v7.5")
+    val arriving = icon("arriving", "M4 20h16M18 5L7 14M7 6.5V14h7.5")
     val map = icon("map", "M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z", "M9 4v14M15 6v14")
     val back = icon("back", "M15 6l-6 6 6 6")
     val search = icon("search", circle(11f, 11f, 6.5f), "M16 16l4.5 4.5")

@@ -79,7 +79,7 @@ fun PageMap(key: String, modifier: Modifier, noteStart: androidx.compose.ui.unit
     androidx.compose.foundation.layout.Box(modifier) {
         AndroidView({ view }, Modifier.fillMaxSize())
         if (note.isNotEmpty()) androidx.compose.material3.Text(
-            note, Modifier.padding(start = noteStart, top = 12.dp, end = 56.dp).shadow(4.dp).background(p.card).padding(horizontal = 10.dp, vertical = 6.dp),
+            note, Modifier.padding(start = noteStart, top = 12.dp, end = 56.dp).shadow(4.dp, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(p.card, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
             color = p.ink, fontFamily = InterText, fontWeight = androidx.compose.ui.text.font.FontWeight(600), fontSize = 12.sp, lineHeight = 16.sp,
         )
     }

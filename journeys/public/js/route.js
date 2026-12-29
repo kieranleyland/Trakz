@@ -3,7 +3,7 @@
 import { state, emit } from './state.js';
 import { setMode, currentMode, MODES as LOOKS } from './designs.js';
 import { profileOn, lastSynced, onProfileChange, syncNow, createProfile, linkCode, joinProfile, leaveProfile, deleteProfile } from './profile.js';
-import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, toWall, ukOffsetMs, getJSON, slide } from './util.js';
+import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, toWall, ukOffsetMs, getJSON, slide, enterPage } from './util.js';
 import { stationCalls, service, ttDates, dayAssoc, partKey, partDate } from './timetable.js';
 import { trustReason } from './reasons.js';
 import { directJourneys, changeJourneys, tubeJourneys, bestJourneys, extendJourneys, joinStops, journey, viaNoLater, setChangeTimes, changeTime, setTight, joinFurtherOn } from './plan.js';
@@ -1209,13 +1209,16 @@ const METRO_RAIL = { XR: 'xr', LO: 'lo', ME: 'me', TW: 'tw' };
 // lists them, not the ferry company, so they are shown as "Ferry" without a company or headcode.
 export const isShip = (d) => !!d?.flags?.includes('S');
 export const svcIcon = (d) => (isShip(d) ? ICON.ferry : d?.flags?.includes('B') ? ICON.bus : ICON.train);
-export const svcName = (d) => (isShip(d) ? 'Ferry' : `${d.atoc || ''} ${d.hc || ''}`.trim());
+/** Headcodes beside trains: a setting, on unless chosen on wide screens, off on phones and in the app. */
+const codesOn = () => { const v = storage.get('trakz.headcodes', null); return typeof v === 'boolean' ? v : !NATIVE && window.matchMedia('(min-width: 1000px)').matches; };
+export const hcOf = (d) => (codesOn() ? d?.hc || '' : '');
+export const svcName = (d) => (isShip(d) ? 'Ferry' : `${d.atoc || ''} ${hcOf(d)}`.trim());
 const svcOp = (d) => (isShip(d) ? 'Ferry' : operatorName(d.atoc));
 export const trainCat = (d) => (isShip(d) ? 'ferry' : d.flags?.includes('B') ? 'rep'
   : METRO_RAIL[d.atoc] ? METRO_RAIL[d.atoc]
     : LONG_DISTANCE.has(d.atoc) || (d.hc?.[0] === '1' && ['GW', 'EM', 'SR', 'AW', 'CH'].includes(d.atoc)) ? 'ld' : 'reg');
 const chipTrain = (l) => (isShip(l.dep) ? `<span class="tchip cat-ferry" title="Ferry">${ICON.ferry}Ferry</span>`
-  : `<span class="tchip cat-${trainCat(l.dep)} ${l.dep.flags?.includes('B') ? 'bus' : ''}" title="${esc(operatorName(l.dep.atoc))}"><i>${esc(l.dep.atoc || '')}</i>${esc(l.dep.hc || '')}</span>`);
+  : `<span class="tchip cat-${trainCat(l.dep)} ${l.dep.flags?.includes('B') ? 'bus' : ''}" title="${esc(operatorName(l.dep.atoc))}"><i>${esc(l.dep.atoc || '')}</i>${esc(hcOf(l.dep))}</span>`);
 
 /** "Change at X (12 min)" / "Victoria line X → Y" between the legs of a journey. */
 function viaText(j) {
@@ -1539,7 +1542,7 @@ const OPT_TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4
 export function modesPageHtml(on, { keys = MODES.map(([k]) => k), presets = true, extra = '', head = true } = {}) {
   const list = MODES.filter(([k]) => keys.includes(k));
   const is = (f) => list.every(([k]) => !!on[k] === f(k));
-  return `${head ? `<header class="db-head op-head"><button class="db-iconbtn" data-mpback aria-label="Back">${OPT_BACK}</button><div class="db-titles"><h2>Means of transport</h2></div></header>` : ''}
+  return `${head ? `<header class="db-head op-head"><div class="db-titles"><h2>Means of transport</h2></div></header>` : ''}
     <div class="op-list">
       ${presets ? `${MODE_PRESETS.map(([k, n, f]) => `<button type="button" class="op-row op-preset" data-mppreset="${k}" aria-pressed="${is(f)}"><span>${n}</span>${is(f) ? `<span class="op-tick">${OPT_TICK}</span>` : ''}</button>`).join('')}<div class="op-gap" aria-hidden="true"></div>` : ''}
       ${list.map(([k, n]) => `<label for="mp-${k}" class="op-row op-tog op-mode" style="--mc:${MODE_LOOK[k][0]}">${modeTile(k)}<span>${n}</span><input type="checkbox" role="switch" id="mp-${k}" data-mpkey="${k}" ${on[k] ? 'checked' : ''}><span class="sw" aria-hidden="true"></span></label>`).join('')}
@@ -1547,7 +1550,6 @@ export function modesPageHtml(on, { keys = MODES.map(([k]) => k), presets = true
 }
 /** Wire the page: `set(newOn)` on each change, `back()` for the back arrow. */
 export function wireModesPage(el, on, keys, { set, back }) {
-  el.querySelector('[data-mpback]')?.addEventListener('click', back);
   el.querySelectorAll('[data-mppreset]').forEach((x) => (x.onclick = () => {
     const f = MODE_PRESETS.find(([k]) => k === x.dataset.mppreset)[2];
     set({ ...on, ...Object.fromEntries(keys.map((k) => [k, f(k)])) });
@@ -1560,7 +1562,7 @@ export const MODE_NAMES = Object.fromEntries(MODES);
 function optionsHtml() {
   const o = route.opts;
   const pg = route.optPage;
-  const head = (title, done = true) => `<header class="db-head op-head"><button class="db-iconbtn" data-optback aria-label="Back">${OPT_BACK}</button><div class="db-titles"><h2>${title}</h2></div>${done ? `<button class="db-iconbtn op-done" data-optdone aria-label="Done">${OPT_TICK}</button>` : ''}</header>`;
+  const head = (title, done = true) => `<header class="db-head op-head"><div class="db-titles"><h2>${title}</h2></div>${done ? `<button class="db-iconbtn op-done" data-optdone aria-label="Done">${OPT_TICK}</button>` : ''}</header>`;
   const tog = (key, label, on, help = '', mode = null) => `<label for="opt-${key.replace(':', '-')}" class="op-row op-tog ${mode ? 'op-mode' : ''}" ${mode ? `style="--mc:${MODE_LOOK[mode][0]}"` : ''}>${mode ? modeTile(mode) : ''}<span>${label}${help ? ` <button type="button" class="op-help" data-help aria-label="What does that mean?">?</button>` : ''}</span><input type="checkbox" role="switch" id="opt-${key.replace(':', '-')}" data-optkey="${key}" ${on ? 'checked' : ''}><span class="sw" aria-hidden="true"></span></label>${help ? `<p class="op-tip" hidden>${help}</p>` : ''}`;
   const link = (page, label, value) => `<button type="button" class="op-row" data-optpage="${page}"><span>${label}</span><span class="op-val">${esc(value)}</span><span class="bd-chev">${'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>'}</span></button>`;
   if (pg === 'modes') {
@@ -1676,7 +1678,6 @@ function wireOptions(el) {
   // A stopover chosen: back to where this page was opened from (the results plan again), as Transfer time does
   const viaChosen = () => { if (route.optDirect) close(); else { route.optPage = 'opts'; render(); } };
   const close = () => { route.optPage = null; route.optDirect = false; if (route.showResults) search(true); else render(); window.scrollTo(0, 0); };
-  el.querySelector('[data-optback]').onclick = () => { if (route.optPage === 'opts' || route.optDirect) close(); else { route.optPage = 'opts'; render(); } };
   el.querySelector('[data-optdone]')?.addEventListener('click', close);
   el.querySelectorAll('[data-optpage]').forEach((b) => (b.onclick = () => { route.optPage = b.dataset.optpage; route.optDirect = false; render(); }));
   el.querySelectorAll('[data-optkey]').forEach((i) => (i.onchange = () => {
@@ -1756,6 +1757,9 @@ window.addEventListener('themechange', () => {
 
 const STAR_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>';
 const CLOCK_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+const SWAP_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v15M4 15l4 4 4-4M16 20V5M12 9l4-4 4 4"/></svg>';
+const MARK_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16l-5-4-5 4z"/></svg>';
+const DOWN_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 const CHEVR_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
 /** Home (the mockup): greeting, Your day, your next saved journey, favourite journeys with their next trains, recent searches. */
 /** The station you use most: boards you open and journeys you plan from it (counted on this device). */
@@ -1773,83 +1777,115 @@ function homeHtml() {
   const recent = storage.get('trakz.recentRoutes', []).filter((r) => knownEnd(r.from) && knownEnd(r.to)).slice(0, 4);
   const favs = favRoutes().filter((r) => knownEnd(r.from) && knownEnd(r.to)).slice(0, 4);
   const routeRow = (r, kind, i, sub) => `<li><button class="hm-row" data-home${kind}="${i}"><span class="hm-ic">${kind === 'fav' ? STAR_I : CLOCK_I}</span><span class="hm-t"><b>${esc(name(r.from))} <i>→</i> ${esc(name(r.to))}</b><small ${kind === 'fav' && state.stationByCrs.has(r.from) ? `data-nextfor="${esc(`${r.from}|${r.to}`)}"` : ''}>${sub}</small></span><span class="hm-chev">${CHEVR_I}</span></button></li>`;
-  let tripCard = '';
-  if (next) {
-    const mins = Math.round((next.depW - now) / 60_000);
-    const live = next.depW > now && mins <= 120 ? `Leaves in ${mins} min` : next.depW <= now ? 'Travelling now' : dayLabel(wallDate(next.depW));
-    let bars = '';
-    try { bars = next.legs.map((l) => (l.kind === 'tube' ? '<span class="jd-bar line" style="flex-grow:1"></span>' : `<span class="jd-bar cat-${trainCat(l.dep)}" style="flex-grow:${Math.max(1, l.arr.arrW - l.dep.depW)}">${esc(svcName(l.dep))}</span>`)).join('<span class="jd-chg" aria-hidden="true"></span>'); } catch { bars = ''; }
-    tripCard = `<button class="hm-trip" data-hometrip="${trips.indexOf(next)}">
-      <span class="hm-trip-top"><span class="hm-live">${esc(live)}</span>${next.legs[0].dep?.plat ? `<span class="lx-pl">Pl. ${esc(next.legs[0].dep.plat)}</span>` : ''}</span>
-      <span class="hm-trip-mid"><b>${fmtWall(next.depW)} – ${fmtWall(next.arrW)}</b><span>${dayLabel(wallDate(next.depW))} · ${changesText(next.legs.length - 1)}</span></span>
-      <span class="hm-trip-route">${esc(name(next.legs[0].from))} <i>→</i> ${esc(name(next.legs.at(-1).to))}</span>
-      ${bars ? `<span class="jd-bars">${bars}</span>` : ''}
-    </button>`;
-  }
   const lead = day.routes[0] || null;
-  const savedN = trips.filter((t) => t.arrW > now).length;
   const here = lead?.from || favs[0]?.from || recent[0]?.from || null;
-  const tile = (href, t, sub) => `<a class="hm-tile" href="${href}"><b>${t}</b><small>${sub}</small></a>`;
+  const at = [route.from, route.to].map((c) => (c && knownEnd(c) ? c : null));
+  const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London' });
+  const plan = `<section class="nh-plan" aria-label="Plan a journey"><h2 class="nh-h">Where to?</h2>
+      <div class="nh-ft"><button type="button" data-homeplan="from" class="${at[0] ? 'set' : ''}"><i></i>${at[0] ? esc(name(at[0])) : 'From'}</button><button type="button" data-homeplan="to" class="${at[1] ? 'set' : ''}"><i></i>${at[1] ? esc(name(at[1])) : 'To'}</button><button type="button" class="nh-sw" data-homeplan="swap" aria-label="Swap From and To">${SWAP_I}</button></div>
+      <div class="nh-row"><button type="button" class="nh-pill" data-homeplan="when">${CLOCK_I}Leave now</button><button type="button" class="nh-go" data-homeplan="go">Find journeys</button></div></section>`;
+  // The parts of home, in the order chosen; removed ones can be added back
+  const parts = {
+    trip: () => {
+      if (!next) return `<a class="nh-sv" href="#trips"><i>${MARK_I}</i><span class="nh-svt"><b>Saved journeys</b><small>${trips.length ? 'None coming up.' : 'None saved yet. Save one to follow it live here.'}</small></span></a>`;
+      const mins = Math.round((next.depW - now) / 60_000);
+      const when = next.depW <= now ? 'Travelling now' : mins <= 120 ? `Leaves in ${mins} min` : dayLabel(wallDate(next.depW));
+      const pl = next.legs[0].dep?.plat;
+      return `<button type="button" class="nh-sv" data-hometrip="${trips.indexOf(next)}"><i>${MARK_I}</i><span class="nh-svt"><small class="nh-when">${esc(when)}</small><b>${esc(name(next.legs[0].from))} to ${esc(name(next.legs.at(-1).to))}</b><small>${fmtWall(next.depW)} – ${fmtWall(next.arrW)} · ${changesText(next.legs.length - 1)}</small></span>${pl ? `<span class="lx-pl">Pl. ${esc(pl)}</span>` : ''}</button>`;
+    },
+    deps: () => { const st = mostUsedStation() || here; return st ? `<section class="nh-live" data-homestation="${esc(st)}" aria-label="Departures from ${esc(name(st))}"><div class="nh-lt"><i></i><b>Next from ${esc(name(st))}</b></div><p class="nh-na">Checking live times…</p>
+      <div class="nh-row"><a class="nh-go m" href="#board/${esc(st)}/dep">Departures</a><a class="nh-go o" href="#board/${esc(st)}/arr">Arrivals</a></div></section>` : ''; },
+    tfl: () => '<section class="hm-tfl" data-hometfl aria-label="TfL status"><div class="tl"><div class="tl-h"><b>TfL status</b><span>Checking…</span></div></div></section>',
+    favs: () => (favs.length ? `<h3 class="hm-h">Favourite journeys</h3><ul class="hm-list">${favs.map((r, i) => routeRow(r, 'fav', i, 'Next trains…')).join('')}</ul>` : ''),
+    recent: () => (recent.length ? `<h3 class="hm-h">Recent searches</h3><ul class="hm-list">${recent.map((r, i) => routeRow(r, 'rec', i, r.via ? `via ${esc(name(r.via))}` : 'Search again')).join('')}</ul>` : ''),
+  };
+  const on = homeWidgets();
+  const editing = route.homeEdit;
+  const ctl = (id, i) => `<div class="hm-wctl"><b>${WIDGETS[id]}</b><span><button type="button" class="db-iconbtn" data-hwup="${id}" aria-label="Move ${WIDGETS[id]} up" ${i ? '' : 'disabled'}>↑</button><button type="button" class="db-iconbtn" data-hwdown="${id}" aria-label="Move ${WIDGETS[id]} down" ${i < on.length - 1 ? '' : 'disabled'}>↓</button><button type="button" class="db-iconbtn" data-hwoff="${id}" aria-label="Remove ${WIDGETS[id]}">✕</button></span></div>`;
+  const off = Object.keys(WIDGETS).filter((k) => !on.includes(k));
+  const part = (id) => { const h = parts[id](); return h ? `<div class="hm-w w-${id}">${h}</div>` : ''; };
+  // The cards at the top sit side by side on wide screens; the lists follow, across the page
+  const cards = on.filter((k) => k === 'trip' || k === 'deps');
   return `<div class="hm hm-b">
-    <div class="hm-top"><h1 class="jp-hello">${greeting()}</h1><a class="db-iconbtn hm-gear" href="#settings" aria-label="Settings" title="Settings">${GEAR_I}</a></div>
-    <nav class="hm-grid" aria-label="Shortcuts">
-      ${tile('#route', 'Plan a journey', here ? `From ${esc(name(here))}` : 'Anywhere to anywhere')}
-      ${(() => { const last = storage.get('trakz.boardCrs', null); const at = last && knownEnd(last) ? last : here; return tile(at ? `#board/${esc(at)}/dep` : '#board', 'Departures', at ? esc(name(at)) : 'Any station'); })()}
-      ${tile('#trips', 'Saved journeys', savedN ? `${savedN} saved` : 'None saved')}
-      ${tile('#map', 'Live map', 'Trains running now')}
-    </nav>
-    ${(() => {
-      // Widgets: the parts of home, in the order chosen; removed ones can be added back
-      const parts = {
-        trip: () => (tripCard ? `<h3 class="hm-h">Your next saved journey</h3>${tripCard}` : lead ? '' : `<div class="jp-nosaved"><span class="hm-bigic">${ICON.info}</span><b>You have no saved journeys</b><span>Save a journey from its details page to follow it live here.</span></div>`),
-        deps: () => { const st = mostUsedStation() || here; return st ? `<section class="hm-board" data-homestation="${esc(st)}" aria-label="Departures from ${esc(name(st))}">
-      <div class="hm-board-h"><b>Departures from ${esc(name(st))}</b><a href="#board/${esc(st)}/dep">All departures</a></div>
-      <ul class="hm-deps"><li class="na">Checking live times…</li></ul>
-    </section>` : ''; },
-        tfl: () => `<section class="hm-board hm-tfl" data-hometfl aria-label="TfL status"><div class="hm-board-h"><b>TfL status</b></div><ul class="hm-lines"><li class="na">Checking line status…</li></ul></section>`,
-        favs: () => (favs.length ? `<h3 class="hm-h">Favourite journeys</h3><ul class="hm-list">${favs.map((r, i) => routeRow(r, 'fav', i, 'Next trains…')).join('')}</ul>` : ''),
-        recent: () => (recent.length ? `<h3 class="hm-h">Recent searches</h3><ul class="hm-list">${recent.map((r, i) => routeRow(r, 'rec', i, r.via ? `via ${esc(name(r.via))}` : 'Search again')).join('')}</ul>` : ''),
-      };
-      const on = homeWidgets();
-      const editing = route.homeEdit;
-      const ctl = (id, i) => (editing ? `<div class="hm-wctl"><b>${WIDGETS[id]}</b><span><button type="button" class="db-iconbtn" data-hwup="${id}" aria-label="Move ${WIDGETS[id]} up" ${i ? '' : 'disabled'}>↑</button><button type="button" class="db-iconbtn" data-hwdown="${id}" aria-label="Move ${WIDGETS[id]} down" ${i < on.length - 1 ? '' : 'disabled'}>↓</button><button type="button" class="db-iconbtn" data-hwoff="${id}" aria-label="Remove ${WIDGETS[id]}">✕</button></span></div>` : '');
-      const off = Object.keys(WIDGETS).filter((k) => !on.includes(k));
-      return `${on.map((id, i) => `<div class="hm-w${editing ? ' editing' : ''}">${ctl(id, i)}${parts[id]() || (editing ? '<p class="hm-wempty">Nothing to show yet</p>' : '')}</div>`).join('')}
-    ${editing && off.length ? `<h3 class="hm-h">Add widgets</h3><ul class="hm-list">${off.map((k) => `<li><button type="button" class="hm-row" data-hwon="${k}"><span class="hm-ic">+</span><span class="hm-t"><b>${WIDGETS[k]}</b></span></button></li>`).join('')}</ul>` : ''}
-    <div class="hm-wedit"><button type="button" class="bd-btn" data-hwedit>${editing ? 'Done' : 'Customise home'}</button></div>`;
-    })()}
+    <div class="hm-top"><div><h1 class="jp-hello">${greeting()}</h1><span class="nh-d">${today}</span></div><a class="db-iconbtn hm-gear" href="#settings" aria-label="Settings" title="Settings">${GEAR_I}</a></div>
+    ${editing ? `${on.map((id, i) => `<div class="hm-w editing">${ctl(id, i)}${parts[id]() || '<p class="hm-wempty">Nothing to show yet</p>'}</div>`).join('')}
+    ${off.length ? `<h3 class="hm-h">Add widgets</h3><ul class="hm-list">${off.map((k) => `<li><button type="button" class="hm-row" data-hwon="${k}"><span class="hm-ic">+</span><span class="hm-t"><b>${WIDGETS[k]}</b></span></button></li>`).join('')}</ul>` : ''}`
+    : `<div class="nh ${cards.includes('deps') && parts.deps() ? '' : 'nolive'}">${plan}${cards.map((k) => parts[k]()).join('')}</div>${on.filter((k) => !cards.includes(k)).map(part).join('')}`}
+    <div class="hm-wedit"><button type="button" class="bd-btn" data-hwedit>${editing ? 'Done' : 'Customise home'}</button></div>
   </div>`;
 }
 
 /** Home widgets: which parts show, in order (Customise home). */
-const WIDGETS = { trip: 'Next saved journey', deps: 'Departures near you', tfl: 'TfL status', favs: 'Favourite journeys', recent: 'Recent searches' };
+const WIDGETS = { trip: 'Next saved journey', deps: 'Next departures', tfl: 'TfL status', favs: 'Favourite journeys', recent: 'Recent searches' };
 function homeWidgets() {
   const v = storage.get('trakz.homeWidgets', null);
-  return Array.isArray(v) ? v.filter((k) => k in WIDGETS) : ['trip', 'deps', 'tfl', 'favs', 'recent'];
+  return Array.isArray(v) ? v.filter((k) => k in WIDGETS) : ['deps', 'trip', 'tfl', 'favs', 'recent'];
 }
-/** TfL status widget: lines with problems first, then the rest on good service. */
+/** TfL's severities that mean no trains or badly delayed ones (red); the rest of the problems are amber. */
+const TFL_BAD = new Set([1, 2, 3, 4, 6, 16, 20]);
+/** TfL's own message about a line, a sentence each, without the line's name in front ("Victoria Line: ..."). */
+function tflSentences(l) {
+  if (!l.reason) return [l.sev === 10 ? 'No problems reported by TfL on this line.' : 'TfL gives no more details.'];
+  const t = l.reason.replace(/^[^:.]{3,40}\bline:\s*/i, '').trim();
+  return (t.charAt(0).toUpperCase() + t.slice(1)).split(/\s+(?=[A-Z])/).reduce((out, w) => {
+    const last = out.at(-1);
+    if (last && !/[a-zA-Z)]{2}\.$/.test(last)) out[out.length - 1] = `${last} ${w}`; else out.push(w);
+    return out;
+  }, []);
+}
+/** TfL status: lines with problems first, worst at the top, each opening to TfL's message; then the ones running well. */
 async function fillTfl(el) {
-  const ul = el.querySelector('[data-hometfl] .hm-lines');
-  if (!ul) return;
+  const box = el.querySelector('[data-hometfl] .tl');
+  if (!box) return;
   const st = await tflStatus().catch(() => null);
-  if (!ul.isConnected) return;
-  if (!st?.size) { ul.innerHTML = '<li class="na">Line status is not available right now</li>'; return; }
-  const lines = [...st.values()].sort((a, b) => (a.sev === 10) - (b.sev === 10) || a.name.localeCompare(b.name));
-  ul.innerHTML = lines.map((l) => `<li class="${l.sev === 10 ? '' : 'bad'}"><span class="hm-line" style="background:${LINE_COLOURS[l.id] || 'var(--md-outline)'}"></span><b>${esc(l.name)}</b><span>${esc(l.desc || '')}</span></li>`).join('');
+  if (!box.isConnected) return;
+  if (!st?.size) { box.innerHTML = '<div class="tl-h"><b>TfL status</b><span>Not available right now</span></div>'; return; }
+  const lines = [...st.values()];
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const bad = lines.filter((l) => l.sev !== 10).sort((a, b) => TFL_BAD.has(b.sev) - TFL_BAD.has(a.sev) || a.sev - b.sev || byName(a, b));
+  const ok = lines.filter((l) => l.sev === 10).sort(byName);
+  const open = route.tflOpen || (route.tflOpen = new Set());
+  const dot = (l) => `<i class="dot" style="background:${LINE_COLOURS[l.id] || 'var(--md-outline)'}"></i>`;
+  const say = (d) => esc(d ? d.charAt(0) + d.slice(1).toLowerCase() : '');
+  const row = (l) => `<div class="ln ${open.has(l.id) ? 'op' : ''}"><button type="button" data-tfl="${esc(l.id)}" aria-expanded="${open.has(l.id)}">${dot(l)}<span class="nm">${esc(l.name)}</span><span class="st ${l.sev === 10 ? 'ok' : TFL_BAD.has(l.sev) ? 'sv' : ''}">${say(l.desc)}</span>${DOWN_I}</button><div class="bx"><div><div class="ms">${tflSentences(l).map((p) => `<p>${esc(p)}</p>`).join('')}</div></div></div></div>`;
+  box.innerHTML = `<div class="tl-h"><b>TfL status</b><span>${bad.length ? `${bad.length} line${bad.length > 1 ? 's' : ''} affected` : 'All lines running well'}</span></div>${bad.map(row).join('')}
+    ${ok.length ? `<div class="gs ${open.has('ok') ? 'op' : ''}"><button type="button" data-tfl="ok" aria-expanded="${open.has('ok')}"><span class="nm">Good service on ${ok.length} line${ok.length > 1 ? 's' : ''}</span><span class="dots" aria-hidden="true">${ok.slice(0, 5).map(dot).join('')}</span>${DOWN_I}</button><div class="bx"><div>${ok.map(row).join('')}</div></div></div>` : ''}`;
+  box.onclick = (e) => {
+    const b = e.target.closest('[data-tfl]');
+    if (!b) return;
+    const id = b.dataset.tfl;
+    const now = !open.has(id);
+    // One line's message at a time
+    if (id !== 'ok') for (const x of [...open]) if (x !== 'ok') open.delete(x);
+    if (now) open.add(id); else open.delete(id);
+    box.querySelectorAll('[data-tfl]').forEach((x) => { const o = open.has(x.dataset.tfl); x.parentElement.classList.toggle('op', o); x.setAttribute('aria-expanded', o); });
+  };
 }
 
 function wireHome(el) {
   fillDay(el);
   fillTfl(el);
   const setW = (v) => { storage.set('trakz.homeWidgets', v); render(); };
+  el.querySelectorAll('[data-homeplan]').forEach((b) => (b.onclick = () => {
+    const what = b.dataset.homeplan;
+    if (what === 'swap') { [route.from, route.to] = [route.to, route.from]; render(); return; }
+    if (what === 'go' && route.from && route.to && route.from !== route.to) { go({ from: route.from, to: route.to }); return; }
+    location.hash = '#route';
+    if (what === 'when') return;
+    const end = what === 'go' ? (route.from ? 'to' : 'from') : what;
+    // The planner's own box, ready to type in
+    if (!NATIVE) setTimeout(() => route.el?.querySelector(`input[data-end="${end}"]`)?.focus(), 60);
+  }));
   el.querySelector('[data-hwedit]')?.addEventListener('click', () => { route.homeEdit = !route.homeEdit; render(); });
   el.querySelectorAll('[data-hwoff]').forEach((b) => (b.onclick = () => setW(homeWidgets().filter((k) => k !== b.dataset.hwoff))));
   el.querySelectorAll('[data-hwon]').forEach((b) => (b.onclick = () => setW([...homeWidgets(), b.dataset.hwon])));
   const move = (id, d) => { const v = homeWidgets(); const i = v.indexOf(id); const j = i + d; if (i < 0 || j < 0 || j >= v.length) return; [v[i], v[j]] = [v[j], v[i]]; setW(v); };
   el.querySelectorAll('[data-hwup]').forEach((b) => (b.onclick = () => move(b.dataset.hwup, -1)));
   el.querySelectorAll('[data-hwdown]').forEach((b) => (b.onclick = () => move(b.dataset.hwdown, 1)));
-  fillBoard(el);
   fillStation(el);
+  // Kept up to date while home is open
+  clearInterval(route.homeTimer);
+  route.homeTimer = setInterval(() => { if (!el.querySelector('.hm')) { clearInterval(route.homeTimer); return; } if (!document.hidden) fillStation(el); }, 60_000);
   const go = (r) => { if (!r) return; location.hash = `#route/${encodeURIComponent(r.from)}/${encodeURIComponent(r.to)}`; };
   const favs = favRoutes().filter((r) => knownEnd(r.from) && knownEnd(r.to));
   const recent = storage.get('trakz.recentRoutes', []).filter((r) => knownEnd(r.from) && knownEnd(r.to));
@@ -1916,52 +1952,36 @@ async function dayStatus(from, to) {
 /** Text of a notice that may hold HTML (parsed in an inert document: nothing in it loads or runs). */
 const plainText = (h) => (new DOMParser().parseFromString(String(h || ''), 'text/html').body.textContent || '').replace(/\s+/g, ' ').trim();
 const hhmm = (m) => { const v = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`; };
-/** Home: the next trains from your most used station, live. */
+/** Home: the next trains from your most used station, live: the first one large, then the four after it. */
 function fillStation(el) {
   const sec = el.querySelector('[data-homestation]');
   if (!sec) return;
   const crs = sec.dataset.homestation;
   const now = wallNow();
   const nowMin = Math.floor((now % 86_400_000) / 60_000);
-  const rel = (t) => ((hm(t) - nowMin + 1440 + 180) % 1440) - 180;
+  const rel = (t) => ((t - nowMin + 1440 + 180) % 1440) - 180;
+  const fill = (html, plat = '') => {
+    sec.querySelectorAll('.nh-lt>span,.nh-na,.nh-big,.nh-to,.nh-mini').forEach((x) => x.remove());
+    if (plat) sec.querySelector('.nh-lt').insertAdjacentHTML('beforeend', `<span>Pl. ${esc(plat)}</span>`);
+    sec.querySelector('.nh-lt').insertAdjacentHTML('afterend', html);
+  };
   ldbDepartures(crs, now, now + 2 * 3_600_000).then((got) => {
     if (!sec.isConnected) return;
-    const ul = sec.querySelector('.hm-deps');
-    if (!got) { ul.innerHTML = '<li class="na">Live times are not available right now</li>'; return; }
+    if (!got) { fill('<p class="nh-na">Live times are not available right now</p>'); return; }
     const rows = got.services.filter((x) => /^\d\d:\d\d$/.test(x.std || '') && x.dc?.length && !x.dc.includes(crs) && !departureEntry(x)?.done && !gone(x))
+      .map((x) => { const e = departureEntry(x); return { x, e, at: rel(hm(x.std) + (e?.late > 0 ? e.late : 0)) }; })
       // In time order from now (a train after midnight comes after tonight's)
-      .sort((p, q) => rel(p.std) - rel(q.std)).slice(0, 5);
-    if (!rows.length) { ul.innerHTML = '<li class="na">No trains in the next 2 hours</li>'; return; }
-    ul.innerHTML = rows.map((x) => {
-      const e = departureEntry(x);
-      const st = !e ? '' : e.x ? '<span class="lt">Cancelled</span>' : e.delayed ? '<span class="lt">Delayed</span>' : e.late > 0 ? `<span class="${e.late >= 5 ? 'lt' : 'wn'}">Expected ${hhmm(hm(x.std) + e.late)}</span>` : '';
-      return `<li${e?.x ? ' class="x"' : ''}><b>${esc(x.std)}</b><span>${esc(x.d || '')}${st ? `<br>${st}` : ''}</span>${x.plat ? `<span class="lx-pl">Pl. ${esc(x.plat)}</span>` : ''}</li>`;
-    }).join('');
+      .sort((p, q) => p.at - q.at);
+    if (!rows.length) { fill('<p class="nh-na">No trains in the next 2 hours</p>'); return; }
+    const note = ({ x, e }) => (!e ? '' : e.x ? 'Cancelled' : e.delayed ? 'Delayed' : e.late > 0 ? `Expected ${hhmm(hm(x.std) + e.late)}` : '');
+    // The first that runs, at a time that's known
+    const f = rows.find((r) => !r.e?.x && !r.e?.delayed && r.at >= 0) || rows.find((r) => !r.e?.x) || rows[0];
+    const n = note(f);
+    const word = f.e?.x ? 'Cancelled' : f.e?.delayed ? 'Delayed' : f.at <= 0 ? 'Due' : null;
+    fill(`<div class="nh-big"><b class="${n ? 'w' : ''} ${word ? 'word' : ''}">${word || f.at}</b><span>${word ? '' : `${f.at === 1 ? 'minute' : 'minutes'} · `}${esc(f.x.std)}</span></div>
+      <div class="nh-to">${esc(f.x.d || '')}${n && n !== word ? `<small>${esc(n)}</small>` : ''}</div>
+      <div class="nh-mini">${rows.filter((r) => r !== f && r.at >= 0).slice(0, 4).map((r) => { const t = note(r); return `<a href="#board/${esc(crs)}/dep" class="${t ? 'w' : ''}"><b>${esc(r.x.std)}</b><span>${esc(r.x.d || '')}</span><span>${t && !r.e.late ? t : r.x.plat ? `Pl. ${esc(r.x.plat)}` : ''}</span></a>`; }).join('')}</div>`, f.x.plat);
   }).catch(() => {});
-}
-
-/** Home: the next three trains on the lead route, live, and one line on anything wrong. */
-function fillBoard(el) {
-  const sec = el.querySelector('[data-homeboard]');
-  if (!sec) return;
-  const [from, to] = sec.dataset.homeboard.split('|');
-  dayStatus(from, to).then((v) => {
-    if (!sec.isConnected) return;
-    const ul = sec.querySelector('.hm-deps');
-    if (!v) { ul.innerHTML = '<li class="na">Live times are not available right now</li>'; return; }
-    if (!v.rows.length) { ul.innerHTML = '<li class="na">No direct trains in the next 2 hours</li>'; }
-    else ul.innerHTML = v.rows.map((r) => {
-      const e = r.e;
-      const st = !e ? '' : e.x ? '<span class="lt">Cancelled</span>' : e.delayed ? '<span class="lt">Delayed</span>' : e.late > 0 ? `<span class="${e.late >= 5 ? 'lt' : 'wn'}">Expected ${hhmm(hm(r.std) + e.late)}</span>` : '<span class="ok">On time</span>';
-      return `<li${e?.x ? ' class="x"' : ''}><b>${esc(r.std)}</b><span>${esc(r.op)}${st ? `<br>${st}` : ''}</span>${r.plat ? `<span class="lx-pl">Pl. ${esc(r.plat)}</span>` : ''}</li>`;
-    }).join('');
-    const bits = [];
-    if (v.xs) bits.push(`${v.xs} cancelled`);
-    if (v.late) bits.push(`${v.late} delayed`);
-    const p = sec.querySelector('.hm-alert');
-    const txt = bits.length ? `${bits.join(', ')}${v.why ? `: ${v.why}` : ''}` : v.msg ? plainText(v.msg) : '';
-    if (txt) { p.hidden = false; p.textContent = txt; }
-  });
 }
 
 function fillDay(el) {
@@ -2011,7 +2031,7 @@ function savedCard(t, i, now) {
     const l = t.legs[cur];
     const [a, b] = legW(l);
     const leg = t.legs.length > 1 ? `Leg ${cur + 1} of ${t.legs.length} · ` : '';
-    const what = l.kind === 'tube' ? `${l.t?.walk ? 'Walk' : 'Tube'} to ${esc(name(l.to))}` : `${esc([svcOp(l.dep), l.dep.hc].filter(Boolean).join(" "))} to ${esc(name(l.to))}`;
+    const what = l.kind === 'tube' ? `${l.t?.walk ? 'Walk' : 'Tube'} to ${esc(name(l.to))}` : `${esc([svcOp(l.dep), hcOf(l.dep)].filter(Boolean).join(" "))} to ${esc(name(l.to))}`;
     nowLine = now < a
       ? `<span class="sv-now"><b>${leg}Next</b> ${what} · leaves ${esc(name(l.from))} ${fmtWall(a)}${l.dep?.plat ? ` · Pl. ${esc(l.dep.plat)}` : ''}</span>`
       : `<span class="sv-now"><b>${leg}Now</b> ${what} · arrives ${fmtWall(b)}${l.arr?.plat ? ` · Pl. ${esc(l.arr.plat)}` : ''}</span>`;
@@ -2031,7 +2051,7 @@ function tripsHtml() {
   const trips = savedTrips();
   const now = wallNow();
   return `
-    <header class="db-head"><a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><div class="db-titles"><h2>Saved journeys</h2></div></header>
+    <header class="db-head"><div class="db-titles"><h2>Saved journeys</h2></div></header>
     ${trips.length ? savedGroups(trips, now) : '<p class="jp-empty">No saved journeys yet. Open a connection and tap Save journey to keep it here.</p>'}
     ${route.undoTrip ? '<div class="jp-undo" role="status"><span>Journey removed</span><button type="button" data-act="undo-unsave">Undo</button></div>' : ''}`;
 }
@@ -2110,7 +2130,7 @@ const GEAR_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="
 function settingsHtml() {
   const mode = currentMode();
   return `
-    <header class="db-head"><a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><div class="db-titles"><h2>Settings</h2></div></header>
+    <header class="db-head"><div class="db-titles"><h2>Settings</h2></div></header>
     ${profileHtml()}
     <div class="jp-watch"><b>Appearance</b><span>Auto follows your phone's light or dark setting.</span>
       <div class="st-modes" role="radiogroup" aria-label="Appearance">${LOOKS.map(([m, label]) => `<button type="button" role="radio" aria-checked="${mode === m}" data-mode-pick="${m}">${label}</button>`).join('')}</div></div>
@@ -2119,12 +2139,17 @@ function settingsHtml() {
     : '<b>On your watch</b><span>See these journeys in the Trakz app for Wear OS.</span><button type="button" class="bd-btn" data-act="watch-link">Link a watch</button><a class="jp-watch-get" href="https://trakz-app.pages.dev/#watch">Get the watch app</a>'}
     <p class="jp-watch-code" hidden></p></div>
     ${NATIVE && typeof NATIVE.checkUpdate === 'function' ? '<div class="jp-watch"><b>App updates</b><span>Trakz looks for a new build each time you open it.</span><button type="button" class="bd-btn" data-act="app-update">Check for updates</button></div>' : ''}
-    <div class="jp-watch"><b>Experimental: where to get off</b><span>Which side the doors open, and whether the way out is at the front, middle or rear of the train, at the stop you get off. Worked out from OpenStreetMap, so only where stations are mapped well, and it can be wrong: check the signs.</span>
+    <h3 class="xs-h">Experimental<small>Still being tested, so these can be wrong.</small></h3>
+    <section class="xs">
+    <div class="jp-watch"><b>Headcodes</b><span>The code each train runs under, like 1T22, beside its operator and in its title.</span>
+      <div class="st-modes" role="radiogroup" aria-label="Headcodes">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${codesOn() === v}" data-codes-pick="${v}">${label}</button>`).join('')}</div></div>
+    <div class="jp-watch"><b>Where to get off</b><span>Which side the doors open, and whether the way out is at the front, middle or rear of the train, at the stop you get off. Worked out from OpenStreetMap, so only where stations are mapped well, and it can be wrong: check the signs.</span>
       <div class="st-modes" role="radiogroup" aria-label="Where to get off">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${exitOn() === v}" data-exit-pick="${v}">${label}</button>`).join('')}</div></div>
-    <div class="jp-watch"><b>Experimental: highlight the rail network</b><span>Every railway line picked out on the maps, so it's clear where the tracks go.</span>
+    <div class="jp-watch"><b>Highlight the rail network</b><span>Every railway line picked out on the maps, so it's clear where the tracks go.</span>
       <div class="st-modes" role="radiogroup" aria-label="Highlight the rail network">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${railNetOn() === v}" data-railnet-pick="${v}">${label}</button>`).join('')}</div></div>
-    <div class="jp-watch"><b>Experimental: Delay Repay</b><span>On a saved journey arriving late, a button to the train company's Delay Repay page with what it pays for the delay. Check the claim on their site.</span>
+    <div class="jp-watch"><b>Delay Repay</b><span>On a saved journey arriving late, a button to the train company's Delay Repay page with what it pays for the delay. Check the claim on their site.</span>
       <div class="st-modes" role="radiogroup" aria-label="Delay Repay">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${repayOn() === v}" data-repay-pick="${v}">${label}</button>`).join('')}</div></div>
+    </section>
     <div class="jp-watch"><b>About</b><span><a href="/privacy.html">Privacy</a> · <a href="/privacy.html#sources">Data sources</a> · <a href="https://github.com/kieranleyland/trakz-journeys" rel="noopener">Open source on GitHub</a></span></div>`;
 }
 /** Profile: your journeys, searches and settings on all your devices. */
@@ -2177,6 +2202,7 @@ function wireSettings(el) {
   wireWatch(el);
   wireProfile(el);
   el.querySelectorAll('[data-mode-pick]').forEach((b) => (b.onclick = () => { setMode(b.dataset.modePick); render(); }));
+  el.querySelectorAll('[data-codes-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.headcodes', b.dataset.codesPick === 'true'); render(); }));
   el.querySelectorAll('[data-railnet-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.railNet', b.dataset.railnetPick === 'true'); render(); }));
   el.querySelectorAll('[data-repay-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.delayRepay', b.dataset.repayPick === 'true'); render(); }));
   el.querySelectorAll('[data-exit-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.exitInfo', b.dataset.exitPick === 'true'); render(); syncNative(); syncWatch(); }));
@@ -2201,6 +2227,8 @@ function slimTrips(list) {
 }
 /** Inside the Trakz Journeys Android app: the app follows your journeys and sends the notifications itself. */
 const NATIVE = typeof window !== 'undefined' && window.TrakzNative && typeof window.TrakzNative.setTrips === 'function' ? window.TrakzNative : null;
+// App version 95 on: Departures, Arrivals and trains are drawn from this page, and the title shrinks as you scroll
+const PAGES = !!NATIVE && (() => { try { return !!NATIVE.boardPages?.(); } catch { return false; } })();
 async function syncNative() {
   if (!NATIVE) return;
   await loadSides();
@@ -2233,12 +2261,21 @@ function wireWatch(el) {
 }
 
 /** Switch between the search page and My journeys (bottom tab bar). */
+/** The journey (or its train) left open for a station's board or another train: Back opens it again where it was. */
+let leftOpen = null;
+let appBack = false; // the Android app's Back (pageBack)
 export function setPage(page) {
+  const { page: from, detail, info, infoTab, jmap } = route;
+  if (page === 'board' && from !== 'board') leftOpen = detail ? { page: from, detail, info, infoTab, jmap, y: window.scrollY } : null;
+  const back = page !== 'board' && from === 'board' && leftOpen?.page === page && (appBack || history.state?.layer) ? leftOpen : null;
+  if (page !== 'board') leftOpen = null;
+  appBack = false;
   route.page = page;
   route.detail = null;
   route.info = null;
+  if (back) Object.assign(route, { detail: back.detail, info: back.info, infoTab: back.infoTab, jmap: back.jmap });
   render();
-  window.scrollTo(0, 0);
+  window.scrollTo(0, back?.y || 0);
 }
 
 function listHtml() {
@@ -2609,11 +2646,12 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
       <span class="db-badge jl-badge cat-${trainCat(l.dep)}">${esc(svcName(l.dep))}</span>
       <div class="jl-titles"><p class="jl-title">${esc(svcOp(l.dep))}${bus ? ' rail replacement bus' : ''}</p><p class="jl-to" data-splitkey="${esc(l.dep.key)}">to ${destHtml(lv.x || terminates(route.live[liveKey(l)]?.s) ? l.dep.dest : withPartEnds(l, l.dep.dest), lv.x ? null : terminates(route.live[liveKey(l)]?.s))}</p>${b ? `<p class="jl-sub">${occIcons(b)}<span>${OCC[b.level]}</span></p>` : ''}</div>
     </div>
+    <div class="jl-btns">${liveMapOk(j, l, lv) ? `<button class="db-outline jl-info jl-map" data-livemap="${k}" aria-label="Live map" title="Live map">${ICON.map}</button>` : ''}<button class="db-outline jl-info" data-info="${k}" aria-label="Journey information" title="Journey information"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.5"/></svg></button></div>
+    ${facilitiesHtml(svc)}
     ${splitPanel(j, k)}
     ${(lv.notices || []).filter((n) => n.text !== msg).map((n) => `<button class="db-msg" data-info="${k}"><span class="db-ic">${ICON.alert}</span><span>${esc(n.text)}</span><span class="db-chev">›</span></button>`).join('')}
     ${msg ? `<button class="db-msg x-note ${note.red ? '' : 'warn'}" data-info="${k}"><span class="x-ni" aria-hidden="true">!</span><span>${esc(msg)}</span><span class="db-chev">›</span></button>` : ''}
-    <div class="jl-btns"><button class="db-outline jl-info" data-info="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.5"/></svg><span>Journey information</span></button>${liveMapOk(j, l, lv) ? `<button class="db-outline jl-info jl-map" data-livemap="${k}">${ICON.map}<span>Live map</span></button>` : ''}</div>
-    ${dbStop(l.from, dbTime(l.dep.depW, lv.dep, lv.known, lv.x), lv.plat, { changed: lv.platChanged, first: true, x: lv.depX || allX })}
+    ${dbStop(l.from, dbTime(l.dep.depW, lv.dep, lv.known, lv.x), lv.plat, { changed: lv.platChanged, first: true, x: lv.depX || allX, note: 'Get on here' })}
     <div class="db-ride">
       <div class="db-tc db-dur"></div>
       <div class="db-line ${bus ? 'bus' : ''}" aria-hidden="true"></div>
@@ -2622,7 +2660,6 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
         ${open && !svc ? '<p class="db-small">Loading stops…</p>' : ''}
         ${lv.x ? '' : (() => { const p = legPattern(l); return p?.x ? '' : patternHtml(p); })()}
         ${lv.x ? '' : lengthHtml(l, svc)}
-        ${facilitiesHtml(svc)}
         ${onBoard && atSeat(l, svc) ? `<a class="db-atseat" href="${atSeat(l, svc)}" target="_blank" rel="noopener">${FAC_ICON.buffet}<span>Order food and drink to your seat</span><span class="db-chev">↗</span></a>` : ''}
       </div>
     </div>
@@ -2841,7 +2878,7 @@ function partLinks(svc, crs, l, partsOnly = false) {
     const [k, , , end] = row;
     const key = partKey(row, date);
     const other = route.svc.get(key);
-    const hc = other?.hc ? ` ${esc(other.hc)}` : '';
+    const hc = hcOf(other) ? ` ${esc(other.hc)}` : '';
     const text = k === 'D' ? `Part to ${esc(end)}: train${hc}` : k === 'd' ? `Part of the train from ${esc(end)} until here${hc ? `:${hc}` : ''}`
       : k === 'J' ? `Joined here by the part from ${esc(end)}${hc ? `:${hc}` : ''}` : `Joins the train to ${esc(end)} here${hc ? `:${hc}` : ''}`;
     const mode = k === 'J' ? 'arr' : 'dep';
@@ -2943,7 +2980,7 @@ function otherTrainHtml(key, uid, date, crs, title, upTo = false) {
   const calls = (o.calls || []).filter((c) => !c.isPass && c.crs);
   const at = calls.findIndex((c) => c.crs === crs);
   const rest = upTo ? calls.slice(0, at < 0 ? calls.length : at + 1) : calls.slice(at < 0 ? 0 : at);
-  return `<div class="db-other">${title ? `<p class="db-other-h">${title}${o.hc ? ` · <b>${esc(o.hc)}</b>` : ''}${upTo ? (rest[0] ? ` from <b>${esc(rest[0].name)}</b>` : '') : rest.at(-1) ? ` to <b>${esc(rest.at(-1).name)}</b>` : ''}</p>` : ''}
+  return `<div class="db-other">${title ? `<p class="db-other-h">${title}${hcOf(o) ? ` · <b>${esc(o.hc)}</b>` : ''}${upTo ? (rest[0] ? ` from <b>${esc(rest[0].name)}</b>` : '') : rest.at(-1) ? ` to <b>${esc(rest.at(-1).name)}</b>` : ''}</p>` : ''}
     <a class="db-other-open" href="#board/${esc(upTo ? rest[0]?.crs || crs : crs)}/dep/${encodeURIComponent(key)}">View section</a></div>`;
 }
 /**
@@ -2989,7 +3026,7 @@ async function loadDetached(l) {
 /** What the carriages that end here work next ("They then form 2H86 to Cambridge North"), from the unit allocation. */
 function thenForms(next) {
   const to = route.svc.get(next.key)?.calls?.filter((c) => !c.isPass && c.crs).at(-1)?.name;
-  return next.hc || to ? `<p>They then form ${next.hc ? `<b>${esc(next.hc)}</b>` : 'the train'}${to ? ` to <b>${esc(to)}</b>` : ''}.</p>` : '';
+  return hcOf(next) || to ? `<p>They then form ${hcOf(next) ? `<b>${esc(next.hc)}</b>` : 'the train'}${to ? ` to <b>${esc(to)}</b>` : ''}.</p>` : '';
 }
 /** The train gets shorter here (live coach counts): how many go on, and that the rest end here. Which end isn't known. */
 function shortenCard(l, svc, x) {
@@ -3182,7 +3219,7 @@ function detailHtml(j) {
       if (prev && next && prev.kind !== 'tube' && next.kind !== 'tube') parts.push(`<div class="db-transfer db-morelink"><div class="db-tc"></div><div class="db-dots" aria-hidden="true"></div><div class="db-body"><button type="button" class="db-outline db-moretime" data-moretime="${k - 1}" data-moreout="${k + 1}">Increase transfer time</button></div></div>`);
       return;
     }
-    else if (lv.platChanged) alerts.push(`${l.dep.hc} departs ${name(l.from)} from platform ${lv.plat}.`);
+    else if (lv.platChanged) alerts.push(`${hcOf(l.dep) || 'Your train'} departs ${name(l.from)} from platform ${lv.plat}.`);
     step(`${k}`, railHtml(j, k, lv, { onBoard: live && now >= ts.expDep(k) && now < ts.expArr(k) && !lv.x }));
     const next = j.legs[k + 1];
     if (next && next.kind !== 'tube' && next.stay) {
@@ -3201,11 +3238,10 @@ function detailHtml(j) {
   const updated = route.liveAt ? (now - route.liveAt < 90_000 ? 'Updated now' : `Updated ${fmtWall(route.liveAt)}`) : 'Timetable';
   const html = `
     <div class="jd-stick"><header class="db-head jd-head">
-      <button class="db-iconbtn" data-act="results" aria-label="Back to connections">${ICON.chevL}</button>
       <div class="jd-titles"><span class="jd-date">${new Date(dateWallMs(wallDate(j.depW))).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'long' }).replace(',', '')} · ${updated}</span><h2>${esc(name(j.legs[0].from))} to ${esc(name(j.legs.at(-1).to))}</h2><span class="jd-sum">${fmtWall(j.depW)} – ${fmtWall(j.arrW)} · ${durMid(j.arrW - j.depW)} · ${j.changes === 0 ? 'Direct' : `${j.changes} change${j.changes === 1 ? '' : 's'}`}</span></div>
       ${track ? `<button class="jd-map narrow-only" data-act="jmap" aria-label="Show on map">${ICON.map}</button>` : ''}
     </header>
-    <div class="db-sub jd-over">${overviewHtml(j)}</div>
+    <div class="db-sub jd-over ${j.legs.length < 2 ? 'one' : ''}">${summaryHtml(j, lives)}${overviewHtml(j)}</div>
     ${live ? `<div class="lt-bar"><button type="button" class="lt-btn" data-act="lt-refresh" aria-label="Refresh live times">${REFRESH}</button><span><b>Live tracking</b><small>${route.liveAt ? `Updated ${fmtWall(route.liveAt)}` : 'Timetable times'}</small></span>
       <button type="button" class="lt-btn lt-bell ${tripAlertsOn(tripKey(j)) ? 'on' : ''}" data-act="lt-alerts" aria-pressed="${tripAlertsOn(tripKey(j))}">${BELL}<span>${tripAlertsOn(tripKey(j)) ? 'Notifications on' : 'Notify me'}</span></button></div></div>
       ${ts.broken ? '' : ts.risk.size ? '<p class="lt-banner warn">A change on this journey is at risk.</p>' : ts.step === 'end' ? '<p class="lt-banner">You have arrived.</p>' : ts.lives.some((x) => x.known) ? '<p class="lt-banner ok">Your connections are on track.</p>' : '<p class="lt-banner">No live times yet: showing the timetable.</p>'}` : '</div>'}
@@ -3241,6 +3277,41 @@ function repayHtml(j, lives, ts) {
 }
 
 /** The journey at a glance: each ride as a bar in proportion, the changes between, start time, change stations and end time. */
+/** The top of the journey page: when you leave and arrive (with the times now), how long it takes and the changes. */
+function summaryHtml(j, lives) {
+  const end = (l, at) => {
+    if (l.kind === 'tube') return `<b>${fmtWall(at ? l.arrW : l.depW)}</b><em></em>`;
+    const lv = lives[at ? j.legs.length - 1 : 0];
+    return at ? dbTime(l.arr.arrW, lv.arr, lv.arr !== null, lv.arrX || lv.x) : dbTime(l.dep.depW, lv.dep, lv.known, lv.depX || lv.x);
+  };
+  const a = j.legs[0], z = j.legs.at(-1);
+  return `<div class="jh"><div>${end(a, 0)}<small>${esc(name(a.from))}</small></div><div><i>${durMid(j.arrW - j.depW)}</i><small>${j.changes === 0 ? 'Direct' : `${j.changes} change${j.changes === 1 ? '' : 's'}`}</small></div><div>${end(z, 1)}<small>${esc(name(z.to))}</small></div></div>`;
+}
+/** "5 stops between · 35 min" beside Get on: the time on board, with the live times when both are known. */
+function betweenText(n, l, lv) {
+  const late = (v) => (typeof v === 'number' ? v * 60_000 : 0);
+  const both = typeof lv.dep === 'number' && typeof lv.arr === 'number';
+  const ms = l.arr.arrW - l.dep.depW + (both ? late(lv.arr) - late(lv.dep) : 0);
+  return `${n === 0 ? 'Next stop' : `${n} stop${n === 1 ? '' : 's'} between`} · ${durMid(ms)}`;
+}
+/** A train opened from a station's board, as a journey that can be saved: from that station to where it ends. */
+function boardTrip(j) {
+  const l = j.legs[0];
+  const ok = (c) => state.stationByCrs.has(c);
+  if (!l.dep.uid || !l.dep.atoc || l.dep.passW !== undefined && l.dep.passW !== null || !ok(l.from) || !ok(l.to) || l.from === l.to || !Number.isFinite(l.dep.depW) || !Number.isFinite(l.arr.arrW)) return null;
+  return { legs: [{ from: l.from, to: l.to, dep: l.dep, arr: l.arr }], depW: l.dep.depW, arrW: l.arr.arrW, changes: 0 };
+}
+/** Save on a train's page: keeps the journey it belongs to. */
+function wireSaveTrain(el, j, again = render) {
+  el.querySelector('[data-act="savetrain"]')?.addEventListener('click', () => { if (j) { toggleSaved(j); again(); } });
+}
+function toggleSaved(j) {
+  const all = storage.get('trakz.trips', []);
+  const key = tripKey(j);
+  storage.set('trakz.trips', all.some((t) => t.key === key) ? all.filter((t) => t.key !== key) : [...all, plain({ ...j, alt: altOf(j) })].slice(-20));
+  syncPush();
+  syncWatch();
+}
 function overviewHtml(j) {
   const bars = [];
   const labels = [];
@@ -3390,7 +3461,7 @@ function coachesHtml(l, lv, mine = false) {
   // Asked and refused (not "nothing published"): say so
   const down = consistDown && !cs ? '<p class="db-small pad">Unit numbers and some coach details are unavailable at the moment.</p>' : '';
   const notes = '';
-  const top = `<div class="db-infotop"><p><b>${esc(l.dep.atoc || '')} ${esc(l.dep.hc || '')}</b> at stop <b>${esc(name(l.from))}</b></p>
+  const top = `<div class="db-infotop"><p><b>${esc(hcOf(l.dep) ? svcName(l.dep) : svcOp(l.dep))}</b> at stop <b>${esc(name(l.from))}</b></p>
     <div class="db-cohead">${lv.plat ? `<span class="db-pl ${lv.platChanged ? 'changed' : ''}">Pl. ${esc(lv.plat)}</span>` : '<span></span>'}<span class="db-small">${sv?.rf ? 'Reversed formation · ' : ''}Front of train on the left</span></div></div>`;
   if (!n) return `${top}${notes}${emrNote}${down || '<p class="db-small pad">No coach information is published for this train yet. It usually appears about an hour before departure.</p>'}`;
   const coaches = fm.length ? (fm.length < n ? [...fm, ...Array.from({ length: n - fm.length }, (_, i) => [String(fm.length + i + 1), '?', null, null])] : fm) : planCars && planCars.length === n
@@ -3809,15 +3880,16 @@ function trainHtml(j, k, tabAs) {
   const tab = tabAs || (route.infoTab === 'map' && splitMap() ? 'journey' : route.infoTab);
   // Live map from a saved journey under way: only the map of this train
   if (tab === 'live') return `<header class="db-head jd-head">
-      <button class="db-iconbtn" data-act="info-back" aria-label="Back to your journey">${ICON.chevL}</button>
-      <div class="jd-titles"><span class="jd-date">Live map</span><h2>${esc(l.dep.hc || '')} ${fmtWall(l.dep.depW)} to ${headDestHtml(l, lv)}</h2><span class="jd-sum">${esc(svcOp(l.dep))}</span></div>
+      <div class="jd-titles"><span class="jd-date">Live map</span><h2>${hcOf(l.dep) ? `${esc(l.dep.hc)} ` : ''}${fmtWall(l.dep.depW)} to ${headDestHtml(l, lv)}</h2><span class="jd-sum">${esc(svcOp(l.dep))}</span></div>
     </header>
     <div class="db-mapslot full" data-map="train"></div>`;
   const strip = coachStrip(l);
-  const head = `<header class="db-head jd-head">
-      <button class="db-iconbtn" data-act="info-back" aria-label="Back to connection details">${ICON.chevL}</button>
-      <div class="jd-titles"><span class="jd-date">${esc(svcOp(l.dep))}</span><h2>${esc(l.dep.hc || '')} ${fmtWall(l.dep.depW)} to ${headDestHtml(l, lv)}</h2><span class="jd-sum">${strip.cars ? `${strip.cars} coaches · ` : ''}${route.liveAt ? (wallNow() - route.liveAt < 90_000 ? 'Updated now' : `Updated ${fmtWall(route.liveAt)}`) : 'Timetable'}</span></div>
-      <button class="jd-map narrow-only" data-tab="${tab === 'map' ? 'journey' : 'map'}" aria-pressed="${tab === 'map'}" aria-label="${tab === 'map' ? 'Hide the map' : 'Show on map'}">${ICON.map}</button>
+  const jt = j.board ? boardTrip(j) : j;
+  const isKept = jt && savedTrips().some((t) => t.key === tripKey(jt));
+  const head = `<header class="db-head jd-head sh">
+      <div class="jd-titles"><span class="jd-date">${esc(svcOp(l.dep))}</span><h2>${hcOf(l.dep) ? `${esc(l.dep.hc)} ` : ''}${fmtWall(l.dep.depW)} to ${headDestHtml(l, lv)}</h2><span class="jd-sum">${strip.cars ? `${strip.cars} coaches · ` : ''}${route.liveAt ? (wallNow() - route.liveAt < 90_000 ? 'Updated now' : `Updated ${fmtWall(route.liveAt)}`) : 'Timetable'}</span></div>
+      <button class="jd-map narrow-only" data-tab="${tab === 'map' ? 'journey' : 'map'}" aria-pressed="${tab === 'map'}" aria-label="${tab === 'map' ? 'Hide the map' : 'Show on map'}">${ICON.map}<span>${tab === 'map' ? 'Stops' : 'Map'}</span></button>
+      ${jt ? `<button class="jd-map sv narrow-only ${isKept ? 'on' : ''}" data-act="savetrain" aria-pressed="${isKept}" aria-label="${isKept ? 'Remove from saved journeys' : 'Save this journey'}">${ICON.save}<span>${isKept ? 'Saved' : 'Save'}</span></button>` : ''}
     </header>
     <div class="db-tabs" role="tablist"><button role="tab" data-tab="journey" aria-selected="${tab !== 'coaches'}">Stops</button><button role="tab" data-tab="coaches" aria-selected="${tab === 'coaches'}">Coach sequence</button></div>
     `;
@@ -3991,16 +4063,20 @@ function trainHtml(j, k, tabAs) {
         : startHere ? `<div class="db-stopnote">${ICON.okcircle}<span>Entry only, no exit allowed</span></div>` : '';
     const iTo = calls.findIndex((x, n) => n > iFrom && x.crs === l.to);
     const ride = iFrom >= 0 && i >= iFrom && (iTo < 0 || i <= iTo);
-    return `<li class="${passed ? 'passed' : ''} ${mine ? 'mine' : ''} ${ends ? 'end' : ''} ${xs[i] ? 'x' : ''} ${ride ? 'ride' : ''} ${i === iFrom ? 'on' : ''} ${i === iTo ? 'off' : ''} ${fk ? `fork-at fork-at-${fk.k === 'D' ? 'd' : 'j'}` : ''}">
+    const between = !j.board && i === iFrom && iToAll > iFrom ? betweenText(iToAll - iFrom - 1, l, lv) : '';
+    return `${!j.board && iFrom >= 0 && iToAll > iFrom && i === iToAll + 1 ? '<li class="cap">After you get off</li>' : ''}<li class="${passed ? 'passed' : ''} ${mine ? 'mine' : ''} ${ends ? 'end' : ''} ${xs[i] ? 'x' : ''} ${ride ? 'ride' : ''} ${i === iFrom ? 'on' : ''} ${i === iTo ? 'off' : ''} ${fk ? `fork-at fork-at-${fk.k === 'D' ? 'd' : 'j'}` : ''}">
       <div class="db-times">${showArr ? `<div>${t2(c.arrW, seen?.a ?? null, passed, startHere ? { x: true } : e)}</div>` : ''}${showDep ? `<div>${t2(c.depW, seen?.d ?? null, passed, e?.dx ? { x: true } : e)}</div>` : ''}</div>
       <div class="db-dot" aria-hidden="true">${i === calls.length - 1 ? ICON.pin : '<i></i>'}</div>
-      <div class="db-cname">${c.crs ? `<a href="#board/${esc(String(c.crs).startsWith('@') ? encodeURIComponent(c.crs) : c.crs)}">${esc(c.name)}</a>` : esc(c.name)}${j.board ? '' : i === iFrom ? '<span class="tp-pill">Get on</span>' : c.crs === l.to && i > iFrom ? '<span class="tp-pill">Get off</span>' : ''}${showDep && !xs[i] ? (() => { const u = usualLoad(l.dep.atoc, l.dep.hc, c.crs, c.depW); return u ? `<span class="db-cocc">${occIcons({ level: u.level, usual: u, likely: false, why: [] })}</span>` : ''; })() : ''}</div>
+      <div class="db-cname">${c.crs ? `<a href="#board/${esc(String(c.crs).startsWith('@') ? encodeURIComponent(c.crs) : c.crs)}">${esc(c.name)}</a>` : esc(c.name)}${j.board ? '' : i === iFrom ? '<span class="tp-pill">Get on</span>' : c.crs === l.to && i > iFrom ? '<span class="tp-pill">Get off</span>' : ''}${between ? `<span class="tr-sum">${between}</span>` : ''}${showDep && !xs[i] ? (() => { const u = usualLoad(l.dep.atoc, l.dep.hc, c.crs, c.depW); return u ? `<span class="db-cocc">${occIcons({ level: u.level, usual: u, likely: false, why: [] })}</span>` : ''; })() : ''}</div>
       ${(() => { const pl = (i === iFrom && lv.plat) || c.plat; return `<span class="db-cpl ${pl !== c.plat && c.plat ? 'changed' : ''}">${pl ? `Pl. ${esc(pl)}` : ''}</span>`; })()}
       ${stopNote}${partLinks(svc, c.crs, l, true)}${shortHere.get(c.crs) || ''}${cards}
     </li>`;
   }
+  // From a planned journey: which stops are yours, and the ones before and after
+  const iOff = iToAll;
+  const trip = !j.board && iFrom >= 0 && iOff > iFrom;
   const mainCol = `${top}
-    <ol class="db-calls cat-${trainCat(l.dep)}">${rows}</ol>
+    <ol class="db-calls cat-${trainCat(l.dep)} ${trip ? 'trip' : ''}">${trip && iFrom > 0 ? '<li class="cap">Before you get on</li>' : ''}${rows}</ol>
     <button class="db-outline wide narrow-only" data-tab="map">${ICON.map}Show on map</button>
     <section class="db-infos" data-credit="coach:${esc(l.dep.atoc || '')}"><h3>Information</h3>
       ${isShip(l.dep) ? `<p><span class="db-ic">${ICON.ferry}</span>Ferry crossing, listed in the rail timetable</p>` : `<p><span class="db-ic">${ICON.train}</span>Operator: ${esc(operatorName(l.dep.atoc))}</p>`}
@@ -4081,7 +4157,7 @@ function trainSpec(j, k) {
     return { name: c.name, ll: ll(c.crs), role: mine ? 'mine' : end ? 'end' : 'stop', label: mine || end, sub: rows.length ? '' : t != null ? fmtWall(t) : '', rows };
   });
   if (!stops.length) for (const c of [l.from, l.to]) if (ll(c)) stops.push({ name: name(c), ll: ll(c), role: 'mine', label: true, sub: '', rows: c === l.from ? onRow() : offRow() });
-  const card = `<p class="tm-t"><b>${esc(l.dep.atoc || '')} ${esc(l.dep.hc || '')}</b> to ${esc(l.dep.dest)}</p>
+  const card = `<p class="tm-t"><b>${esc(hcOf(l.dep) ? svcName(l.dep) : svcOp(l.dep))}</b> to ${esc(l.dep.dest)}</p>
     <p class="tm-s">${esc(name(l.from))} ${fmtWall(l.dep.depW)}${lv.dep ? ` <em class="late">+${lv.dep}</em>` : ''} → ${esc(name(l.to))} ${fmtWall(l.arr.arrW)}${lv.arr ? ` <em class="late">+${lv.arr}</em>` : ''}</p>`;
   return {
     key: `t|${l.dep.key}|${route.svc.has(l.dep.key)}|${stops.map((x) => (x.rows || []).join(';')).join('|')}`,
@@ -4152,6 +4228,7 @@ const layerDepth = () => (route.detail ? 1 : 0) + (route.info !== null && route.
 function syncHistory() {
   const d = layerDepth();
   const kind = (location.hash || '#').split('/')[0];
+  if (NATIVE) { nav.hash = kind; nav.depth = d; return; } // the app's Back closes layers itself (pageBack)
   if (kind !== nav.hash) { nav.hash = kind; nav.depth = d; return; } // another tab: start afresh
   if (d > nav.depth) for (let i = nav.depth; i < d; i++) history.pushState({ layer: i + 1 }, '', location.href);
   else if (d < nav.depth) { nav.skip += 1; history.go(d - nav.depth); } // closed with an on-screen back button
@@ -4244,6 +4321,7 @@ function renderNow() {
   syncHistory();
   const j = route.detail && (route.rows.find((x) => tripKey(x) === route.detail) || savedTrips().find((t) => t.key === route.detail) || (route.held?.key === route.detail ? route.held : null));
   keepView(j);
+  enterPage(`${route.page}|${route.detail || ''}|${route.info ?? ''}|${route.jmap ? 1 : 0}|${route.optPage || ''}|${route.page === 'search' && !route.loading && !route.finding && route.rows.length ? 1 : 0}`);
   if (panelMode() && !route.optPage) { renderPanel(el, j); return; }
   if (j) {
     // Remember where you were on the journey when a page opens on top of it, and go back there after
@@ -4340,16 +4418,14 @@ function renderJourney(el, j) {
       ensureSvc(jj.legs[route.info]);
       ensurePrev(jj.legs[route.info]);
       el.innerHTML = infoHtml(jj, route.info);
-      el.querySelector('[data-act="info-back"]').onclick = () => { route.info = null; if (route.infoTab === 'live') route.infoTab = 'journey'; render(); window.scrollTo(0, 0); };
+      wireSaveTrain(el, jj);
       el.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { route.infoTab = b.dataset.tab; render(); window.scrollTo(0, 0); }));
       mountMaps(el, jj);
       return;
     }
     if (route.jmap && (!wide() || inPanel)) {
-      el.innerHTML = `<header class="db-head"><button class="db-iconbtn" data-act="jmap-back" aria-label="Back to connection details">${ICON.back}</button>
-        <div class="db-titles"><h2>Journey map</h2><p>${esc(name(jj.legs[0].from))} to ${esc(name(jj.legs.at(-1).to))}</p></div></header>
+      el.innerHTML = `<header class="db-head"><div class="db-titles"><h2>Journey map</h2><p>${esc(name(jj.legs[0].from))} to ${esc(name(jj.legs.at(-1).to))}</p></div></header>
         <div class="db-mapslot full" data-map="journey"></div>`;
-      el.querySelector('[data-act="jmap-back"]').onclick = () => { route.jmap = false; render(); };
       mountMaps(el, jj);
       return;
     }
@@ -4365,9 +4441,9 @@ const DOT_I = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg>';
 function planTop(extra = '') {
   const a = state.stationByCrs.get(route.from), b = state.stationByCrs.get(route.to);
   return `<header class="jp-top">
-    <div class="bd-titlebar"><a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><label class="bd-field bd-station"><span class="bd-sicon" aria-hidden="true">${DOT_I}</span>${stationInput('from', a, 'From')}</label><span class="narrow-only">${modeBtn()}</span>${extra}</div>
-    ${route.via && state.stationByCrs.get(route.via) ? `<div class="bd-titlebar jp-viabar"><span class="pg-home-sp" aria-hidden="true"></span><button type="button" class="cxc-via" data-optdirect="via"><span class="cxc-viaic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="2.5"/><circle cx="12" cy="17" r="2.5"/><path d="M12 9.5v5"/></svg></span>${esc(stopsText())}</button></div>` : ''}
-    <div class="bd-titlebar"><span class="pg-home-sp" aria-hidden="true"></span><label class="bd-field bd-station"><span class="bd-sicon" aria-hidden="true">${PIN_I}</span>${stationInput('to', b, 'To')}</label><button type="button" class="db-iconbtn jp-topswap" data-act="swap" aria-label="Swap From and To" title="Swap">${F_SWAP}</button></div>
+    <div class="bd-titlebar"><label class="bd-field bd-station"><span class="bd-sicon" aria-hidden="true">${DOT_I}</span>${stationInput('from', a, 'From')}</label><span class="narrow-only">${modeBtn()}</span>${extra}</div>
+    ${route.via && state.stationByCrs.get(route.via) ? `<div class="bd-titlebar jp-viabar"><button type="button" class="cxc-via" data-optdirect="via"><span class="cxc-viaic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="2.5"/><circle cx="12" cy="17" r="2.5"/><path d="M12 9.5v5"/></svg></span>${esc(stopsText())}</button></div>` : ''}
+    <div class="bd-titlebar"><label class="bd-field bd-station"><span class="bd-sicon" aria-hidden="true">${PIN_I}</span>${stationInput('to', b, 'To')}</label><button type="button" class="db-iconbtn jp-topswap" data-act="swap" aria-label="Swap From and To" title="Swap">${F_SWAP}</button></div>
   </header>`;
 }
 
@@ -4760,7 +4836,6 @@ async function longerChange(j, k, kOut, pick) {
 
 function wireDetail(el, j) {
   el.querySelectorAll('[data-moretime]').forEach((b) => (b.onclick = () => moreTime(j, Number(b.dataset.moretime), b.dataset.moreout ? Number(b.dataset.moreout) : undefined)));
-  el.querySelector('[data-act="results"]').onclick = backToList;
   el.querySelectorAll('[data-act="alts"]').forEach((b) => b.addEventListener('click', () => findAlternatives(j)));
   el.querySelector('[data-act="althelp"]')?.addEventListener('click', () => {
     route.altHelp = !route.altHelp;
@@ -4823,12 +4898,8 @@ function wireDetail(el, j) {
     }
   }));
   el.querySelector('[data-act="save"]').onclick = () => {
-    const all = storage.get('trakz.trips', []);
-    const key = tripKey(j);
-    storage.set('trakz.trips', all.some((t) => t.key === key) ? all.filter((t) => t.key !== key) : [...all, plain({ ...j, alt: altOf(j) })].slice(-20));
+    toggleSaved(j);
     render();
-    syncPush();
-    syncWatch();
   };
   el.querySelector('[data-act="share"]').onclick = async () => {
     const text = `${name(j.legs[0].from)} → ${name(j.legs.at(-1).to)}, ${dayLabel(wallDate(j.depW))} ${fmtWall(j.depW)}–${fmtWall(j.arrW)}${j.legs.length > 1 ? ` (${viaText(j)})` : ''}`;
@@ -4921,9 +4992,52 @@ export function domTree(el) {
   return node(el);
 }
 
+/**
+ * Phones: a train's title gets smaller as its stops scroll, and Map and Save move up beside it. `at` is how far
+ * (0 to 1; from the page's scroll when not given); `real` sets the letters' own size, for the app to measure.
+ */
+export const HEAD_FULL = 156, HEAD_SMALL = 60;
+function shrinkHead(h, tabs, at = null, real = false) {
+  const title = h.querySelector('h2'), date = h.querySelector('.jd-date'), sum = h.querySelector('.jd-sum');
+  if (!title || !h.offsetWidth) return;
+  const run = HEAD_FULL - HEAD_SMALL;
+  const p = at ?? (NATIVE ? 0 : Math.min(1, Math.max(0, window.scrollY / run)));
+  const mix = (a, b, q = p) => a + (b - a) * q;
+  const W = h.offsetWidth;
+  const buttons = [...h.querySelectorAll('.jd-map')];
+  title.style.fontSize = '28px';
+  const w = title.offsetWidth || 1;
+  const full = Math.min(1, (W - 32) / w);
+  const small = Math.min(18 / 28, (W - 42 - buttons.length * 50) / w);
+  const k = mix(full, small);
+  const y = mix(0, 30 - 18 * small - 34);
+  title.style.fontSize = real ? `${28 * k}px` : '28px';
+  title.style.lineHeight = real ? `${36 * k}px` : '36px';
+  title.style.transform = real ? `translateY(${y}px)` : `translateY(${y}px) scale(${k})`;
+  for (const [e, dy] of [[date, -14], [sum, -34]]) if (e) { e.style.opacity = Math.max(0, 1 - p * 2); e.style.transform = `translateY(${dy * p}px)`; }
+  buttons.forEach((b, i) => {
+    const t = b.querySelector('span');
+    const fade = Math.min(1, p * 1.6);
+    Object.assign(b.style, { left: `${mix(16 + i * 114, W - 56 - (buttons.length - 1 - i) * 50)}px`, top: `${mix(100, 8)}px`, width: `${mix(104, 44)}px`, gap: `${mix(8, 0, fade)}px` });
+    if (t) { t.style.opacity = Math.max(0, 1 - p * 2.2); t.style.width = `${mix(Math.min(48, t.scrollWidth || 40), 0, fade)}px`; if (p === 0) t.style.width = ''; }
+  });
+  const low = NATIVE && !PAGES ? HEAD_FULL : HEAD_SMALL; // app versions before 95 keep the title at its full size
+  h.style.height = `${mix(HEAD_FULL, HEAD_SMALL)}px`;
+  h.style.marginBottom = `${run * p}px`;
+  tabs.style.top = `${low}px`;
+  const pin = tabs.parentElement.querySelector(':scope > .db-pin, :scope > .db-split .db-pin');
+  if (pin) pin.style.top = `${low + tabs.offsetHeight}px`;
+}
+if (typeof window !== 'undefined') window.addEventListener('scroll', () => {
+  if (NATIVE || window.innerWidth >= 1000) return;
+  const h = document.querySelector('.jd-head.sh');
+  const t = h?.parentElement.querySelector(':scope > .db-tabs');
+  if (t) shrinkHead(h, t);
+}, { passive: true });
+
 /** Places the tabs and banners under the header now (set below). */
 let fitTabs = () => {};
-export async function openTrainInfo(el, x, { crs, mode, lv, trust, onBack, quiet = false, noMap = false, cards = false }) {
+export async function openTrainInfo(el, x, { crs, mode, lv, trust, quiet = false, noMap = false, cards = false }) {
   const leg = (svc) => {
     // Where the train starts and ends (freight often starts or ends at a yard with no station code)
     const calls = svc?.calls || [];
@@ -4947,9 +5061,9 @@ export async function openTrainInfo(el, x, { crs, mode, lv, trust, onBack, quiet
     if (cards) { el.innerHTML = splitCards(j, 0); return; }
     if (stripTouch) { renderLater = show; return; }
     const back = stripScroll(el);
-    el.innerHTML = infoHtml(j, 0).replace('Back to connection details', `Back to ${mode === 'arr' ? 'arrivals' : 'departures'}`);
+    el.innerHTML = infoHtml(j, 0);
     back();
-    el.querySelector('[data-act="info-back"]').onclick = onBack;
+    wireSaveTrain(el, boardTrip(j), show);
     bindSplit(el, () => x.key, () => { show(); if (splitOpen.has(x.key)) window.scrollTo(0, 0); });
     el.querySelectorAll('[data-tab]').forEach((t) => (t.onclick = () => { route.infoTab = t.dataset.tab; show(); window.scrollTo(0, 0); }));
     if (noMap) {
@@ -5062,11 +5176,12 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       return a < 0 || b < 0 ? [] : calls.slice(a, b + 1).map((c) => ({ crs: c.crs, name: c.name || name(c.crs), arrW: c.arrW, depW: c.depW, plat: c.plat || '' }));
     },
     stations() { return [...state.stationByCrs.values()].map((s) => [s.c, s.n]); },
-    settings() { return { mode: currentMode(), exit: exitOn(), repay: repayOn(), profile: profileOn(), railNet: railNetOn() }; },
+    settings() { return { mode: currentMode(), exit: exitOn(), repay: repayOn(), profile: profileOn(), railNet: railNetOn(), codes: codesOn() }; },
     setSetting(k, v) {
       if (k === 'mode' && ['auto', 'light', 'dark'].includes(v)) setMode(v);
       else if (k === 'exit') { storage.set('trakz.exitInfo', !!v); syncNative(); syncWatch(); }
       else if (k === 'repay') storage.set('trakz.delayRepay', !!v);
+      else if (k === 'codes') storage.set('trakz.headcodes', !!v);
       else if (k === 'railNet') storage.set('trakz.railNet', !!v);
       render();
       return api.settings();
@@ -5124,7 +5239,40 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       const css = getComputedStyle(document.body);
       return { ...now, ok: css.getPropertyValue('--ok').trim(), lateCol: css.getPropertyValue('--late').trim(), card: css.getPropertyValue('--card').trim() };
     },
-    pageBack() { if (layerDepth() > 0) { history.back(); return true; } return false; },
+    pageBack() {
+      if (document.querySelector('body > .wp')) { history.back(); return true; } // Date / time, Filter
+      const wd = document.querySelector('body > .wd-back');
+      if (wd) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; }
+      const at = location.hash.split('/');
+      if (at[0] === '#board') {
+        // A train: back to what it was opened from (the board, a journey, another train)
+        if (!at[3] && !cameBy) return false;
+        cameBy = at[3] ? cameBy : false;
+        appBack = true;
+        if (history.length > 1) history.back(); else location.hash = at.slice(0, 3).join('/');
+        return true;
+      }
+      if (layerDepth() > 0) { popLayer(); return true; }
+      return false;
+    },
+    /** The app moves to a page: '#route', '#trips', '#board//dep' (your station), '#board/CBG/dep' or one of its trains. Stays put when it's there already. */
+    async pageGo(h) {
+      h = h.replace(/^#board\/\.\//, `#board/${encodeURIComponent(storage.get('trakz.boardCrs', null) || '')}/`); // '#board/./dep': the board itself, leaving its train
+      const now = location.hash || '#home';
+      const b = /^#board\/\/(dep|arr)$/.exec(h);
+      const there = b ? new RegExp(`^#board/[^/]*/${b[1]}(/|$)`).test(now) : h.startsWith('#board/') ? now === h : now.startsWith(h);
+      if (!there) {
+        cameBy = false;
+        const at = h.split('/');
+        // One train: over its station's board, so Back goes there
+        if (at[0] === '#board' && at[3]) { location.hash = at.slice(0, 3).join('/'); await settle(); }
+        location.hash = h;
+        await settle();
+      }
+      return api.page();
+    },
+    /** The app's pull to refresh, on Departures and Arrivals. */
+    async pageRefresh() { await (await import('./board.js')).boardApp.reload(); await settle(); return api.page(); },
     // A train's page (Stops, Coach sequence), drawn natively from the site's own page
     async train(key) { return (await import('./board.js')).boardApp.train(key); },
     async trainTab(tab) { return (await import('./board.js')).boardApp.trainTab(tab); },
@@ -5135,6 +5283,9 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
   // Paths start at #page; -1 first means a floating part attached to the body (the station list)
   const pageEl = (path) => { const p = path || []; let e = p[0] === -1 ? document.body : document.getElementById('page'); for (const i of p[0] === -1 ? p.slice(1) : p) e = e?.children[i]; return e || null; };
   const settle = () => new Promise((r) => setTimeout(r, 120));
+  // A station's board opened from a link on another page (a journey's stop): Back returns there, not Home
+  let cameBy = false;
+  document.addEventListener('click', (e) => { const a = e.target.closest?.('a[href^="#board/"]'); if (a) cameBy = !location.hash.startsWith('#board') && !a.getAttribute('href').split('/')[3]; }, true);
   let pageObs = null, pageVer = 0;
   const pageWatch = () => {
     const el = document.body;
@@ -5154,7 +5305,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     const col = (c) => (!c || c === 'transparent' || /rgba\([^)]*,\s*0\)$/.test(c) ? null : c);
     const CLICK = 'a[href],button,label,input,select,textarea,summary,[data-act],[data-row],[role="tab"],[role="button"],li.conn,[data-trip],[data-fav],[data-j],[data-stay],[data-change],[data-optpage],[data-optdirect],[data-modepreset],[data-more],[data-info],[data-tab],[data-whendlg],[data-filterdlg],[data-qi],[data-help],[data-delvia],[data-swipe]';
     const bgiOk = (cs) => cs.backgroundImage && cs.backgroundImage !== 'none' && !/url\(/.test(cs.backgroundImage);
-    const font = (cs) => [cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(), n(cs.fontSize), Number(cs.fontWeight) || 400, cs.lineHeight === 'normal' ? 0 : n(cs.lineHeight), cs.fontStyle === 'italic' ? 1 : 0, cs.letterSpacing === 'normal' ? 0 : n(cs.letterSpacing)];
+    const font = (cs) => [cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(), n(cs.fontSize), Number(cs.fontWeight) || 400, cs.lineHeight === 'normal' ? 0 : n(cs.lineHeight), cs.fontStyle === 'italic' ? 1 : 0, cs.letterSpacing === 'normal' ? 0 : n(cs.letterSpacing), /tabular-nums/.test(cs.fontVariantNumeric) ? 1 : 0];
     const box = (e, cs, r, base) => {
       const o = { x: n(r.left - base.x), y: n(r.top - base.y), w: n(r.width), h: n(r.height) };
       const bg = col(cs.backgroundColor); if (bg) o.bg = bg;
@@ -5172,6 +5323,11 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
         }
       }
       const rad = n(cs.borderTopLeftRadius); if (rad) o.rad = cs.borderTopLeftRadius.endsWith('%') ? -1 : rad;
+      const rads = [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map(n);
+      if (rads.some((x) => x !== rads[0])) o.rads = rads;
+      // Lines drawn as inset shadows: a border on top, or all round
+      const ins = !o.bd && /(rgba?\([^)]*\)|color\([^)]*\)) (-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px ([\d.]+)px inset/.exec(cs.boxShadow || '');
+      if (ins && col(ins[1])) { const [, c, , y, , spread] = ins; if (Number(spread)) o.bd = [0, 1, 2, 3].map(() => [Number(spread), c]); else if (Number(y) > 0) o.bd = [[Number(y), c], 0, 0, 0]; }
       if (Number(cs.opacity) < 1) o.op = Number(cs.opacity);
       const sh = cs.boxShadow; if (sh && sh !== 'none') o.sh = 1;
       return o;
@@ -5186,6 +5342,18 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       if (cs.position !== 'absolute') {
         // A drawn mark in an otherwise empty box (the last stop's ring): centred, below the box's top padding
         const pcs = getComputedStyle(e);
+        const word = /^"(.+)"$/.exec(cs.content)?.[1];
+        if (word && which === '::before' && w && h && /flex/.test(pcs.display)) {
+          // A mark with a letter in it at the start of a banner (!)
+          const left = r.left + n(pcs.paddingLeft) + n(pcs.borderLeftWidth) + n(cs.marginLeft);
+          const top = pcs.alignItems === 'center' ? r.top + (r.height - h) / 2 : r.top + n(pcs.paddingTop) + n(cs.marginTop);
+          const o = box(e, cs, { left, top, width: w, height: h }, base);
+          const cx = (paint.cx ??= document.createElement('canvas').getContext('2d'));
+          cx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+          const tw = cx.measureText(word).width, lh = cs.lineHeight === 'normal' ? n(cs.fontSize) * 1.2 : n(cs.lineHeight);
+          o.k = [{ mw: 0, t: word, x: n(o.x + (w - tw) / 2), y: n(o.y + (h - lh) / 2), w: n(tw), h: n(lh), l: 1, f: font(cs), col: cs.color, dec: null, al: 'left' }];
+          return o;
+        }
         if (!w || !h || [...e.children].some((c) => getComputedStyle(c).display !== 'none')) return null;
         const left = pcs.justifyItems === 'center' || pcs.textAlign === 'center' ? r.left + (r.width - w) / 2 : r.left + n(pcs.paddingLeft);
         const top = pcs.alignItems === 'center' ? r.top + (r.height - h) / 2 : r.top + n(pcs.paddingTop);
@@ -5230,7 +5398,9 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
         // Measured where it sits in the page (stuck parts are unstuck while measuring); the app sticks it as you scroll,
         // within its parent, as the browser does
         Object.assign(o, { pos: 'sticky', pt: stk.pt, pb: stk.pb, vy: n(r.top) });
-        const pr = e.parentElement.getBoundingClientRect();
+        let par = e.parentElement;
+        while (par !== root && getComputedStyle(par).display === 'contents') par = par.parentElement;
+        const pr = par.getBoundingClientRect();
         o.ct = n(pr.top - base.y); o.cb = n(pr.bottom - base.y);
       } else if (cs.position === 'fixed') { o.pos = 'fixed'; o.pt = cs.top === 'auto' ? null : n(cs.top); o.pb = cs.bottom === 'auto' ? null : n(cs.bottom); o.vy = n(r.top); }
       if (tag === 'input' || tag === 'select' || tag === 'textarea') {
@@ -5242,7 +5412,10 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       const clip = cs.overflow === 'hidden' || cs.overflowX === 'hidden' || sx;
       if (clip) o.clip = 1;
       // Inside a sideways list, the children are placed from its own left edge (unscrolled)
-      const nb = sx ? { x: r.left - e.scrollLeft, y: r.top } : base;
+      // A page of its own over this one (Filter, Date / time), taller than the screen: it scrolls itself
+      const syh = cs.position === 'fixed' && /auto|scroll/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 1;
+      const nb = sx ? { x: r.left - e.scrollLeft, y: r.top } : syh ? { x: r.left, y: r.top - e.scrollTop } : base;
+      if (syh) o.syh = n(e.scrollHeight);
       if (sx) { o.sx = n(e.scrollWidth); o.x0 = n(r.left - base.x); }
       const k = [];
       for (const ps of ['::before']) { const b = pseudo(e, ps, r, nb); if (b) k.push(b); }
@@ -5251,6 +5424,8 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
           const t = c.textContent;
           if (!t.trim() || tag === 'select' || tag === 'textarea') return;
           const rg = document.createRange(); rg.selectNodeContents(c);
+          // The space beside a word next to it isn't part of this one's place
+          if (!cs.whiteSpace.startsWith('pre')) { rg.setStart(c, t.length - t.trimStart().length); rg.setEnd(c, t.trimEnd().length); }
           const rects = [...rg.getClientRects()].filter((q) => q.width > 0);
           if (!rects.length) return;
           const x1 = Math.min(...rects.map((q) => q.left)), y1 = Math.min(...rects.map((q) => q.top));
@@ -5283,21 +5458,39 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
         }
       });
       for (const ps of ['::after']) { const b = pseudo(e, ps, r, nb); if (b) k.push(b); }
+      // The Save bar's colour carries on below it, behind the menu
+      if (e.classList.contains('jd-foot') && NATIVE) k.unshift({ x: 0, y: n(r.bottom - nb.y), w: n(root.clientWidth), h: 130, bg: cs.backgroundColor });
       if (k.length) o.k = k;
+      if (e === shrink) shrunk = o;
       return o;
     };
+    // A train's title shrinks as you scroll: painted at both ends, and the app moves between them
+    const shrink = root.querySelector('.jd-head.sh');
+    const shrinkTabs = shrink?.parentElement.querySelector(':scope > .db-tabs');
+    let shrunk = null;
     const rr = root.getBoundingClientRect();
     const base = { x: rr.left, y: rr.top + sy - sy - (rr.top + sy) + rr.top };
     fitTabs();
+    if (shrink && shrinkTabs) shrinkHead(shrink, shrinkTabs, 0, true);
     // Sticky parts are measured unstuck (where they sit in the page), so the app can stick them as it scrolls
     const sticky = new Map();
     for (const e of root.querySelectorAll('*')) {
       const c = getComputedStyle(e);
-      if (c.position === 'sticky') sticky.set(e, { pt: c.top === 'auto' ? null : n(c.top), pb: c.bottom === 'auto' ? null : n(c.bottom), was: e.style.position });
+      if (c.position === 'sticky' && c.display !== 'contents') sticky.set(e, { pt: c.top === 'auto' ? null : n(c.top), pb: c.bottom === 'auto' ? null : n(c.bottom), was: e.style.position });
     }
     sticky.forEach((v, e) => { e.style.position = 'static'; });
     let out;
-    try { out = walk(root, [], { x: rr.left, y: rr.top }); } finally { sticky.forEach((v, e) => { e.style.position = v.was; }); pageObs?.takeRecords(); }
+    try {
+      // Under Date / time or Filter the page itself doesn't show
+      out = document.querySelector('body > .wp') ? { p: [], x: 0, y: 0, w: n(rr.width), h: window.innerHeight } : walk(root, [], { x: rr.left, y: rr.top });
+      const full = shrunk;
+      if (full && shrinkTabs) {
+        shrinkHead(shrink, shrinkTabs, 1, true);
+        full.alt = walk(shrink, full.p, { x: rr.left, y: rr.top });
+        full.sr = HEAD_FULL - HEAD_SMALL;
+      }
+    } finally {
+      if (shrink && shrinkTabs) shrinkHead(shrink, shrinkTabs, 0, true); sticky.forEach((v, e) => { e.style.position = v.was; }); pageObs?.takeRecords(); }
     // Floating parts the site attaches to the body (the station list while typing) are drawn over the page
     if (out) [...document.body.children].forEach((c, i) => {
       if (c === root || c.contains(root) || c.tagName === 'SCRIPT') return;
@@ -5306,7 +5499,10 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       const o = walk(c, [-1, i], { x: rr.left, y: rr.top });
       if (o && o.w && o.h) out.k = [...(out.k || []), o];
     });
-    const lay = `${location.hash.split('/')[0]}|${route.detail || ''}|${route.info ?? ''}|${route.infoTab || ''}|${route.optPage || ''}|${route.jmap ? 1 : 0}|${route.staySheet || ''}`;
+    const [kind, , view, train] = (location.hash || '#home').split('/');
+    const sheet = document.querySelector('body > .wp, body > .wd-back') ? 'sheet' : '';
+    const lay = kind === '#board' ? `#board:${storage.get('trakz.boardCrs', '')}:${view || storage.get('trakz.boardView', 'dep')}|${train || ''}||${train ? route.infoTab || '' : ''}|${sheet}|0|${!train && cameBy ? 'link' : ''}`
+      : `${kind}|${(route.detail || '').replaceAll('|', '~')}|${route.info ?? ''}|${route.detail && route.info !== null ? route.infoTab || '' : ''}|${route.optPage || sheet}|${route.jmap ? 1 : 0}|${route.staySheet || ''}`;
     void base;
     return { bg: getComputedStyle(document.body).backgroundColor, root: out, h: n(root.scrollHeight), w: n(rr.width), sy: n(sy), vh: window.innerHeight, lay, dark: document.documentElement.dataset.theme === 'dark' };
   };
@@ -5328,6 +5524,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     queued = false;
     document.querySelectorAll('.db-tabs').forEach((t) => {
       const head = t.parentElement?.querySelector(':scope > .db-head');
+      if (head?.classList.contains('sh') && window.innerWidth < 1000) { shrinkHead(head, t); return; }
       if (!head || getComputedStyle(head).position !== 'sticky') { t.style.top = ''; return; }
       const top = (parseFloat(getComputedStyle(head).top) || 0) + head.offsetHeight;
       if (t.style.top !== `${top}px`) t.style.top = `${top}px`;

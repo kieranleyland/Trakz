@@ -21,7 +21,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <meta name="theme-color" content="#FFFFFF">
+  <meta name="theme-color" content="#E9EDEB">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <script>
@@ -38,6 +38,7 @@
   </script>
   <link id="design-font" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="mint.css">
 </head>
 <body class="jp-site">
   <main id="page" class="page"><div id="page-body" class="page-body"></div>
@@ -48,8 +49,9 @@
   <nav class="db-tabbar" aria-label="Main">
     <a class="db-brand" href="#home" aria-label="Trakz Journeys home">Trakz <span class="brand-sub">Journeys</span></a>
     <a href="#route" data-page="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><path d="M8.5 6H15a3.5 3.5 0 0 1 0 7H9a3.5 3.5 0 0 0 0 7h9M15 17l3 3-3 3"/></svg><span>Planner</span></a>
+    <a href="#board" data-page="board" data-view="dep"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 14L17 5M9.5 5H17v7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Departures</span></a>
+    <a href="#board" data-page="board" data-view="arr"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M18 5L7 14M7 6.5V14h7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Arrivals</span></a>
     <a href="#trips" data-page="trips"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg><span>Saved</span></a>
-    <a href="#board" data-page="board"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg><span>Departures</span></a>
     <a href="#map" data-page="map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg><span>Live map</span></a>
     <span class="db-tabmode wide-only" id="tabmode"></span>
   </nav>

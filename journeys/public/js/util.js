@@ -144,3 +144,18 @@ export function slideDetails() {
     else { d.dataset.closing = '1'; slide(d, false, { from: min, done: () => { d.open = false; end(); } }); }
   });
 }
+
+/**
+ * A page's parts rise into place when it opens (mint.css, `body.go`). `key` names what's showing: the same page drawn
+ * again, or an update arriving while it settles, doesn't move. Not in the app, which has its own.
+ */
+let shown = null;
+let goTimer = 0;
+export function enterPage(key) {
+  if (window.TrakzNative?.nativeTabs) return;
+  const c = document.body.classList;
+  clearTimeout(goTimer);
+  c.toggle('go', key !== shown);
+  if (key !== shown) goTimer = setTimeout(() => c.remove('go'), 1300);
+  shown = key;
+}

@@ -3,13 +3,13 @@
 // 30 seconds while Live is on.
 import { isLoco } from './fleet.js';
 import { state, emit } from './state.js';
-import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, toWall, ukOffsetMs, storage, MINOR_DELAY_MIN, MAJOR_DELAY_MIN, slide } from './util.js';
+import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, toWall, ukOffsetMs, storage, MINOR_DELAY_MIN, MAJOR_DELAY_MIN, slide, enterPage } from './util.js';
 import { isStop, ensurePlace } from './places.js';
 import { LINE_COLOURS, tflStatus } from './tfl.js';
 import { loadUsual, usualLoad } from './ops.js';
 import { stationCalls, withoutReplaced, stationOthers, ttIndex, service, trainsByHeadcode } from './timetable.js';
 import { ldbDepartures, matchService, departureEntry, terminates, partEnds, gainsCoaches, patternChange, patternWords, patternLabel, shortReason, causeOnly, alteration } from './ldb.js';
-import { suggest, drawKeepingField, trainCat, endsHtml, gainsBtn, GAINS, ICON, PERSON, openTrainInfo, domTree, kindHeader, modeBtn, svcIcon, svcName, destHtml, shorterThanPlanned, segFor, loadC2c, c2cShort, isExpress, isShip, modesPageHtml, wireModesPage, MODE_NAMES } from './route.js';
+import { suggest, drawKeepingField, trainCat, endsHtml, gainsBtn, GAINS, ICON, PERSON, openTrainInfo, domTree, kindHeader, modeBtn, svcIcon, svcName, hcOf, destHtml, shorterThanPlanned, segFor, loadC2c, c2cShort, isExpress, isShip, modesPageHtml, wireModesPage, MODE_NAMES } from './route.js';
 import { parkMap } from './trainmap.js';
 import { trustReason } from './reasons.js';
 import { openWhen, whenDialog } from './when.js';
@@ -109,7 +109,7 @@ addEventListener('message', (e) => {
   if (e.origin !== MAP_ORIGIN || !mapFrame || e.source !== mapFrame.contentWindow) return;
   const m = e.data || {};
   if (m.trakz === 'ready') { mapSent = ''; if (b.train) { const x = [...b.calls, ...b.others].find((y) => y.key === b.train); if (x) mapFrame.contentWindow?.postMessage({ trakz: 'train', key: x.key, hc: x.hc || null, crs: b.crs }, MAP_ORIGIN); } else sendMap(); }
-  else if (m.trakz === 'station' && typeof m.crs === 'string' && state.stationByCrs.has(m.crs) && m.crs !== b.crs && b.el) location.hash = `#board/${m.crs}`;
+  else if (m.trakz === 'station' && typeof m.crs === 'string' && state.stationByCrs.has(m.crs) && m.crs !== b.crs && b.el) location.hash = `#board/${m.crs}/${VIEW.v}`;
   else if (m.trakz === 'train' && b.el) {
     // By its schedule; a train not yet linked to one, by headcode (the board's train with it nearest now)
     const all = [...b.calls, ...b.others];
@@ -121,7 +121,7 @@ addEventListener('message', (e) => {
     if (!x || x.key === b.train) return;
     if (!b.train) b.scroll = window.scrollY;
     b.pushed = !b.train;
-    const to = `${boardHash()}/${rowMode(x)}/${encodeURIComponent(x.key)}`;
+    const to = `${boardHash()}/${encodeURIComponent(x.key)}`;
     if (b.train) location.replace(to); else location.hash = to;
   }
   else if (m.trakz === 'close' && b.train) {
@@ -158,6 +158,16 @@ export function closeBoard() {
 
 export async function openBoard(el, crs, mode, train) {
   b.el = el;
+  // Departures and Arrivals are a page each
+  const view = mode === 'arr' || mode === 'dep' ? mode : VIEW.v;
+  const turned = view !== VIEW.v;
+  if (turned) {
+    VIEW.v = view;
+    storage.set('trakz.boardView', VIEW.v);
+    // The filter station follows the page: calling after here for departures, before here for arrivals
+    const via = b.filter.before || b.filter.after;
+    if (via) { b.filter.before = view === 'arr' ? via : null; b.filter.after = view === 'arr' ? null : via; b.viaAt = {}; }
+  }
   b.mode = 'dep'; // stops (buses, trams): departures; stations: departures and arrivals together
   const saved = storage.get('trakz.boardCrs', null);
   const known = (c) => c && (state.stationByCrs.has(c) || (isStop(c) && ensurePlace(c)));
@@ -194,11 +204,14 @@ export async function openBoard(el, crs, mode, train) {
   render();
   window.scrollTo(0, 0);
   if (b.crs) await load();
+  if (turned && (b.filter.before || b.filter.after)) { await loadVia(); render(); }
   schedule();
 }
 
 const crsHash = (c) => (c ? (isStop(c) ? encodeURIComponent(c) : c) : '');
-const boardHash = () => `#board/${crsHash(b.crs)}`;
+const boardHash = () => `#board/${crsHash(b.crs)}${b.crs ? `/${VIEW.v}` : ''}`;
+/** Which of the two pages the board shows (the menu marks it). */
+export const boardView = () => VIEW.v;
 
 /** Journey information for the open train, with live times when known. */
 async function showTrain(quiet) {
@@ -209,7 +222,6 @@ async function showTrain(quiet) {
   if (onMap && mapFrame) { mapSent = ''; mapFrame.contentWindow?.postMessage({ trakz: 'train', key: x.key, hc: x.hc || null, crs: b.crs }, MAP_ORIGIN); }
   await openTrainInfo(b.el, x, {
     crs: b.crs, mode: rowMode(x), lv: rowMode(x) === 'dep' ? b.ldb[x.key] : null, trust: b.trust[x.key], quiet, noMap: onMap,
-    onBack: () => { if (b.pushed) history.back(); else location.hash = boardHash(); },
   });
 }
 
@@ -733,7 +745,7 @@ function rowHtml(x, i) {
     <button class="bd-main" data-row="${esc(x.key)}" aria-label="Journey information: ${esc(what)}">
       <span class="bd-t"><b class="${st?.x ? 'struck' : ''}">${fmtWall(timeOf(x))}</b>${st && !st.x ? `<em class="${st.cls} ${/\d/.test(st.text) ? '' : 'word'}">${esc(st.text)}</em>` : ''}</span>
       <span class="bd-mid">
-        <span class="bd-op"><span class="bd-mode cat-${cat}">${svcIcon(x)}</span><span class="bd-opn">${esc(opName)}</span><span class="bd-hc">${esc(x.hc || '')}</span>${passing ? `<span class="bd-tag">${passesWord(x)}</span>` : ''}${gone && !st?.x ? `<span class="bd-tag">${passing ? 'Passed' : rm === 'dep' ? 'Departed' : 'Arrived'}</span>` : ''}</span>
+        <span class="bd-op"><span class="bd-mode cat-${cat}">${svcIcon(x)}</span><span class="bd-opn">${esc(opName)}</span><span class="bd-hc">${esc(kind === 'pax' || kind === 'bus' ? hcOf(x) : x.hc || '')}</span>${passing ? `<span class="bd-tag">${passesWord(x)}</span>` : ''}${gone && !st?.x ? `<span class="bd-tag">${passing ? 'Passed' : rm === 'dep' ? 'Departed' : 'Arrived'}</span>` : ''}</span>
         <span class="bd-dest">${passing ? `${esc(x.origin)} to ${esc(x.dest)}` : (st?.ends ? destHtml(other, { here: true }) : termAt ? destHtml(other, termAt) : endsHtml(rm === 'dep' ? goesTo(x, l?.s) : other, rm !== 'dep') + (gains(x, l) ? gainsBtn() : ''))}</span>
         ${arrTerm ? `<span class="bd-to">to ${destHtml(x.dest, arrTerm)}</span>` : ''}
         ${lvl ? `<span class="bd-occ"${!busyLevelLive(l?.s) ? ` data-credit="load:${esc(x.atoc || '')}"` : ''}>${occ(lvl)}<span>${OCC_WORD[lvl]}</span></span>` : ''}
@@ -844,7 +856,6 @@ function openFilter() {
   const draw = () => {
     back.innerHTML = asPage
       ? `<header class="wp-head">
-          <button type="button" class="wp-icon" data-bf="back" aria-label="Back without changes">${BF_BACK}</button>
           <h2 id="bf-title">Filter</h2>
           <button type="button" class="wp-icon wp-ok" data-bf="accept" aria-label="Apply">${BF_TICK}</button>
         </header>
@@ -857,7 +868,6 @@ function openFilter() {
       <button type="button" class="wd-accept" data-bf="accept">Accept</button>
     </div>`;
     back.querySelector('[data-bf="close"]')?.addEventListener('click', () => done(true));
-    back.querySelector('[data-bf="back"]')?.addEventListener('click', () => done(false));
     back.querySelector('[data-bf="accept"]').onclick = () => done(true);
     back.querySelector('[data-bf="reset"]')?.addEventListener('click', () => { f.before = null; f.after = null; f.op = null; f.modes = { ...f.modes, ...Object.fromEntries(mkeys.map((k) => [k, true])) }; f.show = { ...f.show, ...Object.fromEntries(SHOW.map(([k]) => [k, false])) }; draw(); });
     wireModesPage(back, f.modes, mkeys, { set: (on) => { const y = back.scrollTop; f.modes = on; draw(); back.scrollTop = y; }, back: () => {} });
@@ -891,16 +901,17 @@ function renderNow() {
   const c = center();
   const stop = isStop(b.crs);
   const rows = stop ? stopVisible() : visible();
+  enterPage(`board|${b.crs}|${VIEW.v}|${rows.length ? 1 : 0}`);
   const dayOf = (w) => new Date(dateWallMs(wallDate(w))).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'long', ...(wallDate(w).slice(0, 4) === wallDate(wallNow()).slice(0, 4) ? {} : { year: 'numeric' }) }).replace(',', '');
   const when = `${b.at === null || wallDate(c) === wallDate(wallNow()) ? 'Today' : new Date(dateWallMs(wallDate(c))).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })}, ${fmtWall(c)}`;
   el.innerHTML = `
     <div class="db-search bd-stack"><div class="db-search-form">
       <div class="bd-top2">
+        <h1 class="nb">${VIEW.v === 'arr' && !stop ? 'Arrivals' : 'Departures'}</h1>
         <div class="bd-titlebar">
-          <a class="db-iconbtn pg-home" href="#home" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a><label class="bd-field bd-station"><span class="bd-sicon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></span><input data-end="board" value="${esc(st?.n || '')}" placeholder="Station, headcode or unit number" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="jp-sugg" aria-label="Station, headcode or unit number"></label>
+          <label class="bd-field bd-station"><span class="bd-sicon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></span><input data-end="board" value="${esc(st?.n || '')}" placeholder="Station, headcode or unit number" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="jp-sugg" aria-label="Station, headcode or unit number"></label>
           <span class="narrow-only">${modeBtn()}</span>
         </div>
-        ${stop ? '' : `<div class="bd-seg" role="tablist" aria-label="Departures or arrivals"><button type="button" role="tab" data-view="dep" aria-selected="${VIEW.v === 'dep'}">Departures</button><button type="button" role="tab" data-view="arr" aria-selected="${VIEW.v === 'arr'}">Arrivals</button></div>`}
         <div class="bd-group">
           <button type="button" class="bd-opt" data-whendlg aria-haspopup="dialog"><span class="bd-oi">${CAL}</span><span>Date/Time</span><b>${b.live ? 'Live' : esc(when)}</b><span class="bd-chev">${CHEV}</span></button>
           <button type="button" class="bd-opt" data-filterdlg aria-haspopup="dialog"><span class="bd-oi">${FUNNEL}</span><span>Filter</span><b>${esc(filterText())}</b><span class="bd-chev">${CHEV}</span></button>
@@ -995,7 +1006,7 @@ function wire(el) {
   suggest(inp, (code) => {
     if (!code || !state.stationByCrs.has(code)) return;
     storage.set('trakz.boardCrs', code);
-    location.hash = `#board/${crsHash(code)}`;
+    location.hash = `#board/${crsHash(code)}/${VIEW.v}`;
   }, { trains: { test: (q) => HC_RE.test(q) || UNIT_RE.test(q), find: findTrains } });
 
   const liveSw = el.querySelector('[data-act="live"]'); // in the Date/Time panel, when open
@@ -1005,15 +1016,6 @@ function wire(el) {
     schedule();
     if (b.live) refresh().then(render); else render();
   };
-  el.querySelectorAll('[data-view]').forEach((x) => (x.onclick = () => {
-    if (VIEW.v === x.dataset.view) return;
-    VIEW.v = x.dataset.view;
-    storage.set('trakz.boardView', VIEW.v);
-    // The filter station follows the view: calling after here for departures, before here for arrivals
-    const via = b.filter.before || b.filter.after;
-    if (via) { b.filter.before = VIEW.v === 'arr' ? via : null; b.filter.after = VIEW.v === 'arr' ? null : via; render(); loadVia().then(render); return; }
-    render();
-  }));
   el.querySelectorAll('[data-mode]').forEach((x) => (x.onclick = async () => {
     if (b.mode === x.dataset.mode) return;
     b.mode = x.dataset.mode;
@@ -1050,7 +1052,7 @@ function wire(el) {
   el.querySelectorAll('[data-row]').forEach((x) => (x.onclick = () => {
     b.scroll = window.scrollY;
     b.pushed = true;
-    { const r = [...b.calls, ...b.others].find((y) => y.key === x.dataset.row); location.hash = `${boardHash()}/${r ? rowMode(r) : 'dep'}/${encodeURIComponent(x.dataset.row)}`; }
+    location.hash = `${boardHash()}/${encodeURIComponent(x.dataset.row)}`;
   }));
 }
 
@@ -1084,7 +1086,7 @@ async function splitDiagram(key) {
   host.style.display = 'none';
   document.body.append(host);
   try {
-    await openTrainInfo(host, x, { crs: b.crs, mode: rowMode(x), lv: rowMode(x) === 'dep' ? b.ldb[x.key] : null, trust: b.trust[x.key], quiet: true, cards: true, onBack: () => {} });
+    await openTrainInfo(host, x, { crs: b.crs, mode: rowMode(x), lv: rowMode(x) === 'dep' ? b.ldb[x.key] : null, trust: b.trust[x.key], quiet: true, cards: true });
     return host.innerHTML;
   } finally { host.remove(); }
 }
@@ -1193,6 +1195,8 @@ function noticesModel() {
 }
 export const boardApp = {
   host: null,
+  /** Fetches the open board (or train) again now. */
+  async reload() { if (!b.crs) return; await refresh(); if (b.train) await showTrain(true); else render(); },
   /** Opens (or refreshes) the board for a station; view 'dep' or 'arr'. */
   async open(crs, view) {
     if (view && view !== VIEW.v) { VIEW.v = view; storage.set('trakz.boardView', VIEW.v); }
@@ -1257,7 +1261,7 @@ export const boardApp = {
     let host = boardApp.trainHost;
     if (!host) { host = boardApp.trainHost = document.createElement('div'); host.style.display = 'none'; document.body.append(host); }
     boardApp.trainKey = key;
-    await openTrainInfo(host, x, { crs: at.crs, mode: 'dep', lv: null, trust: null, onBack: () => {} });
+    await openTrainInfo(host, x, { crs: at.crs, mode: 'dep', lv: null, trust: null });
     return domTree(host);
   },
   /** A train's page as data (route.js domTree): opened on a hidden element so the site's own page logic runs. */
@@ -1267,7 +1271,7 @@ export const boardApp = {
     let host = boardApp.trainHost;
     if (!host) { host = boardApp.trainHost = document.createElement('div'); host.style.display = 'none'; document.body.append(host); }
     boardApp.trainKey = key;
-    await openTrainInfo(host, x, { crs: b.crs, mode: rowMode(x), lv: rowMode(x) === 'dep' ? b.ldb[x.key] : null, trust: b.trust[x.key], onBack: () => {} });
+    await openTrainInfo(host, x, { crs: b.crs, mode: rowMode(x), lv: rowMode(x) === 'dep' ? b.ldb[x.key] : null, trust: b.trust[x.key] });
     return domTree(host);
   },
   /** The drawing for a row's (i), as data: null when there's none (the app shows the row's words). */
@@ -1288,7 +1292,7 @@ export const boardApp = {
     const x = [...b.calls, ...b.others].find((y) => y.key === boardApp.trainKey);
     if (!x || !boardApp.trainHost) return null;
     await refresh();
-    await openTrainInfo(boardApp.trainHost, x, { crs: b.crs, mode: rowMode(x), lv: rowMode(x) === 'dep' ? b.ldb[x.key] : null, trust: b.trust[x.key], quiet: true, onBack: () => {} });
+    await openTrainInfo(boardApp.trainHost, x, { crs: b.crs, mode: rowMode(x), lv: rowMode(x) === 'dep' ? b.ldb[x.key] : null, trust: b.trust[x.key], quiet: true });
     return domTree(boardApp.trainHost);
   },
   /** What the Filter page shows. */

@@ -1,10 +1,10 @@
 // Trakz Journeys: a standalone UK journey planner. Trains and live times come from Trakz.
 import { isStop, ensurePlace } from './places.js';
 import { state, on, TRAKZ } from './state.js';
-import { getJSON } from './util.js';
+import { getJSON, storage } from './util.js';
 import { slideDetails } from './util.js';
 import { openRoute, setPage, modeBtn } from './route.js';
-import { openBoard, closeBoard } from './board.js';
+import { openBoard, closeBoard, boardView } from './board.js';
 import { openLiveMap, closeLiveMap } from './livemap.js';
 import { watchCredits, fitMaps } from './credits.js';
 import { applyDesign, currentDesign, openDesigns, setMode, currentMode } from './designs.js';
@@ -87,15 +87,28 @@ on('close-panel', () => {});
 let opened = false;
 // Inside the Android app (version 2 on): the app draws the menu and shows Departures natively
 const NATIVE = (() => { try { return !!window.TrakzNative?.nativeTabs?.(); } catch { return false; } })();
+// From version 95 the app draws Departures and Arrivals from this page too, as it does the others
+const PAGES = (() => { try { return !!window.TrakzNative?.boardPages?.(); } catch { return false; } })();
 if (NATIVE) document.documentElement.classList.add('native-tabs');
 // A link to one train (a train's other section): the app opens it on Departures. The page here stays on the journey,
 // so Back finds it as it was and the link works again.
-if (NATIVE) document.addEventListener('click', (e) => {
+if (NATIVE && !PAGES) document.addEventListener('click', (e) => {
   const m = e.target.closest?.('a[href^="#board/"]')?.getAttribute('href').match(/^#board\/([A-Za-z]{3})\/dep\/([^/?]+)$/);
   if (!m) return;
   e.preventDefault();
   try { window.TrakzNative.page('board', `${m[1].toUpperCase()}@${decodeURIComponent(m[2])}`); } catch { /* older app */ }
 });
+/** The menu: the page you're on, and Departures and Arrivals at the station you last looked at. */
+function mark(page, view = null) {
+  document.documentElement.classList.toggle('on-plan', page === 'search');
+  const last = storage.get('trakz.boardCrs', null);
+  const m = /^#board\/([^/?]+)/.exec(location.hash);
+  const at = m ? m[1] : last ? encodeURIComponent(last) : '';
+  document.querySelectorAll('.db-tabbar [data-page]').forEach((x) => {
+    x.classList.toggle('on', x.dataset.page === page && (!view || x.dataset.view === view));
+    if (x.dataset.view) x.setAttribute('href', at ? `#board/${at}/${x.dataset.view}` : `#board//${x.dataset.view}`);
+  });
+}
 function show() {
   const [kind, a, b, c] = location.hash.slice(1).split('?')[0].split('/');
   if (NATIVE) {
@@ -103,7 +116,8 @@ function show() {
       const crs = kind === 'map' && a && /^\d{4}-\d{2}-\d{2}$/.test(b || '') ? `${decodeURIComponent(a)}@${b}` : kind === 'route' && a && b ? `${decodeURIComponent(a)}/${decodeURIComponent(b)}` : /^[A-Za-z]{3}$/.test(a || '') ? a.toUpperCase() : '';
       // A train's page: the app opens it by its departure time here
       const at = kind === 'board' && c && window.trakzOpenAt?.key === decodeURIComponent(c) ? `@${window.trakzOpenAt.at}` : '';
-      window.TrakzNative.page(kind === 'board' ? (b === 'arr' ? 'board-web' : 'board') : (kind || 'home'), crs + at);
+      if (PAGES && kind === 'board') window.TrakzNative.page('boards', b === 'arr' || b === 'dep' ? b : boardView());
+      else window.TrakzNative.page(kind === 'board' ? (b === 'arr' ? 'board-web' : 'board') : (kind || 'home'), crs + at);
     } catch { /* older app */ }
   }
   const ok = (c) => {
@@ -114,7 +128,7 @@ function show() {
     return state.stationByCrs.has(code.toUpperCase()) ? code.toUpperCase() : undefined;
   };
   if (kind === 'map') {
-    document.querySelectorAll('.db-tabbar [data-page]').forEach((x) => x.classList.toggle('on', x.dataset.page === 'map'));
+    mark('map');
     closeBoard();
     let uid = a || '';
     try { uid = decodeURIComponent(uid); } catch { /* keep as is */ }
@@ -123,8 +137,7 @@ function show() {
   }
   closeLiveMap();
   const page = kind === 'settings' ? 'settings' : kind === 'trips' ? 'trips' : kind === 'board' ? 'board' : !kind || kind === 'home' ? 'home' : 'search';
-  const tab = page;
-  document.querySelectorAll('.db-tabbar [data-page]').forEach((x) => x.classList.toggle('on', x.dataset.page.split(' ').includes(tab)));
+  mark(page, page === 'board' ? (b === 'arr' || b === 'dep' ? b : boardView()) : null);
   if (page === 'board') {
     setPage('board');
     if (!opened) { openRoute(body, {}); opened = true; }
@@ -146,6 +159,16 @@ async function start() {
     return;
   }
   state.stationByCrs = new Map(state.stations.map((s) => [s.c, s]));
+  // Opened straight at a page (a link, a notification): the browser's back goes to the page it belongs to, as if you had come that way
+  if (!NATIVE && history.length <= 1 && !history.state) {
+    const here = location.hash;
+    const [kind, crs, view, key] = here.slice(1).split('/');
+    if (kind && kind !== 'home' && kind !== 'shared') {
+      history.replaceState(null, '', '#home');
+      if (kind === 'board' && key) history.pushState(null, '', `#board/${crs}/${view}`);
+      history.pushState(null, '', here);
+    }
+  }
   show();
   window.addEventListener('hashchange', show);
 }

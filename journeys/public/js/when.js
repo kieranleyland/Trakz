@@ -111,7 +111,6 @@ export function openWhen(o) {
   back.querySelector('.wd-day.sel, .wd-x')?.focus();
 }
 
-const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg>';
 const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const PEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>';
 const DROP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>';
@@ -167,7 +166,6 @@ function openWhenPage({ title = 'Date / time', at = null, mode = null, modes = n
     const canNext = !max || wallDate(Date.UTC(...nm, 1) + 12 * 3_600_000) <= max;
     page.innerHTML = `
       <header class="wp-head">
-        <button type="button" class="wp-icon" data-wp="back" aria-label="Back without changes">${BACK}</button>
         <h2 id="wp-title">${esc(title)}</h2>
         <button type="button" class="wp-icon wp-ok" data-wp="apply" aria-label="Apply">${TICK}</button>
       </header>
@@ -234,8 +232,7 @@ function openWhenPage({ title = 'Date / time', at = null, mode = null, modes = n
       showDate(); draw(); return;
     }
     const a = t.dataset.wp;
-    if (a === 'back') close(false);
-    else if (a === 'apply') close(true);
+    if (a === 'apply') close(true);
     else if (a === 'type') { s.typing = !s.typing; draw(); if (s.typing) page.querySelector('[data-wp=date]')?.focus(); }
     else if (a === 'months') { s.months = !s.months; draw(); }
     else if (a === 'prev') { view = view.m ? { y: view.y, m: view.m - 1 } : { y: view.y - 1, m: 11 }; draw(); }
@@ -248,7 +245,7 @@ function openWhenPage({ title = 'Date / time', at = null, mode = null, modes = n
     if (k === 'live') { s.live = e.target.checked; if (s.live) { const n = wallNow(); s.now = true; s.date = wallDate(n); s.mins = Math.floor((n - dateWallMs(s.date)) / 60_000); showDate(); } draw(); }
   });
   draw();
-  page.querySelector('[data-wp=back]')?.focus();
+  page.querySelector('[data-wp=apply]')?.focus();
 }
 
 /** Wide screens get the dialog; phones get a full page. */

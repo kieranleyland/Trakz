@@ -62,6 +62,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalDensity
@@ -83,6 +85,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.max
@@ -97,7 +101,7 @@ import kotlin.math.roundToInt
 
 sealed interface PItem { val x: Float; val y: Float; val w: Float; val h: Float }
 
-data class PFont(val family: String, val size: Float, val weight: Int, val line: Float, val italic: Boolean, val spacing: Float)
+data class PFont(val family: String, val size: Float, val weight: Int, val line: Float, val italic: Boolean, val spacing: Float, val tab: Boolean = false)
 data class PText(
     override val x: Float, override val y: Float, override val w: Float, override val h: Float,
     val t: String, val lines: Int, val f: PFont, val col: Color, val dec: String?, val al: String, val mw: Float,
@@ -110,8 +114,14 @@ data class PBox(
     val click: Boolean, val href: String?, val pos: String?, val pt: Float?, val pb: Float?, val vy: Float,
     val input: PInput?, val sx: Float?, val kids: List<PItem>, val map: Boolean = false, val clip: Boolean = false, val ct: Float? = null, val cb: Float? = null, val spin: Boolean = false,
     val via: Int = 0, val drag: Int = 0,
+    /** Corners that differ (top left, top right, bottom right, bottom left). */
+    val rads: List<Float>? = null,
+    /** A page over the page that scrolls itself: how tall its contents are. */
+    val syh: Float? = null,
+    /** A title that shrinks: how it looks once the page has scrolled by `sr`. */
+    val alt: PBox? = null, val sr: Float = 0f,
 ) : PItem
-data class PPage(val bg: Color?, val root: PBox, val h: Float, val w: Float, val sy: Float, val vh: Float, val lay: String)
+data class PPage(val bg: Color?, val root: PBox, val h: Float, val w: Float, val sy: Float, val vh: Float, val lay: String, val dark: Boolean = false)
 
 private fun color(s: String?): Color? {
     if (s == null || s == "none") return null
@@ -127,10 +137,11 @@ private fun color(s: String?): Color? {
 }
 private fun JSONObject.f(k: String) = optDouble(k, 0.0).toFloat()
 private fun font(a: JSONArray?): PFont = if (a == null) PFont("Inter", 16f, 400, 0f, false, 0f)
-else PFont(a.optString(0), a.optDouble(1).toFloat(), a.optInt(2, 400), a.optDouble(3).toFloat(), a.optInt(4) == 1, a.optDouble(5).toFloat())
+else PFont(a.optString(0), a.optDouble(1).toFloat(), a.optInt(2, 400), a.optDouble(3).toFloat(), a.optInt(4) == 1, a.optDouble(5).toFloat(), a.optInt(6) == 1)
 
-private fun item(o: JSONObject): PItem? {
-    if (o.has("t") && !o.has("p")) return PText(o.f("x"), o.f("y"), o.f("w"), o.f("h"), o.optString("t"), o.optInt("l", 1), font(o.optJSONArray("f")), color(o.optString("col")) ?: Color.Black,
+/** `dim`: how see-through what it's in is (a departed train), which the site's parts share. */
+private fun item(o: JSONObject, dim: Float = 1f): PItem? {
+    if (o.has("t") && !o.has("p")) return PText(o.f("x"), o.f("y"), o.f("w"), o.f("h"), o.optString("t"), o.optInt("l", 1), font(o.optJSONArray("f")), (color(o.optString("col")) ?: Color.Black).let { it.copy(alpha = it.alpha * dim) },
         o.optString("dec").takeIf { it.isNotEmpty() && it != "null" && !o.isNull("dec") }, o.optString("al"), o.f("mw"))
     if (o.has("svg")) {
         val ps = o.getJSONArray("svg")
@@ -142,7 +153,7 @@ private fun item(o: JSONObject): PItem? {
                 val p = ps.getJSONObject(i)
                 val nodes = runCatching { PathParser().parsePathString(p.optString("d")).toNodes() }.getOrNull() ?: continue
                 val fill = color(p.optString("f")); val stroke = color(p.optString("s"))
-                val a = p.optDouble("o", 1.0).toFloat()
+                val a = p.optDouble("o", 1.0).toFloat() * dim
                 addPath(nodes, fill = fill?.let { SolidColor(it) }, fillAlpha = a, stroke = stroke?.let { SolidColor(it) }, strokeAlpha = a,
                     strokeLineWidth = p.optDouble("w", 1.0).toFloat(), strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
             }
@@ -159,15 +170,18 @@ private fun item(o: JSONObject): PItem? {
             if (opts == null) emptyList() else (0 until opts.length()).map { opts.getJSONArray(it).let { a -> a.optString(0) to a.optString(1) } }, i.optInt("dis") == 1, i.optString("end").takeIf { it.isNotEmpty() })
     }
     val k = o.optJSONArray("k")
+    val op = o.optDouble("op", 1.0).toFloat() * dim
     return PBox(
         o.f("x"), o.f("y"), o.f("w"), o.f("h"), path, color(o.optString("bg")), o.optString("bgi").takeIf { it.isNotEmpty() },
         o.optString("bgs").takeIf { it.isNotEmpty() }, o.optString("bgp").takeIf { it.isNotEmpty() },
         if (bdA == null) null else (0 until bdA.length()).map { i -> bdA.optJSONArray(i)?.let { a -> a.optDouble(0).toFloat() to (color(a.optString(1)) ?: Color.Transparent) } },
-        o.f("rad"), o.optDouble("op", 1.0).toFloat(), o.f("rot"), o.optInt("c") == 1, o.optString("hr").takeIf { it.isNotEmpty() },
+        o.f("rad"), op, o.f("rot"), o.optInt("c") == 1, o.optString("hr").takeIf { it.isNotEmpty() },
         o.optString("pos").takeIf { it.isNotEmpty() }, if (o.has("pt") && !o.isNull("pt")) o.f("pt") else null, if (o.has("pb") && !o.isNull("pb")) o.f("pb") else null, o.f("vy"),
-        inp, if (o.has("sx")) o.f("sx") else null, if (k == null) emptyList() else (0 until k.length()).mapNotNull { k.optJSONObject(it)?.let(::item) }, o.optInt("map") == 1, o.optInt("clip") == 1,
+        inp, if (o.has("sx")) o.f("sx") else null, if (k == null) emptyList() else (0 until k.length()).mapNotNull { k.optJSONObject(it)?.let { c -> item(c, op) } }, o.optInt("map") == 1, o.optInt("clip") == 1,
         if (o.has("ct")) o.f("ct") else null, if (o.has("cb")) o.f("cb") else null, o.optInt("spin") == 1,
         o.optInt("via"), o.optInt("drag"),
+        o.optJSONArray("rads")?.let { a -> (0 until 4).map { a.optDouble(it, 0.0).toFloat() } }, if (o.has("syh")) o.f("syh") else null,
+        o.optJSONObject("alt")?.let { item(it) } as? PBox, o.f("sr"),
     )
 }
 
@@ -176,7 +190,7 @@ fun parsePage(json: String?): PPage? {
     return runCatching {
         val o = JSONObject(json)
         if (o.has("error")) return null
-        PPage(color(o.optString("bg")), item(o.getJSONObject("root")) as PBox, o.f("h"), o.f("w"), o.f("sy"), o.f("vh"), o.optString("lay"))
+        PPage(color(o.optString("bg")), item(o.getJSONObject("root")) as PBox, o.f("h"), o.f("w"), o.f("sy"), o.f("vh"), o.optString("lay"), o.optBoolean("dark"))
     }.getOrNull()
 }
 
@@ -184,17 +198,30 @@ fun parsePage(json: String?): PPage? {
 @Composable
 fun PageView(hash: String, onLeave: (() -> Unit)? = null) {
     val p = P
+    val board = hash.startsWith("#board")
+    val ctx = LocalContext.current
+    val dark = androidx.compose.runtime.rememberUpdatedState(p.dark).value
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf<PPage?>(PageCache.pages[hash]) }
     var seen by remember { mutableStateOf(false) }
-    fun took(json: String?) {
-        val pg = parsePage(json) ?: return
+    suspend fun took(json: String?) {
+        val pg = withContext(Dispatchers.Default) { parsePage(json) } ?: return
+        // The site may still be on the page you came from
+        if (board != pg.lay.startsWith("#board")) return
+        if (onLeave == null && !board && !pg.lay.startsWith(hash)) return
+        if (board && !pg.lay.substringBefore('|').endsWith(hash.takeLast(4).replace('/', ':'))) return
         // A page shown on its own (Settings) closes when the site leaves it (its back button)
         if (onLeave != null) { if (!pg.lay.startsWith(hash)) { if (seen) onLeave(); return }; seen = true }
         page = pg; PageCache.pages[hash] = pg
+        if (pg.dark != dark) Look.set(ctx, if (pg.dark) "dark" else "light")
     }
-    LaunchedEffect(hash) {
-        Nav.web?.evaluateJavascript("if(!location.hash.startsWith('$hash'))location.hash='$hash'", null)
+    LaunchedEffect(hash, Nav.want, Nav.settings) {
+        // Under Settings: waits, and comes back to its own page after
+        if (onLeave == null && Nav.settings) return@LaunchedEffect
+        val want = Nav.want?.takeIf { board && it.contains(hash.takeLast(4)) }
+        if (want != null && "/./" !in want) { PageCache.pages.remove(hash); page = null }
+        took(runCatching { WebCalls.call("pageGo", want ?: hash, timeoutMs = 10_000) }.getOrNull())
+        if (want != null && Nav.want == want) Nav.want = null
         var last = -1
         while (true) {
             val v = runCatching { WebCalls.call("pageVersion", timeoutMs = 5_000) }.getOrNull()?.toIntOrNull() ?: -2
@@ -208,8 +235,13 @@ fun PageView(hash: String, onLeave: (() -> Unit)? = null) {
     BackHandler(enabled = onLeave == null && page?.lay?.split('|')?.drop(1)?.any { it.isNotEmpty() && it != "0" && it != "journey" } == true) {
         scope.launch { if (runCatching { WebCalls.call("pageBack") }.getOrNull() != "true") Nav.goHome() }
     }
-    Box(Modifier.fillMaxSize().background(p.bg)) {
-        val pg = page ?: return@Box
+    // Date / time and Filter take the whole screen, the menu too
+    val sheet = page?.lay?.split('|')?.getOrNull(4) == "sheet"
+    LaunchedEffect(sheet) { Nav.sheet = sheet }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Nav.sheet = false } }
+    var pulling by remember { mutableStateOf(false) }
+    Refreshing(board && !sheet, pulling, { pulling = true; scope.launch { took(runCatching { WebCalls.call("pageRefresh", timeoutMs = 20_000) }.getOrNull()); pulling = false } }) {
+        val pg = page ?: return@Refreshing
         AnimatedContent(
             targetState = pg, contentKey = { it.lay },
             transitionSpec = {
@@ -227,7 +259,7 @@ fun PageView(hash: String, onLeave: (() -> Unit)? = null) {
         }
         StationAsk.path?.let { at ->
             androidx.activity.compose.BackHandler { StationAsk.path = null }
-            StationSearch(onPick = { code -> StationAsk.path = null; act("pagePick", arrayOf(JSONArray(at), code)) }, onClose = { StationAsk.path = null }, placeholder = StationAsk.ph.ifEmpty { "Station name" })
+            StationSearch(onPick = { code -> StationAsk.path = null; act("pagePick", arrayOf(JSONArray(at), code)) }, onClose = { StationAsk.path = null }, placeholder = StationAsk.ph.ifEmpty { "Station name" }.substringBefore(", headcode"))
         }
     }
 }
@@ -235,17 +267,25 @@ fun PageView(hash: String, onLeave: (() -> Unit)? = null) {
 /** One laid-out page: scrolls, with its fixed parts on top. */
 @Composable
 fun PageBody(cur: PPage, act: (String, Array<Any?>) -> Unit) {
-            val scroll = rememberScrollState()
     val density = LocalDensity.current
-    LaunchedEffect(cur.lay) { scroll.scrollTo((cur.sy * density.density).roundToInt()) }
+    // Back on a page you came from: where you left it. A new page: where the site has it
+    val scroll = remember(cur.lay) {
+        val back = depth(cur.lay) < PageCache.depth
+        PageCache.depth = depth(cur.lay)
+        androidx.compose.foundation.ScrollState(PageCache.scroll[cur.lay]?.takeIf { back } ?: (cur.sy * density.density).roundToInt())
+    }
+    LaunchedEffect(cur.lay) { androidx.compose.runtime.snapshotFlow { scroll.value }.collect { PageCache.scroll[cur.lay] = it } }
     val scrollPx = { scroll.value / density.density }
     var seenH by remember { mutableStateOf(cur.vh) }
+    // Only what's on or near the screen is drawn (a big station's board has hundreds of trains)
+    val near = remember(scroll) { androidx.compose.runtime.derivedStateOf { (scroll.value / density.density / 400f).toInt() } }
+    val shown: (PItem) -> Boolean = { k -> val top = near.value * 400f - 900f; k.h <= 0f || (k.y + k.h > top && k.y < top + seenH + 2200f) }
     // Swapped stopovers stay where they were dropped until the page comes back in the new order
     LaunchedEffect(cur) { if (StopDrag.dropped) StopDrag.clear() }
     Box(Modifier.fillMaxSize().background(cur.bg ?: P.bg).onSizeChanged { seenH = it.height / density.density }) {
         Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
             Box(Modifier.requiredSize(cur.w.dp, max(cur.h, cur.vh).dp)) {
-                Draw(cur.root, 0f, { 0f }, act) { b -> stickyY(b, scrollPx(), seenH) }
+                Draw(cur.root, 0f, { 0f }, act, scrolled = scrollPx, shown = shown) { b -> stickyY(b, scrollPx(), seenH) }
             }
         }
         // Fixed parts (dialogs, bars) stay put on the screen
@@ -268,7 +308,7 @@ object StopDrag {
     fun shift(n: Int): Float = when { on == 0 -> 0f; n == on -> off; past() -> -step(); else -> 0f }
 }
 
-object PageCache { val pages = HashMap<String, PPage>() }
+object PageCache { val pages = HashMap<String, PPage>(); val scroll = HashMap<String, Int>(); var depth = 0 }
 
 /** Which station box asked for the station search (its page path), while the search is open. */
 object StationAsk { var path by mutableStateOf<List<Int>?>(null); var ph = "" }
@@ -287,7 +327,7 @@ private fun stickyY(b: PBox, scrollPx: Float, vh: Float): Float? = when {
 
 /** One box and what's in it, at its place (dx, dy move it: sticky and fixed parts). */
 @Composable
-private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Array<Any?>) -> Unit, fixedRoot: Boolean = false, zi: Float = 0f, sticky: (PBox) -> Float?) {
+private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Array<Any?>) -> Unit, fixedRoot: Boolean = false, zi: Float = 0f, scrolled: () -> Float = { 0f }, shown: ((PItem) -> Boolean)? = null, sticky: (PBox) -> Float?) {
     if (b.pos == "fixed" && !fixedRoot) return
     val isSticky = b.pos == "sticky"
     val ddy: () -> Float = if (isSticky) ({ (sticky(b) ?: b.y) - b.y }) else if (b.via > 0) ({ dy() + StopDrag.shift(b.via) }) else dy
@@ -296,7 +336,8 @@ private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Arr
     // Floating parts (the station list) sit over everything, the sticky header included
     val zz = if (b.path.firstOrNull() == -1 && b.path.size == 2) 3f else if (isSticky) max(zi, 1f) else if (b.via > 0 && StopDrag.on == b.via) max(zi, 0.5f) else zi
     val z = if (zz > 0f) Modifier.zIndex(zz) else Modifier
-    val shape = when { b.rad < 0f -> CircleShape; b.rad > 0f -> RoundedCornerShape(b.rad.dp); else -> null }
+    if (b.alt != null) { Shrinking(b, b.alt, ddy, scrolled, act, z); return }
+    val shape = when { b.rads != null -> RoundedCornerShape(b.rads[0].dp, b.rads[1].dp, b.rads[2].dp, b.rads[3].dp); b.rad < 0f -> CircleShape; b.rad > 0f -> RoundedCornerShape(b.rad.dp); else -> null }
     val gy = glide(b.y); val gh = glide(b.h)
     var m: Modifier = z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((gy + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, gh.dp)
     if (b.spin) {
@@ -348,22 +389,79 @@ private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Arr
         }
         return
     }
+    if (b.syh != null) {
+        // A page over the page, taller than the screen
+        Box(z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((b.y + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, b.h.dp).verticalScroll(rememberScrollState())) {
+            Box(Modifier.requiredSize(b.w.dp, b.syh.dp)) { b.kids.forEach { k -> Item(k, 0f, { 0f }, act, zz, { null }) } }
+        }
+        return
+    }
     if (b.clip && !isSticky) {
         // A part that cuts off what overflows it (leg bars): its contents drawn inside its own bounds
-        Box(z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((gy + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, gh.dp).clipToBounds()) {
+        Box(z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((gy + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, gh.dp).then(if (shape != null) Modifier.clip(shape) else Modifier.clipToBounds())) {
             // Inside, places are from this box's own corner (the box itself already moved with sticky parts)
             b.kids.forEach { k -> Item(k, -b.x, { -gy }, act, zz, sticky) }
         }
         return
     }
-    b.kids.forEach { k -> Item(k, dx, ddy, act, zz, sticky) }
+    val some = shown != null && b.h > 1500f
+    b.kids.forEach { k -> if (!some || shown!!(k)) Item(k, dx, ddy, act, zz, sticky, scrolled, shown) }
+}
+
+/** A train's title: Map and Save below it, moving beside it as it shrinks with the scroll. Both ends come from the site. */
+@Composable
+private fun Shrinking(a: PBox, b: PBox, dy: () -> Float, scrolled: () -> Float, act: (String, Array<Any?>) -> Unit, z: Modifier) {
+    val at = { if (a.sr <= 0f) 0f else (scrolled() / a.sr).coerceIn(0f, 1f) }
+    fun mix(x: Float, y: Float) = x + (y - x) * at()
+    // Placed and sized as it scrolls, without drawing the page again
+    fun Modifier.between(p: PItem, q: PItem) = layout { m, _ ->
+        val d = density
+        val pl = m.measure(androidx.compose.ui.unit.Constraints.fixed(max(0, (mix(p.w, q.w) * d).roundToInt()), max(0, (mix(p.h, q.h) * d).roundToInt())))
+        layout(0, 0) { pl.place((mix(p.x, q.x) * d).roundToInt(), ((mix(p.y, q.y) + dy()) * d).roundToInt()) }
+    }
+    @Composable fun pair(p: PItem, q: PItem, op: () -> Float) {
+        when {
+            p is PBox && q is PBox -> {
+                val o = { op() * mix(p.op, q.op) }
+                val round = when { p.rad < 0f -> CircleShape; p.rad > 0f -> RoundedCornerShape(p.rad.dp); else -> androidx.compose.ui.graphics.RectangleShape }
+                if (p.bg != null || p.click) Box(z.between(p, q).graphicsLayer { alpha = o() }.clip(round).then(if (p.bg != null) Modifier.background(p.bg) else Modifier)
+                    .then(if (p.click) Modifier.clickable { act("pageTap", arrayOf(JSONArray(p.path))) } else Modifier))
+                p.kids.zip(q.kids).forEach { (k, l) -> pair(k, l, o) }
+            }
+            p is PText && q is PText -> {
+                val lift = if (p.f.line > p.h) (p.f.line - p.h) / 2f else 0f
+                val lift2 = if (q.f.line > q.h) (q.f.line - q.h) / 2f else 0f
+                Text(p.t, style = style(p.f, p.col), softWrap = false, maxLines = 1, overflow = TextOverflow.Visible, modifier = z.layout { m, _ ->
+                    val pl = m.measure(androidx.compose.ui.unit.Constraints())
+                    layout(0, 0) {
+                        // Scaled about its left middle, so both ends sit where the site has them
+                        val y = mix(p.y - lift + p.f.line / 2, q.y - lift2 + q.f.line / 2) * density - pl.height / 2f
+                        pl.placeWithLayer((mix(p.x, q.x) * density).roundToInt(), (y + dy() * density).roundToInt()) {
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f)
+                            val s = mix(1f, q.f.size / p.f.size); scaleX = s; scaleY = s; alpha = op()
+                        }
+                    }
+                })
+            }
+            p is PIcon && q is PIcon -> Image(p.v, null, contentScale = if (p.stretch) ContentScale.FillBounds else ContentScale.Fit, modifier = z.between(p, q).graphicsLayer { alpha = op() })
+        }
+    }
+    pair(a, b) { 1f }
+}
+
+/** Pull down to fetch again (Departures and Arrivals). */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun Refreshing(on: Boolean, now: Boolean, go: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+    if (on) androidx.compose.material3.pulltorefresh.PullToRefreshBox(now, go, Modifier.fillMaxSize().background(P.bg), content = content)
+    else Box(Modifier.fillMaxSize().background(P.bg), content = content)
 }
 
 @Composable
-private fun BoxScope.Item(k: PItem, dx: Float, dy: () -> Float, act: (String, Array<Any?>) -> Unit, zi: Float, sticky: (PBox) -> Float?) {
+private fun BoxScope.Item(k: PItem, dx: Float, dy: () -> Float, act: (String, Array<Any?>) -> Unit, zi: Float, sticky: (PBox) -> Float?, scrolled: () -> Float = { 0f }, shown: ((PItem) -> Boolean)? = null) {
     val z = if (zi > 0f) Modifier.zIndex(zi) else Modifier
     when (k) {
-        is PBox -> key(k.path) { Draw(k, dx, dy, act, zi = zi, sticky = sticky) }
+        is PBox -> key(k.path) { Draw(k, dx, dy, act, zi = zi, scrolled = scrolled, shown = shown, sticky = sticky) }
         is PText -> TextAt(k, dx, dy, z)
         is PIcon -> { val ky = glide(k.y); Image(
             k.v, null, contentScale = if (k.stretch) ContentScale.FillBounds else ContentScale.Fit,
@@ -387,6 +485,7 @@ private fun style(f: PFont, col: Color): TextStyle {
     return TextStyle(
         color = col, fontFamily = family(f), fontSize = sz, fontWeight = FontWeight(f.weight), lineHeight = lh,
         fontStyle = if (f.italic) FontStyle.Italic else FontStyle.Normal, letterSpacing = if (f.spacing != 0f) with(d) { f.spacing.dp.toSp() } else 0.sp,
+        fontFeatureSettings = if (f.tab) "tnum" else null,
         platformStyle = PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
     )
@@ -486,6 +585,14 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.borders(bd: List<Pa
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.gradient(bgi: String, bgs: String?, bgp: String?, s: Size) {
     val raw = Regex("(rgba?\\([^)]*\\))\\s*([-\\d.]+(?:px|%))?").findAll(bgi).map { m -> (color(m.groupValues[1]) ?: Color.Transparent) to m.groupValues[2] }.toList()
     if (raw.isEmpty()) return
+    if (bgi.startsWith("radial")) {
+        // A row of dots (the gap between two trains)
+        val r = raw[0].second.removeSuffix("px").toFloatOrNull()?.times(density) ?: return
+        val step = bgs?.substringBefore(' ')?.removeSuffix("px")?.toFloatOrNull()?.times(density) ?: return
+        var x = s.width / 2; while (x - step > -r) x -= step
+        while (x < s.width + r) { drawCircle(raw[0].first, r, Offset(x, s.height / 2)); x += step }
+        return
+    }
     val horizontal = bgi.contains("90deg") || bgi.contains("to right")
     val total = if (horizontal) s.width else s.height
     fun len(v: String, t: Float): Float? = when {
@@ -508,7 +615,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.gradient(bgi: Strin
         drawRect(raw[0].first, Offset(x, y), Size(w, h))
         return
     }
-    if (!horizontal) return
+    if (!horizontal) {
+        // A fade from top to bottom (or up, "0deg")
+        val up = bgi.contains("(0deg") || bgi.contains("to top")
+        val c = raw.map { it.first }.let { l -> l.mapIndexed { i, x -> if (x.alpha == 0f) (l.getOrNull(i + 1) ?: l.getOrNull(i - 1) ?: x).copy(alpha = 0f) else x } }
+        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(if (up) c.reversed() else c))
+        return
+    }
     // Colour stops left to right; positions not given are spread evenly, and never go back
     val pos = FloatArray(raw.size)
     var last = 0f
