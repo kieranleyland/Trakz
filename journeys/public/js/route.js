@@ -1825,7 +1825,7 @@ function homeWidgets() {
 const TFL_BAD = new Set([1, 2, 3, 4, 6, 16, 20]);
 /** TfL's own message about a line, a sentence each, without the line's name in front ("Victoria Line: ..."). */
 function tflSentences(l) {
-  if (!l.reason) return [l.sev === 10 ? 'No problems reported by TfL on this line.' : 'TfL gives no more details.'];
+  if (!l.reason) return ['TfL gives no more details.'];
   const t = l.reason.replace(/^[^:.]{3,40}\bline:\s*/i, '').trim();
   return (t.charAt(0).toUpperCase() + t.slice(1)).split(/\s+(?=[A-Z])/).reduce((out, w) => {
     const last = out.at(-1);
@@ -1847,9 +1847,9 @@ async function fillTfl(el) {
   const open = route.tflOpen || (route.tflOpen = new Set());
   const dot = (l) => `<i class="dot" style="background:${LINE_COLOURS[l.id] || 'var(--md-outline)'}"></i>`;
   const say = (d) => esc(d ? d.charAt(0) + d.slice(1).toLowerCase() : '');
-  const row = (l) => `<div class="ln ${open.has(l.id) ? 'op' : ''}"><button type="button" data-tfl="${esc(l.id)}" aria-expanded="${open.has(l.id)}">${dot(l)}<span class="nm">${esc(l.name)}</span><span class="st ${l.sev === 10 ? 'ok' : TFL_BAD.has(l.sev) ? 'sv' : ''}">${say(l.desc)}</span>${DOWN_I}</button><div class="bx"><div><div class="ms">${tflSentences(l).map((p) => `<p>${esc(p)}</p>`).join('')}</div></div></div></div>`;
+  const row = (l) => `<div class="ln ${open.has(l.id) ? 'op' : ''}"><button type="button" data-tfl="${esc(l.id)}" aria-expanded="${open.has(l.id)}">${dot(l)}<span class="tx"><span class="nm">${esc(l.name)}</span><span class="st ${TFL_BAD.has(l.sev) ? 'sv' : ''}">${say(l.desc)}</span></span>${DOWN_I}</button><div class="bx"><div><div class="ms">${tflSentences(l).map((p) => `<p>${esc(p)}</p>`).join('')}</div></div></div></div>`;
   box.innerHTML = `<div class="tl-h"><b>TfL status</b><span>${bad.length ? `${bad.length} line${bad.length > 1 ? 's' : ''} affected` : 'All lines running well'}</span></div>${bad.map(row).join('')}
-    ${ok.length ? `<div class="gs ${open.has('ok') ? 'op' : ''}"><button type="button" data-tfl="ok" aria-expanded="${open.has('ok')}"><span class="nm">Good service on ${ok.length} line${ok.length > 1 ? 's' : ''}</span><span class="dots" aria-hidden="true">${ok.slice(0, 5).map(dot).join('')}</span>${DOWN_I}</button><div class="bx"><div>${ok.map(row).join('')}</div></div></div>` : ''}`;
+    ${ok.length ? `<div class="gs ${open.has('ok') ? 'op' : ''}"><button type="button" data-tfl="ok" aria-expanded="${open.has('ok')}"><span class="tx"><span class="nm">Good service</span><span class="st ok">${ok.length === 1 ? ok[0].name : `${ok.length} lines`}</span></span><span class="dots" aria-hidden="true">${ok.map(dot).join('')}</span>${DOWN_I}</button><div class="bx"><div><div class="oks">${ok.map((l) => `<span>${dot(l)}${esc(l.name)}</span>`).join('')}</div></div></div></div>` : ''}`;
   box.onclick = (e) => {
     const b = e.target.closest('[data-tfl]');
     if (!b) return;
@@ -2040,19 +2040,18 @@ function savedCard(t, i, now) {
       <button type="button" data-sw-alert="${i}" aria-pressed="${alerts}">${BELL}<span>${alerts ? 'Turn off' : 'Notify me'}</span></button>
       <button type="button" data-sw-unsave="${i}">${BOOKMARK_X}<span>Remove</span></button>
     </div><button class="jp-trip sv-card" data-trip="${i}">
-      <span class="sv-top">${status ? `<span class="sv-status ${t.depW <= now && t.arrW > now ? 'now' : ''}">${status}</span>` : '<span></span>'}<span class="sv-icons">${alerts ? `<i class="jp-bell" title="Notifications on">${BELL}</i>` : ''}${plat ? `<span class="lx-pl">Pl. ${esc(plat)}</span>` : ''}</span></span>
-      <span class="sv-times"><b>${fmtWall(t.depW)} – ${fmtWall(t.arrW)}</b><span>${durMid(t.arrW - t.depW)} · ${changesText(t.legs.length - 1)}</span></span>
-      <span class="sv-route">${esc(name(first.from))} <i>→</i> ${esc(name(t.legs.at(-1).to))}</span>
-      ${nowLine}
+      ${status || plat || alerts ? `<span class="sv-top">${status ? `<span class="sv-status ${on ? 'now' : t.arrW <= now ? 'end' : ''}">${status}</span>` : '<span></span>'}<span class="sv-icons">${alerts ? `<i class="jp-bell" title="Notifications on">${BELL}</i>` : ''}${plat ? `<span class="lx-pl">Pl. ${esc(plat)}</span>` : ''}</span></span>` : ''}
+      <span class="sv-ends"><span><b>${fmtWall(t.depW)}</b><small>${esc(name(first.from))}</small></span><span class="sv-mid"><i>${durMid(t.arrW - t.depW)}</i><small>${changesText(t.legs.length - 1)}</small></span><span><b>${fmtWall(t.arrW)}</b><small>${esc(name(t.legs.at(-1).to))}</small></span></span>
       ${bars ? `<span class="jd-bars sv-bars">${bars}</span>` : ''}
+      ${nowLine}
     </button></li>`;
 }
 function tripsHtml() {
   const trips = savedTrips();
   const now = wallNow();
   return `
-    <header class="db-head"><div class="db-titles"><h2>Saved journeys</h2></div></header>
-    ${trips.length ? savedGroups(trips, now) : '<p class="jp-empty">No saved journeys yet. Open a connection and tap Save journey to keep it here.</p>'}
+    <header class="db-head sv-head"><div class="db-titles"><h2>Saved</h2></div></header>
+    ${trips.length ? savedGroups(trips, now) : `<div class="sv-none"><i>${MARK_I}</i><b>No saved journeys yet</b><p>Open a journey and tap Save journey. It shows here, ready to follow on the day.</p><a href="#route">Plan a journey</a></div>`}
     ${route.undoTrip ? '<div class="jp-undo" role="status"><span>Journey removed</span><button type="button" data-act="undo-unsave">Undo</button></div>' : ''}`;
 }
 
@@ -5367,6 +5366,9 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     };
     const svgPaint = (svg, r, base) => {
       const ic = domTree(svg);
+      // An arrow turned over (its section is open): the app draws the path, so turn the path itself
+      const [, , vw, vh] = (ic.v || '0 0 24 24').split(/[\s,]+/).map(Number);
+      if (/^matrix\(-/.test(getComputedStyle(svg).transform)) for (const p of ic.p) if (/^[MmLl\d\s,.-]+$/.test(p.d || '')) p.d = p.d.replace(/([MmLl])([^MmLl]*)/g, (m, c, ns) => c + (ns.match(/-?(?:\d+\.?\d*|\.\d+)/g) || []).map((v, i) => (c === 'M' || c === 'L' ? (i % 2 ? vh : vw) - v : -v)).join(' '));
       const kids = [];
       const walk = (e) => { for (const c of e.children) { if (c.tagName.toLowerCase() === 'g') walk(c); else kids.push(c); } };
       walk(svg);
