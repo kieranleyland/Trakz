@@ -3,7 +3,7 @@
 import { state, emit } from './state.js';
 import { setMode, currentMode, MODES as LOOKS } from './designs.js';
 import { profileOn, lastSynced, onProfileChange, syncNow, createProfile, linkCode, joinProfile, leaveProfile, deleteProfile } from './profile.js';
-import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, toWall, ukOffsetMs, getJSON, slide, enterPage } from './util.js';
+import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, toWall, ukOffsetMs, getJSON, slide, enterPage, setMotion } from './util.js';
 import { stationCalls, service, ttDates, dayAssoc, partKey, partDate } from './timetable.js';
 import { trustReason } from './reasons.js';
 import { directJourneys, changeJourneys, tubeJourneys, bestJourneys, extendJourneys, joinStops, journey, viaNoLater, setChangeTimes, changeTime, setTight, joinFurtherOn } from './plan.js';
@@ -2129,10 +2129,12 @@ const GEAR_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="
 function settingsHtml() {
   const mode = currentMode();
   return `
-    <header class="db-head"><div class="db-titles"><h2>Settings</h2></div></header>
+    <header class="db-head sv-head"><div class="db-titles"><h2>Settings</h2></div></header>
     ${profileHtml()}
     <div class="jp-watch"><b>Appearance</b><span>Auto follows your phone's light or dark setting.</span>
       <div class="st-modes" role="radiogroup" aria-label="Appearance">${LOOKS.map(([m, label]) => `<button type="button" role="radio" aria-checked="${mode === m}" data-mode-pick="${m}">${label}</button>`).join('')}</div></div>
+    ${NATIVE ? '' : `<div class="jp-watch"><b>Animations</b><span>Auto follows your device: gentle fades if it asks for less movement.</span>
+      <div class="st-modes" role="radiogroup" aria-label="Animations">${[['auto', 'Auto'], ['on', 'On'], ['off', 'Off']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${storage.get('trakz.motion', 'auto') === v}" data-motion-pick="${v}">${label}</button>`).join('')}</div></div>`}
     <div class="jp-watch">${storage.get('trakz.watchToken', null)
     ? '<b>Shown on your watch</b><span>Your saved journeys are sent to the Trakz watch app.</span><button type="button" class="bd-btn" data-act="watch-off">Unlink watch</button>'
     : '<b>On your watch</b><span>See these journeys in the Trakz app for Wear OS.</span><button type="button" class="bd-btn" data-act="watch-link">Link a watch</button><a class="jp-watch-get" href="https://trakz-app.pages.dev/#watch">Get the watch app</a>'}
@@ -2201,6 +2203,7 @@ function wireSettings(el) {
   wireWatch(el);
   wireProfile(el);
   el.querySelectorAll('[data-mode-pick]').forEach((b) => (b.onclick = () => { setMode(b.dataset.modePick); render(); }));
+  el.querySelectorAll('[data-motion-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.motion', b.dataset.motionPick); setMotion(); render(); }));
   el.querySelectorAll('[data-codes-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.headcodes', b.dataset.codesPick === 'true'); render(); }));
   el.querySelectorAll('[data-railnet-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.railNet', b.dataset.railnetPick === 'true'); render(); }));
   el.querySelectorAll('[data-repay-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.delayRepay', b.dataset.repayPick === 'true'); render(); }));
@@ -4470,6 +4473,7 @@ function renderSearch(el) {
 }
 
 /** Desktop (Live lists): the planner on the left and the journey picked on the right, each scrolling on its own. */
+const listShown = { key: '', at: 0 };
 function renderPanel(el, j) {
   const old = el.querySelector(':scope > .dk-plan');
   const keep = old ? { l: old.children[0].scrollTop, r: old.children[1].scrollTop, at: old.dataset.at } : null;
@@ -4478,6 +4482,10 @@ function renderPanel(el, j) {
   const plan = el.firstElementChild;
   plan.dataset.at = at;
   const [L, R] = plan.children;
+  // Picking a journey moves only the right side; the list settles once
+  const list = `${route.from}|${route.to}|${!route.loading && !route.finding && route.rows.length ? 1 : 0}`;
+  if (list !== listShown.key) { listShown.key = list; listShown.at = performance.now(); }
+  L.classList.toggle('still', !!old && performance.now() - listShown.at > 1300);
   renderSearch(L);
   if (j) {
     inPanel = true;

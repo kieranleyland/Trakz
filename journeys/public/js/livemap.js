@@ -30,7 +30,7 @@ export function openLiveMap(train = null) {
     el.className = 'lm-page';
     el.setAttribute('aria-label', 'Live map');
     // The page's top bar as every other page (back, title), then the map
-    el.innerHTML = `<header class="db-head lm-head"><div class="db-titles"><h2>Live map</h2></div>
+    el.innerHTML = `<header class="db-head sv-head lm-head"><div class="db-titles"><h2>Live map</h2></div>
         <button type="button" class="bd-btn lm-all" data-lm-all hidden>Show every train</button></header>
       <div class="lm-body"><iframe class="lm-frame" title="Trakz live map" src="/map/?embed=1&theme=${theme()}#map"></iframe>
       <div class="lm-card" data-lm-card hidden></div></div>`;

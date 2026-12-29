@@ -120,7 +120,7 @@ export const storage = {
  */
 export function slide(el, open, { from = 0, done = () => {} } = {}) {
   const h = el?.getBoundingClientRect().height || 0;
-  if (!h || !el.animate || window.TrakzNative?.nativeTabs || matchMedia('(prefers-reduced-motion: reduce)').matches) { done(); return; }
+  if (!h || !el.animate || window.TrakzNative?.nativeTabs || motion() !== 'full') { done(); return; }
   const cs = getComputedStyle(el);
   const shut = from ? { height: `${from}px` } : { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 };
   const full = from ? { height: `${h}px` } : { height: `${h}px`, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, opacity: 1 };
@@ -146,16 +146,49 @@ export function slideDetails() {
 }
 
 /**
+ * How much moves: 'full'; 'less' (gentle fades: the device asks for less motion); 'off'. Settings > Animations
+ * can say otherwise than the device.
+ */
+export function motion() {
+  const v = storage.get('trakz.motion', 'auto');
+  if (v === 'on') return 'full';
+  if (v === 'off') return 'off';
+  return matchMedia('(prefers-reduced-motion: reduce)').matches ? 'less' : 'full';
+}
+export const setMotion = () => { document.documentElement.dataset.motion = motion(); };
+if (typeof matchMedia === 'function' && typeof document !== 'undefined') {
+  setMotion();
+  matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', setMotion);
+}
+
+/**
  * A page's parts rise into place when it opens (mint.css, `body.go`). `key` names what's showing: the same page drawn
- * again, or an update arriving while it settles, doesn't move. Not in the app, which has its own.
+ * again doesn't move, and one redrawn while it settles (an update arriving) carries on from where it was (--el).
+ * Not in the app, which has its own.
  */
 let shown = null;
+let shownAt = 0;
 let goTimer = 0;
+const GO_MS = 1300;
 export function enterPage(key) {
   if (window.TrakzNative?.nativeTabs) return;
-  const c = document.body.classList;
+  const b = document.body;
+  const t = performance.now();
+  if (key !== shown) { shown = key; shownAt = t; }
+  const el = t - shownAt;
   clearTimeout(goTimer);
-  c.toggle('go', key !== shown);
-  if (key !== shown) goTimer = setTimeout(() => c.remove('go'), 1300);
-  shown = key;
+  const go = el < GO_MS;
+  b.classList.toggle('go', go);
+  if (!go) return;
+  b.style.setProperty('--el', `${Math.round(el)}ms`);
+  goTimer = setTimeout(() => b.classList.remove('go'), GO_MS - el);
+}
+
+/** The menu's highlight slides from the page you were on to the one you've opened. */
+export function slideMark(from, to) {
+  if (!from || !to || from === to || !to.animate || motion() !== 'full') return;
+  const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+  if (!a.width || !b.width) return;
+  to.animate([{ left: `${a.left - b.left}px`, right: `${b.right - a.right}px` }, { left: '0px', right: '0px' }],
+    { duration: 420, easing: 'cubic-bezier(.3, 1.15, .4, 1)', pseudoElement: '::before' });
 }

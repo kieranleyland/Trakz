@@ -102,83 +102,80 @@ html[data-design="lists"][data-theme][data-theme][data-theme] li.conn { transiti
   html[data-design="lists"][data-theme][data-theme][data-theme] .db-tabbar a.on { background:var(--k)!important;color:var(--inv)!important }
   html[data-design="lists"][data-theme][data-theme][data-theme] .db-tabbar a.on * { color:var(--inv)!important }
 }
-@media (prefers-reduced-motion:reduce) {
-  html[data-design="lists"][data-theme][data-theme][data-theme] * { animation:none!important }
-}
 .go .hm-w,
 .go li.conn,
-.go .bd-row { animation:sk-f .65s cubic-bezier(.2,.9,.25,1) both }
-.go li.conn:nth-child(1) { animation-delay:60ms }
-.go li.conn:nth-child(2) { animation-delay:130ms }
-.go li.conn:nth-child(3) { animation-delay:200ms }
-.go li.conn:nth-child(4) { animation-delay:270ms }
-.go li.conn:nth-child(5) { animation-delay:340ms }
-.go li.conn:nth-child(6) { animation-delay:410ms }
-.go li.conn:nth-child(7) { animation-delay:480ms }
-.go li.conn:nth-child(8) { animation-delay:550ms }
-.go li.conn:nth-child(9) { animation-delay:620ms }
-.go li.conn:nth-child(10) { animation-delay:690ms }
-.go .bd-row:nth-child(1) { animation-delay:60ms }
-.go .bd-row:nth-child(2) { animation-delay:105ms }
-.go .bd-row:nth-child(3) { animation-delay:150ms }
-.go .bd-row:nth-child(4) { animation-delay:195ms }
-.go .bd-row:nth-child(5) { animation-delay:240ms }
-.go .bd-row:nth-child(6) { animation-delay:285ms }
-.go .bd-row:nth-child(7) { animation-delay:330ms }
-.go .bd-row:nth-child(8) { animation-delay:375ms }
-.go .bd-row:nth-child(9) { animation-delay:420ms }
-.go .bd-row:nth-child(10) { animation-delay:465ms }
-.go .bd-row:nth-child(11) { animation-delay:510ms }
-.go .bd-row:nth-child(12) { animation-delay:555ms }
-.go .hm-w { animation-delay:.34s }
-.go .bd-t { animation:sk-pop .5s cubic-bezier(.3,1.5,.5,1) both }
-.go .bd-row:nth-child(1) .bd-t { animation-delay:180ms }
-.go .bd-row:nth-child(2) .bd-t { animation-delay:225ms }
-.go .bd-row:nth-child(3) .bd-t { animation-delay:270ms }
-.go .bd-row:nth-child(4) .bd-t { animation-delay:315ms }
-.go .bd-row:nth-child(5) .bd-t { animation-delay:360ms }
-.go .bd-row:nth-child(6) .bd-t { animation-delay:405ms }
-.go .bd-row:nth-child(7) .bd-t { animation-delay:450ms }
-.go .bd-row:nth-child(8) .bd-t { animation-delay:495ms }
-.go .bd-row:nth-child(9) .bd-t { animation-delay:540ms }
-.go .bd-row:nth-child(10) .bd-t { animation-delay:585ms }
-.go .bd-row:nth-child(11) .bd-t { animation-delay:630ms }
-.go .bd-row:nth-child(12) .bd-t { animation-delay:675ms }
+.go .bd-row { animation:sk-f .65s cubic-bezier(.2,.9,.25,1) calc(0ms - var(--el,0ms)) both }
+.go li.conn:nth-child(1) { animation-delay:calc(60ms - var(--el,0ms)) }
+.go li.conn:nth-child(2) { animation-delay:calc(130ms - var(--el,0ms)) }
+.go li.conn:nth-child(3) { animation-delay:calc(200ms - var(--el,0ms)) }
+.go li.conn:nth-child(4) { animation-delay:calc(270ms - var(--el,0ms)) }
+.go li.conn:nth-child(5) { animation-delay:calc(340ms - var(--el,0ms)) }
+.go li.conn:nth-child(6) { animation-delay:calc(410ms - var(--el,0ms)) }
+.go li.conn:nth-child(7) { animation-delay:calc(480ms - var(--el,0ms)) }
+.go li.conn:nth-child(8) { animation-delay:calc(550ms - var(--el,0ms)) }
+.go li.conn:nth-child(9) { animation-delay:calc(620ms - var(--el,0ms)) }
+.go li.conn:nth-child(10) { animation-delay:calc(690ms - var(--el,0ms)) }
+.go .bd-row:nth-child(1) { animation-delay:calc(60ms - var(--el,0ms)) }
+.go .bd-row:nth-child(2) { animation-delay:calc(105ms - var(--el,0ms)) }
+.go .bd-row:nth-child(3) { animation-delay:calc(150ms - var(--el,0ms)) }
+.go .bd-row:nth-child(4) { animation-delay:calc(195ms - var(--el,0ms)) }
+.go .bd-row:nth-child(5) { animation-delay:calc(240ms - var(--el,0ms)) }
+.go .bd-row:nth-child(6) { animation-delay:calc(285ms - var(--el,0ms)) }
+.go .bd-row:nth-child(7) { animation-delay:calc(330ms - var(--el,0ms)) }
+.go .bd-row:nth-child(8) { animation-delay:calc(375ms - var(--el,0ms)) }
+.go .bd-row:nth-child(9) { animation-delay:calc(420ms - var(--el,0ms)) }
+.go .bd-row:nth-child(10) { animation-delay:calc(465ms - var(--el,0ms)) }
+.go .bd-row:nth-child(11) { animation-delay:calc(510ms - var(--el,0ms)) }
+.go .bd-row:nth-child(12) { animation-delay:calc(555ms - var(--el,0ms)) }
+.go .hm-w { animation-delay:calc(.34s - var(--el,0ms)) }
+.go .bd-t { animation:sk-pop .5s cubic-bezier(.3,1.5,.5,1) calc(0ms - var(--el,0ms)) both }
+.go .bd-row:nth-child(1) .bd-t { animation-delay:calc(180ms - var(--el,0ms)) }
+.go .bd-row:nth-child(2) .bd-t { animation-delay:calc(225ms - var(--el,0ms)) }
+.go .bd-row:nth-child(3) .bd-t { animation-delay:calc(270ms - var(--el,0ms)) }
+.go .bd-row:nth-child(4) .bd-t { animation-delay:calc(315ms - var(--el,0ms)) }
+.go .bd-row:nth-child(5) .bd-t { animation-delay:calc(360ms - var(--el,0ms)) }
+.go .bd-row:nth-child(6) .bd-t { animation-delay:calc(405ms - var(--el,0ms)) }
+.go .bd-row:nth-child(7) .bd-t { animation-delay:calc(450ms - var(--el,0ms)) }
+.go .bd-row:nth-child(8) .bd-t { animation-delay:calc(495ms - var(--el,0ms)) }
+.go .bd-row:nth-child(9) .bd-t { animation-delay:calc(540ms - var(--el,0ms)) }
+.go .bd-row:nth-child(10) .bd-t { animation-delay:calc(585ms - var(--el,0ms)) }
+.go .bd-row:nth-child(11) .bd-t { animation-delay:calc(630ms - var(--el,0ms)) }
+.go .bd-row:nth-child(12) .bd-t { animation-delay:calc(675ms - var(--el,0ms)) }
 .go .jp-hello,
-.go .jd-titles { animation:sk-f .6s cubic-bezier(.2,.9,.25,1) both }
+.go .jd-titles { animation:sk-f .6s cubic-bezier(.2,.9,.25,1) calc(0ms - var(--el,0ms)) both }
 .go .cx-b,
-.go .jd-bar { animation:sk-grow .7s cubic-bezier(.2,.9,.25,1) both;transform-origin:0 50% }
-.go .lx-legs>*:nth-child(1) { animation-delay:260ms }
-.go .lx-legs>*:nth-child(2) { animation-delay:350ms }
-.go .lx-legs>*:nth-child(3) { animation-delay:440ms }
-.go .lx-legs>*:nth-child(4) { animation-delay:530ms }
-.go .lx-legs>*:nth-child(5) { animation-delay:620ms }
-.go .lx-legs>*:nth-child(6) { animation-delay:710ms }
-.go .lx-legs>*:nth-child(7) { animation-delay:800ms }
-.go .lx-legs>*:nth-child(8) { animation-delay:890ms }
-.go .lx-legs>*:nth-child(9) { animation-delay:980ms }
-.go .jd-bars>*:nth-child(1) { animation-delay:140ms }
-.go .jd-bars>*:nth-child(2) { animation-delay:260ms }
-.go .jd-bars>*:nth-child(3) { animation-delay:380ms }
-.go .jd-bars>*:nth-child(4) { animation-delay:500ms }
-.go .jd-bars>*:nth-child(5) { animation-delay:620ms }
-.go .jd-bars>*:nth-child(6) { animation-delay:740ms }
-.go .jd-bars>*:nth-child(7) { animation-delay:860ms }
-.go .jd-bars>*:nth-child(8) { animation-delay:980ms }
-.go .jd-bars>*:nth-child(9) { animation-delay:1100ms }
+.go .jd-bar { animation:sk-grow .7s cubic-bezier(.2,.9,.25,1) calc(0ms - var(--el,0ms)) both;transform-origin:0 50% }
+.go .lx-legs>*:nth-child(1) { animation-delay:calc(260ms - var(--el,0ms)) }
+.go .lx-legs>*:nth-child(2) { animation-delay:calc(350ms - var(--el,0ms)) }
+.go .lx-legs>*:nth-child(3) { animation-delay:calc(440ms - var(--el,0ms)) }
+.go .lx-legs>*:nth-child(4) { animation-delay:calc(530ms - var(--el,0ms)) }
+.go .lx-legs>*:nth-child(5) { animation-delay:calc(620ms - var(--el,0ms)) }
+.go .lx-legs>*:nth-child(6) { animation-delay:calc(710ms - var(--el,0ms)) }
+.go .lx-legs>*:nth-child(7) { animation-delay:calc(800ms - var(--el,0ms)) }
+.go .lx-legs>*:nth-child(8) { animation-delay:calc(890ms - var(--el,0ms)) }
+.go .lx-legs>*:nth-child(9) { animation-delay:calc(980ms - var(--el,0ms)) }
+.go .jd-bars>*:nth-child(1) { animation-delay:calc(140ms - var(--el,0ms)) }
+.go .jd-bars>*:nth-child(2) { animation-delay:calc(260ms - var(--el,0ms)) }
+.go .jd-bars>*:nth-child(3) { animation-delay:calc(380ms - var(--el,0ms)) }
+.go .jd-bars>*:nth-child(4) { animation-delay:calc(500ms - var(--el,0ms)) }
+.go .jd-bars>*:nth-child(5) { animation-delay:calc(620ms - var(--el,0ms)) }
+.go .jd-bars>*:nth-child(6) { animation-delay:calc(740ms - var(--el,0ms)) }
+.go .jd-bars>*:nth-child(7) { animation-delay:calc(860ms - var(--el,0ms)) }
+.go .jd-bars>*:nth-child(8) { animation-delay:calc(980ms - var(--el,0ms)) }
+.go .jd-bars>*:nth-child(9) { animation-delay:calc(1100ms - var(--el,0ms)) }
 .go .db-leg,
-.go .db-legs .db-transfer { animation:sk-f .7s cubic-bezier(.2,.9,.25,1) both }
-.go .db-legs>*:nth-child(1) { animation-delay:140ms }
-.go .db-legs>*:nth-child(2) { animation-delay:250ms }
-.go .db-legs>*:nth-child(3) { animation-delay:360ms }
-.go .db-legs>*:nth-child(4) { animation-delay:470ms }
-.go .db-legs>*:nth-child(5) { animation-delay:580ms }
-.go .db-legs>*:nth-child(6) { animation-delay:690ms }
-.go .db-legs>*:nth-child(7) { animation-delay:800ms }
-.go .db-legs>*:nth-child(8) { animation-delay:910ms }
-@keyframes sk-f { from{opacity:0;transform:translateY(34px) scale(.97)} }
-@keyframes sk-pop { from{opacity:0;transform:scale(.3)} }
-@keyframes sk-grow { from{transform:scaleX(0);opacity:0} }
+.go .db-legs .db-transfer { animation:sk-f .7s cubic-bezier(.2,.9,.25,1) calc(0ms - var(--el,0ms)) both }
+.go .db-legs>*:nth-child(1) { animation-delay:calc(140ms - var(--el,0ms)) }
+.go .db-legs>*:nth-child(2) { animation-delay:calc(250ms - var(--el,0ms)) }
+.go .db-legs>*:nth-child(3) { animation-delay:calc(360ms - var(--el,0ms)) }
+.go .db-legs>*:nth-child(4) { animation-delay:calc(470ms - var(--el,0ms)) }
+.go .db-legs>*:nth-child(5) { animation-delay:calc(580ms - var(--el,0ms)) }
+.go .db-legs>*:nth-child(6) { animation-delay:calc(690ms - var(--el,0ms)) }
+.go .db-legs>*:nth-child(7) { animation-delay:calc(800ms - var(--el,0ms)) }
+.go .db-legs>*:nth-child(8) { animation-delay:calc(910ms - var(--el,0ms)) }
+@keyframes sk-f { from{opacity:0;transform:var(--m1,translateY(34px) scale(.97))} }
+@keyframes sk-pop { from{opacity:0;transform:var(--m1,scale(.3))} }
+@keyframes sk-grow { from{transform:var(--m1,scaleX(0));opacity:0} }
 @keyframes sk-ln { from{transform:scaleY(0)} }
 html[data-design="lists"][data-theme][data-theme][data-theme] .jd-map { border-radius:50%!important;border:0!important;background:var(--c)!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .jd-stick,
@@ -192,7 +189,7 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .bd-row [class*="n
 @media (max-width:999px) {
   html[data-design="lists"][data-theme][data-theme][data-theme] .db-tabbar { overflow:visible!important;height:72px!important;padding:8px!important;align-items:stretch }
   html[data-design="lists"][data-theme][data-theme][data-theme] .db-tabbar a { height:56px!important;padding:7px 4px 5px!important;gap:2px!important;font-size:11px!important;margin:0!important;transform:none!important }
-  html[data-design="lists"][data-theme][data-theme][data-theme] .db-tabbar a::before { display:none!important }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .db-tabbar a:not(.on)::before { display:none!important }
   html[data-design="lists"][data-theme][data-theme][data-theme] .db-tabbar a span { line-height:14px }
   html[data-design="lists"][data-theme][data-theme][data-theme] .jd-foot { bottom:98px!important }
 }
@@ -307,11 +304,11 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .nh-sv span { font
   html[data-design="lists"][data-theme][data-theme][data-theme] .nh-to { font-size:28px;line-height:34px }
 }
 @keyframes nh-p { 50%{opacity:.35;transform:scale(.75)} }
-.go .nh>* { animation:sk-f .65s cubic-bezier(.2,.9,.25,1) both }
-.go .nh>:nth-child(2) { animation-delay:.09s }
-.go .nh>:nth-child(3) { animation-delay:.18s }
-.go .nh-big b { animation:sk-pop .6s cubic-bezier(.3,1.4,.5,1) .25s both;transform-origin:0 80% }
-.go .nh-mini a { animation:sk-f .5s cubic-bezier(.2,.9,.25,1) both }
+.go .nh>* { animation:sk-f .65s cubic-bezier(.2,.9,.25,1) calc(0ms - var(--el,0ms)) both }
+.go .nh>:nth-child(2) { animation-delay:calc(.09s - var(--el,0ms)) }
+.go .nh>:nth-child(3) { animation-delay:calc(.18s - var(--el,0ms)) }
+.go .nh-big b { animation:sk-pop .6s cubic-bezier(.3,1.4,.5,1) calc(.25s - var(--el,0ms)) both;transform-origin:0 80% }
+.go .nh-mini a { animation:sk-f .5s cubic-bezier(.2,.9,.25,1) calc(0ms - var(--el,0ms)) both }
 @media (max-width:999px) {
   html[data-design="lists"][data-theme][data-theme][data-theme] .hm { padding-left:12px!important;padding-right:12px!important }
   html[data-design="lists"][data-theme][data-theme][data-theme] .db-tabbar { left:8px!important;right:8px!important;padding:7px!important }
@@ -592,7 +589,7 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .xs-h small { disp
 html[data-design="lists"][data-theme][data-theme][data-theme] .xs { background:var(--c);border-radius:26px;margin:0 12px 12px;overflow:hidden }
 html[data-design="lists"][data-theme][data-theme][data-theme] .xs .jp-watch { margin:0!important;border-radius:0!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .xs .jp-watch+.jp-watch { box-shadow:inset 0 1px var(--ln) }
-.go .trip>li.ride { animation:sk-f .55s cubic-bezier(.2,.9,.25,1) both }
+.go .trip>li.ride { animation:sk-f .55s cubic-bezier(.2,.9,.25,1) calc(0ms - var(--el,0ms)) both }
 
 /* Home: the cards */
 html[data-design="lists"][data-theme][data-theme][data-theme] .nh button { all: unset; box-sizing: border-box; cursor: pointer; color: inherit; -webkit-tap-highlight-color: transparent; }
@@ -779,3 +776,62 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .conn.lx { padding
 html[data-design="lists"][data-theme][data-theme][data-theme] .conn.lx .x-note.lx-note { border-radius:16px!important;overflow:hidden }
 html[data-design="lists"][data-theme][data-theme][data-theme] .cxc-when { padding-left:8px!important;padding-right:8px!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .cxc-when svg { width:20px;height:20px }
+/* Saved and Settings start at the left, as Departures and the planner; Live map's title as every page's */
+@media (min-width: 1000px) {
+  html[data-design="lists"][data-theme][data-theme][data-theme] .jp-site .page-body:has(> .sv-head) { max-width:744px;margin:0!important;padding:0 12px 8px!important }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .jp-site .page:has(> .page-body > .sv-head) .site-foot, html[data-design="lists"][data-theme][data-theme][data-theme] .jp-site .page:has(> .page-body > .sv-head) html[data-design="lists"][data-theme][data-theme][data-theme] .site-foot { max-width:744px;margin-left:0;margin-right:0;padding-left:20px }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .jp-site .page-body > .sv-head { margin:0!important }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .sv-head { padding-top:20px!important }
+}
+html[data-design="lists"][data-theme][data-theme][data-theme] .lm-head { padding:calc(18px + env(safe-area-inset-top)) 20px 14px!important;margin:0!important }
+body:not(.go) .bd-row { animation:none }
+/* == Movement == pages, journeys, trains, saved journeys and settings settle in; the menu's highlight slides */
+.go :is(.nb,.jp-top .bd-titlebar,.bd-top2 .bd-station,.sv-head h2) { animation:sk-s .45s cubic-bezier(.2,.9,.25,1) calc(0ms - var(--el,0ms)) both }
+.go :is(.bd-group:not(.jp-group),.jp-dbform,.cxc-when,.cxc-chips) { animation:sk-s .5s cubic-bezier(.2,.9,.25,1) calc(60ms - var(--el,0ms)) both }
+.go :is(.jp-saved>li,.sv-none,.page-body>.jp-watch,.xs,.xs-h,.jp-recent,.jd-over) { animation:sk-f .55s cubic-bezier(.2,.9,.25,1) calc(60ms - var(--el,0ms)) both }
+.go .jp-saved>li:nth-child(2), .go .jp-watch + .jp-watch { animation-delay:calc(120ms - var(--el,0ms)) }
+.go .jp-saved>li:nth-child(n+3), .go .xs-h, .go .xs { animation-delay:calc(180ms - var(--el,0ms)) }
+.go .db-legs>* { animation:sk-f .6s cubic-bezier(.2,.9,.25,1) calc(140ms - var(--el,0ms)) both }
+.go .jd-foot { animation:sk-s .5s cubic-bezier(.2,.9,.25,1) calc(320ms - var(--el,0ms)) both }
+.go .db-carriage, .go .db-train { animation:sk-f .55s cubic-bezier(.2,.9,.25,1) calc(80ms - var(--el,0ms)) both }
+.go .still * { animation:none!important }
+@keyframes sk-s { from{opacity:0;transform:var(--m1,translateY(12px))} }
+@keyframes sk-o { from{opacity:0} }
+.wp, .op-sheet, .wd-back > * { animation:sk-up .34s cubic-bezier(.2,.9,.25,1) }
+@keyframes sk-up { from{opacity:0;transform:var(--m1,translateY(28px))} }
+@media (min-width: 1000px) {
+  .lm-page:not([hidden]) .lm-body { animation:sk-o .5s ease-out }
+}
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-tabbar a[data-page] { position:relative;isolation:isolate }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-tabbar a.on { background:none!important;z-index:1 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-tabbar a.on::before { content:'';position:absolute;top:0;bottom:0;height:auto;left:0;right:0;border-radius:inherit;background:var(--k);z-index:-1 }
+@media (hover: hover) {
+  html[data-design="lists"][data-theme][data-theme][data-theme] li.conn { transition:background-color .2s,transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s }
+  html[data-design="lists"][data-theme][data-theme][data-theme] li.conn:hover, html[data-design="lists"][data-theme][data-theme][data-theme] .jp-sw .sv-card:hover { box-shadow:0 8px 24px rgba(15,21,19,.10) }
+  html[data-design="lists"][data-theme][data-theme][data-theme] li.conn:hover { transform:translateY(-2px) }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .bd-row.bdc { transition:background-color .2s }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .bd-row.bdc:hover { background:var(--soft)!important }
+}
+html[data-design="lists"][data-theme][data-theme][data-theme] :is(.bd-btn,.jp-dbgo,.jd-save,.jd-share,.jd-map,.cxc-chip,.db-iconbtn,.sv-none a,.nh button,.nh a) { transition:transform .18s cubic-bezier(.2,.8,.2,1),background-color .25s,color .25s }
+html[data-design="lists"][data-theme][data-theme][data-theme] :is(.bd-btn,.jp-dbgo,.jd-save,.jd-share,.cxc-chip,.db-iconbtn,.sv-none a):active { transform:scale(.96) }
+/* The device asks for less movement: things fade in, nothing travels */
+html[data-motion="less"] { --m1:none }
+html[data-motion="less"] :is(.nh-lt i,.lb i) { animation:none!important }
+html[data-motion="less"] * { transition-property:background-color,color,opacity!important }
+html[data-motion="off"] *:not(.jp-spin span), html[data-motion="off"] *::before { animation:none!important;transition:none!important }
+/* Recent searches and favourites in the planner: one rounded card, a row each */
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-recent { gap:0;background:var(--c);border-radius:24px;overflow:hidden;padding:4px 0 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-recent li + li { box-shadow:inset 0 1px var(--ln) }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-recent button { min-height:56px;padding:12px 20px;background:none!important;box-shadow:none!important;border-radius:0;font:600 15px/20px var(--font);color:var(--k);transition:background-color .2s }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-recent button:hover { background:var(--soft)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-h { margin:22px 20px 10px!important;font:700 17px/22px var(--font)!important;letter-spacing:-.02em!important;text-transform:none!important;color:var(--k)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .sv-head { margin-bottom:12px!important }
+@media (min-width: 1000px) {
+  html[data-design="lists"][data-theme][data-theme][data-theme] .page-body > .sv-head html[data-design="lists"][data-theme][data-theme][data-theme] :is(.jp-watch,.xs) { margin-left:0!important;margin-right:0!important }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .page-body > .sv-head { margin-bottom:14px!important }
+}
+@media (min-width: 1000px) {
+  html[data-design="lists"][data-theme][data-theme][data-theme] .jp-site .page-body > .sv-head { margin:0 0 14px!important }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .jp-site .page-body > .sv-head ~ .jp-watch { margin:0 0 12px!important }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .jp-site .page-body > .sv-head ~ .xs { margin:0 0 12px!important }
+}

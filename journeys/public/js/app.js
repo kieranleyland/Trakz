@@ -1,7 +1,7 @@
 // Trakz Journeys: a standalone UK journey planner. Trains and live times come from Trakz.
 import { isStop, ensurePlace } from './places.js';
 import { state, on, TRAKZ } from './state.js';
-import { getJSON, storage } from './util.js';
+import { getJSON, storage, slideMark } from './util.js';
 import { slideDetails } from './util.js';
 import { openRoute, setPage, modeBtn } from './route.js';
 import { openBoard, closeBoard, boardView } from './board.js';
@@ -104,10 +104,12 @@ function mark(page, view = null) {
   const last = storage.get('trakz.boardCrs', null);
   const m = /^#board\/([^/?]+)/.exec(location.hash);
   const at = m ? m[1] : last ? encodeURIComponent(last) : '';
+  const was = document.querySelector('.db-tabbar a.on');
   document.querySelectorAll('.db-tabbar [data-page]').forEach((x) => {
     x.classList.toggle('on', x.dataset.page === page && (!view || x.dataset.view === view));
     if (x.dataset.view) x.setAttribute('href', at ? `#board/${at}/${x.dataset.view}` : `#board//${x.dataset.view}`);
   });
+  if (!NATIVE) slideMark(was, document.querySelector('.db-tabbar a.on'));
 }
 function show() {
   const [kind, a, b, c] = location.hash.slice(1).split('?')[0].split('/');
