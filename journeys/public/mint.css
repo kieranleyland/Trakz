@@ -863,3 +863,4 @@ html[data-design="lists"][data-theme][data-theme][data-theme][data-theme="dark"]
 html[data-design="lists"][data-theme][data-theme][data-theme][data-theme="dark"] .page .trip>li:is(.on,.off) { background:#484C4B!important }
 html[data-design="lists"][data-theme][data-theme][data-theme][data-theme="dark"] .page .trip>li.ride:not(.on):not(.off) .db-cpl:not(.changed):not(:empty) { background:#3D4844!important;color:#fff!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls.trip>li.ride:not(.on):not(.off) { background:var(--c)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls.trip>li.ride+li.ride:not(.off), html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li.ride+li.ride:not(.off) { box-shadow:none!important }
