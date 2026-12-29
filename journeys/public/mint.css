@@ -835,3 +835,9 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .sv-head { margin-
   html[data-design="lists"][data-theme][data-theme][data-theme] .jp-site .page-body > .sv-head ~ .jp-watch { margin:0 0 12px!important }
   html[data-design="lists"][data-theme][data-theme][data-theme] .jp-site .page-body > .sv-head ~ .xs { margin:0 0 12px!important }
 }
+/* A stop's name always sits on the first line of its times, whether or not it has seats or a banner under it */
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-calls>li:not(.cap)>.db-times { align-self:start!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-calls>li:not(.cap)>.db-cname { align-self:start!important;line-height:22px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-calls>li:not(.cap)>.db-cname .db-cocc { margin:0!important;min-height:22px;display:flex!important;align-items:center }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-stopnote { border-radius:14px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-calls>li>.db-stopnote { margin:8px 0 2px!important }
