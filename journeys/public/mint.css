@@ -692,3 +692,6 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .db-clsbadge { bor
 /* The app's Departures and Arrivals have always had the day, Now and Earlier above the list */
 html[data-design="lists"][data-theme][data-theme][data-theme].native-tabs .bd-list > .bd-dateline { display: flex !important; padding: 0 18px 10px !important; }
 html[data-design="lists"][data-theme][data-theme][data-theme].native-tabs .bd-dateline .bd-btn { border: 0 !important; border-radius: 999px !important; background: var(--c) !important; color: var(--k) !important; height: 40px; padding: 0 16px; font: 650 13.5px/18px var(--font); }
+@media (min-width: 1000px) {
+  html[data-design="lists"][data-theme][data-theme][data-theme] .bd-top2 > .nb { position: relative; left: -12px; }
+}
