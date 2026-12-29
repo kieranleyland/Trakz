@@ -689,9 +689,9 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .db-coachpage .db-
 html[data-design="lists"][data-theme][data-theme][data-theme] .bf-page .bd-fstation, html[data-design="lists"][data-theme][data-theme][data-theme] .bf-page .bd-fstation input { border-radius: 16px !important; overflow: hidden; }
 html[data-design="lists"][data-theme][data-theme][data-theme] .db-carriage { background: var(--c); border-radius: 26px !important; margin: 0 0 10px !important; border: 0 !important; }
 html[data-design="lists"][data-theme][data-theme][data-theme] .db-clsbadge { border-radius: 8px !important; overflow: hidden; }
-/* The app's Departures and Arrivals have always had the day, Now and Earlier above the list */
-html[data-design="lists"][data-theme][data-theme][data-theme].native-tabs .bd-list > .bd-dateline { display: flex !important; padding: 0 18px 10px !important; }
-html[data-design="lists"][data-theme][data-theme][data-theme].native-tabs .bd-dateline .bd-btn { border: 0 !important; border-radius: 999px !important; background: var(--c) !important; color: var(--k) !important; height: 40px; padding: 0 16px; font: 650 13.5px/18px var(--font); }
+/* Departures and Arrivals: the day, Now and Earlier above the list, as the planner's results */
+html[data-design="lists"][data-theme][data-theme][data-theme] .bd-list > .bd-dateline { display: flex !important; padding: 0 18px 10px !important; }
+html[data-design="lists"][data-theme][data-theme][data-theme] .bd-dateline .bd-btn { border: 0 !important; border-radius: 999px !important; background: var(--c) !important; color: var(--k) !important; height: 40px; padding: 0 16px; font: 650 13.5px/18px var(--font); }
 /* == Station boxes and option cards == cards 12px from the sides, what's in them 20px from the card's edge on both sides */
 html[data-design="lists"][data-theme][data-theme][data-theme] .bd-top2 { padding-left:12px;padding-right:12px;gap:12px }
 html[data-design="lists"][data-theme][data-theme][data-theme] .bd-top2 > .nb { padding-left:8px!important;padding-right:8px!important;margin-left:0!important;left:0 }
@@ -841,3 +841,5 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .db-calls>li:not(.
 html[data-design="lists"][data-theme][data-theme][data-theme] .db-calls>li:not(.cap)>.db-cname .db-cocc { margin:0!important;min-height:22px;display:flex!important;align-items:center }
 html[data-design="lists"][data-theme][data-theme][data-theme] .db-stopnote { border-radius:14px!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .db-calls>li>.db-stopnote { margin:8px 0 2px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .bd-dateline .bd-btn.on { background:var(--k)!important;color:var(--inv)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .bd-dateline > span { font:700 16px/22px var(--font)!important;letter-spacing:-.01em }

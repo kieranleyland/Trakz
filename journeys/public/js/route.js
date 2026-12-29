@@ -2309,7 +2309,7 @@ function listHtml() {
   const first = route.rows[0] ? wallDate(route.rows[0].depW) : wallDate(route.at ?? wallNow());
   const long = dayTitle(first);
   return `
-    <div class="cx-dateline"><span>${long}</span><button type="button" class="cx-btn ${route.at === null ? 'on' : ''}" data-act="now">Now</button><button type="button" class="cx-btn" data-more="earlier">Earlier</button></div>
+    <div class="cx-dateline"><span>${long}</span><button type="button" class="cx-btn ${route.at === null && !route.earlier ? 'on' : ''}" data-act="now">Now</button><button type="button" class="cx-btn" data-more="earlier">Earlier</button></div>
     ${route.finding ? '<p class="cx-finding">Looking for connections with changes…</p>' : ''}
     ${(route.opts.fastest || route.opts.fewer) && hidden ? `<p class="cx-fastnote"><span>Showing the ${route.opts.fastest && route.opts.fewer ? 'fastest connections with the fewest changes' : route.opts.fewer ? 'connections with the fewest changes' : 'fastest connections'}: ${hidden} ${hidden === 1 ? 'other is' : 'others are'} hidden.</span><button type="button" data-optdirect="fastest">What does this mean?</button></p>` : ''}
     <ul class="jp-list cx-list">${items || `<li class="jp-empty">${route.finding ? 'No direct trains. Looking for journeys with a change…' : `No connections ${route.mode === 'dep' ? 'leaving' : 'arriving'} in this time range${route.opts.direct ? ' (direct only)' : ''}.`}</li>`}</ul>

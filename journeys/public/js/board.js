@@ -918,7 +918,7 @@ function renderNow() {
         </div>
       </div></div>
       <div class="db-search-results"><div class="jp-results bd-list">
-        <div class="bd-dateline"><span>${esc(dayOf(c))}</span><button type="button" class="bd-btn" data-act="now">Now</button><button type="button" class="bd-btn" data-act="earlier">Earlier</button></div>
+        <div class="bd-dateline"><span>${esc(dayOf(c))}</span><button type="button" class="bd-btn ${nowMode() ? 'on' : ''}" data-act="now">Now</button><button type="button" class="bd-btn" data-act="earlier">Earlier</button></div>
         ${!b.crs ? '<p class="jp-empty">Search for a station to see its departures and arrivals, or a headcode (2P71) or unit number (450012) to find a train.</p>'
           : b.loading && !(stop ? b.stopRows?.length : b.calls.length) ? '<p class="jp-empty">Loading the timetable…</p>'
           : b.error ? `<p class="jp-empty">Couldn't load this ${stop ? 'stop' : 'station'} (${esc(b.error)}).</p>`
