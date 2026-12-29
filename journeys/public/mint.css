@@ -843,3 +843,23 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .db-stopnote { bor
 html[data-design="lists"][data-theme][data-theme][data-theme] .db-calls>li>.db-stopnote { margin:8px 0 2px!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .bd-dateline .bd-btn.on { background:var(--k)!important;color:var(--inv)!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .bd-dateline > span { font:700 16px/22px var(--font)!important;letter-spacing:-.01em }
+/* == A card each == every stop and every train has its own */
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl :is(.db-stop,.db-istop) { border-radius:18px!important;box-shadow:none!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl :is(.db-istop+.db-istop,.db-istop+.db-stop,.db-stop+.db-stop) { margin-top:6px!important;box-shadow:none!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl .db-ride, html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl .db-ride+.db-stop { box-shadow:none!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl .db-ride { background:none!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .bd-rows { background:none!important;border-radius:0;padding:0!important;gap:8px!important;overflow:visible;display:flex!important;flex-direction:column }
+html[data-design="lists"][data-theme][data-theme][data-theme] .bd-rows>.bd-row { background:var(--c)!important;border:0!important;border-radius:22px;box-shadow:none!important;overflow:hidden }
+@media (hover: hover) { html[data-design="lists"][data-theme][data-theme][data-theme] .bd-rows>.bd-row:hover { background:var(--soft)!important } }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls { background:none!important;border-radius:0!important;padding:0!important;display:flex;flex-direction:column;gap:6px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li:not(.cap) { background:var(--c)!important;border-radius:18px!important;box-shadow:none!important;padding:13px 16px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls:not(.trip)>li.on { background:var(--trk)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .trip>li:is(.on,.off) { background:var(--pan)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li.cap { padding:10px 8px 2px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li.cap:first-child { padding-top:2px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .trip>li.ride:not(.on):not(.off) .db-cpl:not(.changed):not(:empty) { background:var(--pl)!important;color:var(--pli)!important }
+html[data-theme="dark"] .page .db-calls:not(.trip)>li.on { background:#323D39!important }
+html[data-design="lists"][data-theme][data-theme][data-theme][data-theme="dark"] .page .db-calls:not(.trip)>li.on { background:#323D39!important }
+html[data-design="lists"][data-theme][data-theme][data-theme][data-theme="dark"] .page .trip>li:is(.on,.off) { background:#484C4B!important }
+html[data-design="lists"][data-theme][data-theme][data-theme][data-theme="dark"] .page .trip>li.ride:not(.on):not(.off) .db-cpl:not(.changed):not(:empty) { background:#3D4844!important;color:#fff!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls.trip>li.ride:not(.on):not(.off) { background:var(--c)!important }
