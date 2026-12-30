@@ -16,12 +16,23 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      # The whole country in one download (Geofabrik's daily extract), cut down to platforms, tracks, paths and lifts
+      - name: Map file
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq osmium-tool
+          curl -fsSL --retry 5 --retry-delay 20 -o "$RUNNER_TEMP/gb.osm.pbf" https://download.geofabrik.de/europe/great-britain-latest.osm.pbf
+          cd "$RUNNER_TEMP"
+          osmium tags-filter gb.osm.pbf -o ways.osm.pbf w/railway=platform,platform_edge,rail,light_rail w/public_transport=platform w/highway=footway,steps,path,pedestrian,corridor,elevator n/highway=elevator
+          rm gb.osm.pbf
+          osmium export ways.osm.pbf -u type_id -f geojsonseq -o ways.geojsonseq
+          ls -la ways.*
       - name: Build public/data/sides.json
-        env: { ONLY: '${{ inputs.only }}' }
+        env: { ONLY: '${{ inputs.only }}', OSM_FILE: '${{ runner.temp }}/ways.geojsonseq' }
         run: node scripts/platform-sides.js public/data/sides.json
       - name: Keep the build
         if: ${{ !inputs.only }}

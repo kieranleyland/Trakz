@@ -5,7 +5,11 @@
 // Only where both are mapped and agree; anything unclear is left out. A third value, when known, says where
 // the ways off the platform are along it: S start, M middle, E end (start to end in the bearing direction).
 //   node scripts/platform-sides.js [out.json]  ->  { CRS: { platform: [bearingDeg, 'L' | 'R' | 'B'] } }
+//   OSM_FILE=ways.geojsonseq (osmium export of the Great Britain extract, see platform-sides.yml) reads that instead
+//   of asking Overpass tile by tile, which takes hours and rarely finishes
 import fs from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import readline from 'node:readline';
 
 const MIRRORS = process.env.OVERPASS_URL ? [process.env.OVERPASS_URL] : ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const USER_AGENT = 'Trakz/0.1 (UK train times; https://github.com/kieranleyland/trakz)';
@@ -53,6 +57,29 @@ const t0 = Date.now();
 const seen = new Map();
 const failed = new Set();
 const tileOf = (st) => `${Math.floor(st.la * 2) / 2},${Math.floor(st.lo * 2) / 2}`;
+// The map file: the ways and lifts near a station, in the same shape as Overpass gives them
+if (process.env.OSM_FILE) {
+  const cells = new Set();
+  for (const st of want) for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) cells.add(`${Math.floor(st.la * 100) + i},${Math.floor(st.lo * 60) + k}`);
+  let lines = 0;
+  for await (const line of readline.createInterface({ input: createReadStream(process.env.OSM_FILE), crlfDelay: Infinity })) {
+    const o = line.replace(/^\x1e/, '');
+    if (!o) continue;
+    lines += 1;
+    const x = JSON.parse(o);
+    const g = x.geometry;
+    // A closed way comes as an area: its outline
+    const c = g.type === 'Point' ? [g.coordinates] : g.type === 'LineString' ? g.coordinates : g.type === 'Polygon' ? g.coordinates[0] : g.type === 'MultiPolygon' ? g.coordinates[0][0] : [];
+    if (!c.some(([a, b]) => cells.has(`${Math.floor(b * 100)},${Math.floor(a * 60)}`))) continue;
+    // osmium's area ids are twice the way's
+    const [, t, id] = /^([nwa])(\d+)$/.exec(x.id) || [];
+    if (!t) continue;
+    const key = t === 'n' ? `node${id}` : `way${t === 'a' ? Math.floor(id / 2) : id}`;
+    seen.set(key, t === 'n' ? { type: 'node', id, tags: x.properties, lat: c[0][1], lon: c[0][0] } : { type: 'way', id: key.slice(3), tags: x.properties, geometry: c.map(([lon, lat]) => ({ lat, lon })) });
+  }
+  console.log(`${lines} in the map file, ${seen.size} near stations`);
+  tiles.length = 0;
+}
 for (const [n, tile] of tiles.entries()) {
   const [la, lo] = tile.split(',').map(Number);
   const box = `${la - 0.01},${lo - 0.015},${la + 0.51},${lo + 0.515}`;
@@ -83,12 +110,15 @@ const plats = els.filter(isPlat);
 const walks = els.filter((e) => e.type === 'way' && /^(footway|steps|path|pedestrian|corridor|elevator)$/.test(e.tags?.highway || '') && e.tags?.railway !== 'platform' && e.tags?.public_transport !== 'platform');
 const lifts = els.filter((e) => e.type === 'node' && e.tags?.highway === 'elevator').map((e) => ({ ...e, geometry: [{ lat: e.lat, lon: e.lon }] }));
 const tracks = els.filter((e) => !isPlat(e) && /^(rail|light_rail)$/.test(e.tags?.railway || '') && !/^(siding|yard|spur)$/.test(e.tags?.service || ''));
-const mid = (e) => { const g = e.geometry; const lat = g.reduce((s, p) => s + p.lat, 0) / g.length; const lon = g.reduce((s, p) => s + p.lon, 0) / g.length; return { lat, lon }; };
 // A coarse grid so each station only looks at what's near it
 const grid = new Map();
 const cell = (lat, lon) => `${Math.floor(lat * 50)},${Math.floor(lon * 30)}`;
-for (const e of [...plats, ...tracks, ...walks, ...lifts]) { const m = mid(e); e.mid = m; const k = cell(m.lat, m.lon); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(e); }
-const near = (lat, lon) => { const out = []; const a = Math.floor(lat * 50), b = Math.floor(lon * 30); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) out.push(...(grid.get(`${a + i},${b + j}`) || [])); return out; };
+// In every square it passes through: a country line can be one way for miles, with its middle nowhere near the station
+for (const e of [...plats, ...tracks, ...walks, ...lifts]) for (const k of new Set(e.geometry.map((g) => cell(g.lat, g.lon)))) { if (!grid.has(k)) grid.set(k, []); grid.get(k).push(e); }
+const near = (lat, lon) => { const out = new Set(); const a = Math.floor(lat * 50), b = Math.floor(lon * 30); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const e of grid.get(`${a + i},${b + j}`) || []) out.add(e); return [...out]; };
+const isWalk = new Set(walks), isLift = new Set(lifts), isTrack = new Set(tracks);
+/** The part of a line within a kilometre of the station (and the points either side of it). */
+const trim = (pts) => { const far = (q) => Math.hypot(q[0], q[1]) > 1000; const keep = pts.map((q, i) => !far(q) || (i && segDist([0, 0], pts[i - 1], q).d < 1000) || (i < pts.length - 1 && segDist([0, 0], q, pts[i + 1]).d < 1000)); const a = keep.indexOf(true), z = keep.lastIndexOf(true); return a < 0 ? [] : pts.slice(a, z + 1); };
 
 /** Points every 3 m along a shape's outline. */
 function samples(pts) {
@@ -164,11 +194,11 @@ const why = {};
 for (const st of stations) {
   if (!Number.isFinite(st.la) || (ONLY.length && !ONLY.includes(st.c))) continue;
   const P = xy(st.la, st.lo);
-  const here = near(st.la, st.lo).filter((e) => dist(P(e.mid.lat, e.mid.lon), [0, 0]) <= NEAR_STATION_M);
+  const here = near(st.la, st.lo).filter((e) => { const q = e.geometry.map((g) => P(g.lat, g.lon)); return q.length > 1 ? edgeDist([0, 0], q) <= NEAR_STATION_M : dist(q[0], [0, 0]) <= NEAR_STATION_M; });
   const pf = here.filter((e) => isPlat(e)).map((e) => { const pts = e.geometry.map((g) => P(g.lat, g.lon)); return { refs: refs(e.tags.ref), pts, smp: samples(pts) }; });
-  const wk = here.filter((e) => walks.includes(e)).map((e) => ({ kind: e.tags.highway, pts: e.geometry.map((g) => P(g.lat, g.lon)) }));
-  const lf = here.filter((e) => lifts.includes(e)).map((e) => P(e.lat, e.lon));
-  const tr = here.filter((e) => tracks.includes(e)).map((e) => ({ refs: refs(e.tags['railway:track_ref']), pts: e.geometry.map((g) => P(g.lat, g.lon)) }));
+  const wk = here.filter((e) => isWalk.has(e)).map((e) => ({ kind: e.tags.highway, pts: e.geometry.map((g) => P(g.lat, g.lon)) }));
+  const lf = here.filter((e) => isLift.has(e)).map((e) => P(e.lat, e.lon));
+  const tr = here.filter((e) => isTrack.has(e)).map((e) => ({ refs: refs(e.tags['railway:track_ref']), pts: trim(e.geometry.map((g) => P(g.lat, g.lon))) })).filter((t) => t.pts.length > 1);
   if (!pf.length || !tr.length) continue;
   const out = {};
   for (const ref of new Set(pf.flatMap((p) => p.refs))) {
@@ -212,8 +242,9 @@ for (const st of stations) {
   }
   if (Object.keys(out).length) result[st.c] = out;
 }
-console.log(`${Object.keys(result).length} stations, ${found} platforms (${skipped} unclear, left out)`);
-for (const c of ['NUN', 'CBG', 'BHM', 'EUS']) console.log(c, JSON.stringify(result[c] || null), 'unclear:', (why[c] || []).join(' '));
+const all = Object.values(result).flatMap((x) => Object.values(x));
+console.log(`${Object.keys(result).length} stations, ${found} platforms (${skipped} unclear, left out); way out known on ${all.filter((v) => v[2]).length}, only part of the platform on ${all.filter((v) => v[2] && v[2].length < 3).length}`);
+for (const c of ['NUN', 'CBG', 'AUD', 'WLF', 'SVG', 'SWI', 'LST', 'KGX', 'BHM', 'EUS']) console.log(c, JSON.stringify(result[c] || null), 'unclear:', (why[c] || []).join(' '));
 // Where a tile couldn't be fetched, keep what we had
 if (failed.size) {
   const prev = JSON.parse(await fs.readFile(OUT, 'utf8').catch(() => '{}'));
