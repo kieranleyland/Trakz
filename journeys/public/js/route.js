@@ -2721,7 +2721,7 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
       </div>
     </div>
     ${open && svc ? `<div class="jl-in">${stopRows(stops, undefined, midX, ents)}</div>` : ''}
-    ${dbStop(l.to, dbTime(l.arr.arrW, lv.arr, lv.arr !== null, false), l.arr.plat, { last: lastLeg, x: lv.arrX || allX, note: `<span class="jl-you">${lastLeg ? 'Your stop' : 'Get off here'}</span>${door ? ` ${door}` : ''}` })}
+    ${dbStop(l.to, dbTime(l.arr.arrW, lv.arr, lv.arr !== null, false), l.arr.plat, { last: lastLeg, x: lv.arrX || allX, note: `<span class="jl-you">${lastLeg ? 'Your stop' : 'Get off here'}</span>${door}` })}
     </div>
   </section>`;
 }
@@ -3199,7 +3199,7 @@ function doorWord(crs, plat, prev) {
 }
 function doorSide(crs, plat, prev) {
   const w = doorWord(crs, plat, prev);
-  return w === 'either' ? 'Doors may open on either side' : w ? `Doors open on the ${w}` : '';
+  return w === 'either' ? 'Doors open either side' : w ? `Doors open on the ${w}` : '';
 }
 /** Where the ways off the platform are, for the train: 'front', 'middle and rear' ...; '' when unknown or all along it. */
 function exitWord(crs, plat, prev) {
@@ -3215,7 +3215,7 @@ const exitOn = () => !!storage.get('trakz.exitInfo', false);
 function arrivalNote(crs, plat, prev) {
   if (!exitOn()) return '';
   const d = doorSide(crs, plat, prev), x = exitWord(crs, plat, prev);
-  return [d, x ? `Way out at the ${x}` : ''].filter(Boolean).join(' · ');
+  return [d, x ? `Way out at the ${x}` : ''].filter(Boolean).map((t) => `<span class="jl-door">${t}</span>`).join('');
 }
 /** The station a train calls at just before l.to (from its calling pattern), if we have it. */
 function prevCall(l) {
