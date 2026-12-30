@@ -1089,3 +1089,7 @@ html[data-design="lists"][data-theme][data-theme][data-theme][data-theme="dark"]
 html[data-design="lists"][data-theme][data-theme][data-theme] .page .jd-note.x-note:not(.warn) { background:var(--md-error-container)!important;color:var(--late)!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .page .jd-note.x-note:not(.warn) :is(span,b):not(.x-ni) { color:inherit!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .page .jd-note.x-note:not(.warn) .x-ni { background:var(--late)!important;color:var(--md-error-container)!important }
+/* A stop's box sits the same distance under its name with one time or two, a platform or none */
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li:not(.cap):has(>.db-stopnote)>.db-times { grid-row:1/span 2!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li:not(.cap):has(>.db-stopnote)>.db-cpl { margin:-2px 0!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li:not(.cap)>.db-stopnote, html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li:not(.cap)>.db-stopnote.bad.bad.bad { margin:10px 0 2px!important }
