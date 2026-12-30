@@ -2190,7 +2190,7 @@ function settingsHtml() {
     <section class="xs">
     <div class="jp-watch"><b>Headcodes</b><span>The code each train runs under, like 1T22, beside its operator and in its title.</span>
       <div class="st-modes" role="radiogroup" aria-label="Headcodes">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${codesOn() === v}" data-codes-pick="${v}">${label}</button>`).join('')}</div></div>
-    <div class="jp-watch"><b>Where to get off</b><span>Which side the doors open, and whether the way out is at the front, middle or rear of the train, at the stop you get off. Worked out from OpenStreetMap, so only where stations are mapped well, and it can be wrong: check the signs.</span>
+    <div class="jp-watch"><b>Where to get off</b><span>Which side the doors open, and whether the way out is at the front, middle or rear of the train, at the stop you get off. Shown under your stop in a journey, at most stations. Worked out from OpenStreetMap, so it can be wrong: check the signs.</span>
       <div class="st-modes" role="radiogroup" aria-label="Where to get off">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${exitOn() === v}" data-exit-pick="${v}">${label}</button>`).join('')}</div></div>
     <div class="jp-watch"><b>Highlight the rail network</b><span>Every railway line picked out on the maps, so it's clear where the tracks go.</span>
       <div class="st-modes" role="radiogroup" aria-label="Highlight the rail network">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${railNetOn() === v}" data-railnet-pick="${v}">${label}</button>`).join('')}</div></div>
