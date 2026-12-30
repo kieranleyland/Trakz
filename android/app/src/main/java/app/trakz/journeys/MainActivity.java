@@ -152,6 +152,9 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         /** Departures, Arrivals and trains are drawn from the site's pages, with a title that shrinks as you scroll. */
         @JavascriptInterface
         public boolean boardPages() { return true; }
+        /** Options come as a pop-up, which this app draws over the page. */
+        @JavascriptInterface
+        public boolean popups() { return true; }
 
         /** The site moved to a page (home, route, trips, map, settings, boards): the app shows the matching tab. */
         @JavascriptInterface

@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -83,7 +84,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -120,8 +123,12 @@ data class PBox(
     val syh: Float? = null,
     /** A title that shrinks: how it looks once the page has scrolled by `sr`. */
     val alt: PBox? = null, val sr: Float = 0f,
+    /** A pop-up over the page (Options): the dimmed screen, with its panel inside. */
+    val pop: Boolean = false,
+    /** A wheel (hours, minutes): where the site has it scrolled to. */
+    val wheel: Float? = null,
 ) : PItem
-data class PPage(val bg: Color?, val root: PBox, val h: Float, val w: Float, val sy: Float, val vh: Float, val lay: String, val dark: Boolean = false)
+data class PPage(val bg: Color?, val root: PBox, val h: Float, val w: Float, val sy: Float, val vh: Float, val lay: String, val dark: Boolean = false, val pop: String = "")
 
 private fun color(s: String?): Color? {
     if (s == null || s == "none") return null
@@ -181,7 +188,7 @@ private fun item(o: JSONObject, dim: Float = 1f): PItem? {
         if (o.has("ct")) o.f("ct") else null, if (o.has("cb")) o.f("cb") else null, o.optInt("spin") == 1,
         o.optInt("via"), o.optInt("drag"),
         o.optJSONArray("rads")?.let { a -> (0 until 4).map { a.optDouble(it, 0.0).toFloat() } }, if (o.has("syh")) o.f("syh") else null,
-        o.optJSONObject("alt")?.let { item(it) } as? PBox, o.f("sr"),
+        o.optJSONObject("alt")?.let { item(it) } as? PBox, o.f("sr"), o.optInt("pop") == 1, if (o.has("whl")) o.f("whl") else null,
     )
 }
 
@@ -190,7 +197,7 @@ fun parsePage(json: String?): PPage? {
     return runCatching {
         val o = JSONObject(json)
         if (o.has("error")) return null
-        PPage(color(o.optString("bg")), item(o.getJSONObject("root")) as PBox, o.f("h"), o.f("w"), o.f("sy"), o.f("vh"), o.optString("lay"), o.optBoolean("dark"))
+        PPage(color(o.optString("bg")), item(o.getJSONObject("root")) as PBox, o.f("h"), o.f("w"), o.f("sy"), o.f("vh"), o.optString("lay"), o.optBoolean("dark"), o.optString("pop"))
     }.getOrNull()
 }
 
@@ -232,12 +239,14 @@ fun PageView(hash: String, onLeave: (() -> Unit)? = null) {
     val act: (String, Array<Any?>) -> Unit = { fn, args -> scope.launch { took(runCatching { WebCalls.call(fn, *args) }.getOrNull()) } }
     // Back closes what the site has open (a journey, a train, Options); else home
     if (onLeave != null) BackHandler { onLeave() }
-    BackHandler(enabled = onLeave == null && page?.lay?.split('|')?.drop(1)?.any { it.isNotEmpty() && it != "0" && it != "journey" } == true) {
+    BackHandler(enabled = onLeave == null && (page?.pop?.isNotEmpty() == true || page?.lay?.split('|')?.drop(1)?.any { it.isNotEmpty() && it != "0" && it != "journey" } == true)) {
         scope.launch { if (runCatching { WebCalls.call("pageBack") }.getOrNull() != "true") Nav.goHome() }
     }
     // Date / time and Filter take the whole screen, the menu too
     val sheet = page?.lay?.split('|')?.getOrNull(4) == "sheet"
-    LaunchedEffect(sheet) { Nav.sheet = sheet }
+    // A pop-up covers the menu
+    val covers = sheet || page?.pop?.isNotEmpty() == true
+    LaunchedEffect(covers) { Nav.sheet = covers }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Nav.sheet = false } }
     var pulling by remember { mutableStateOf(false) }
     Refreshing(board && !sheet, pulling, { pulling = true; scope.launch { took(runCatching { WebCalls.call("pageRefresh", timeoutMs = 20_000) }.getOrNull()); pulling = false } }) {
@@ -257,6 +266,7 @@ fun PageView(hash: String, onLeave: (() -> Unit)? = null) {
         ) { cur ->
             PageBody(cur, act)
         }
+        PopUp(pg, act)
         StationAsk.path?.let { at ->
             androidx.activity.compose.BackHandler { StationAsk.path = null }
             StationSearch(onPick = { code -> StationAsk.path = null; act("pagePick", arrayOf(JSONArray(at), code)) }, onClose = { StationAsk.path = null }, placeholder = StationAsk.ph.ifEmpty { "Station name" }.substringBefore(", headcode"))
@@ -308,13 +318,47 @@ object StopDrag {
     fun shift(n: Int): Float = when { on == 0 -> 0f; n == on -> off; past() -> -step(); else -> 0f }
 }
 
+/** The site's pop-up over the page: the screen dims and its panel slides up from the bottom, and back down when it closes. */
+@Composable
+fun BoxScope.PopUp(cur: PPage, act: (String, Array<Any?>) -> Unit) {
+    val now = cur.root.kids.firstOrNull { it is PBox && it.pop } as? PBox
+    var last by remember { mutableStateOf<PBox?>(null) }
+    if (now != null) last = now
+    val still = LocalInspectionMode.current // a still picture: already up
+    val up = remember { androidx.compose.animation.core.Animatable(if (still) 1f else 0f) }
+    LaunchedEffect(now != null) {
+        if (now != null) up.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
+        else if (last != null) { up.animateTo(0f, tween(220, easing = FastOutSlowInEasing)); last = null }
+    }
+    val b = last ?: return
+    val panel = b.kids.filterIsInstance<PBox>().firstOrNull() ?: return
+    // Going away: taps no longer count
+    val tap: (String, Array<Any?>) -> Unit = { fn, a -> if (now != null) act(fn, a) }
+    val quiet = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val base = b.vy - b.y
+    Box(Modifier.matchParentSize().zIndex(5f)) {
+        // The whole screen dims, under the status bar and the system buttons too
+        Box(Modifier.matchParentSize().drawBehind {
+            val more = 200f * density
+            drawRect(b.bg ?: Color.Black.copy(alpha = .5f), Offset(0f, -more), Size(size.width, size.height + 2 * more), alpha = up.value)
+        }.clickable(quiet, null) { tap("pageTap", arrayOf(JSONArray(b.path))) })
+        val dy = { base + (1f - up.value) * panel.h }
+        // The panel's own colour carries on below it, and a tap on it isn't a tap beside it
+        Box(Modifier.offset { IntOffset((panel.x * density).roundToInt(), ((panel.y + dy()) * density).roundToInt()) }.requiredSize(panel.w.dp, panel.h.dp)
+            .drawBehind { panel.bg?.let { drawRect(it, Offset(0f, size.height - 1f), Size(size.width, 200f * density)) } }.clickable(quiet, null) {})
+        key(cur.pop.ifEmpty { "pop" }) { Draw(panel, 0f, dy, tap, sticky = { null }) }
+        // What the pop-up itself opens (Length of stay)
+        fixedOf(panel).forEach { f -> key(f.path) { Box(Modifier.zIndex(6f)) { Draw(f, 0f, { f.vy - f.y }, tap, fixedRoot = true) { null } } } }
+    }
+}
+
 object PageCache { val pages = HashMap<String, PPage>(); val scroll = HashMap<String, Int>(); var depth = 0 }
 
 /** Which station box asked for the station search (its page path), while the search is open. */
 object StationAsk { var path by mutableStateOf<List<Int>?>(null); var ph = "" }
 
 
-private fun fixedOf(b: PBox): List<PBox> = b.kids.filterIsInstance<PBox>().flatMap { if (it.pos == "fixed") listOf(it) else fixedOf(it) }
+private fun fixedOf(b: PBox): List<PBox> = b.kids.filterIsInstance<PBox>().flatMap { if (it.pop) emptyList() else if (it.pos == "fixed") listOf(it) else fixedOf(it) }
 
 /** Where a sticky part is drawn as the page scrolls (in CSS px from the page's top), or null to leave it. */
 private fun stickyY(b: PBox, scrollPx: Float, vh: Float): Float? = when {
@@ -389,9 +433,13 @@ private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Arr
         }
         return
     }
+    if (b.syh != null && b.wheel != null) {
+        Wheel(b, b.syh, z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((b.y + ddy()) * density).roundToInt()) }, act)
+        return
+    }
     if (b.syh != null) {
         // A page over the page, taller than the screen
-        Box(z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((b.y + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, b.h.dp).verticalScroll(rememberScrollState())) {
+        Box(z.offset { IntOffset(((b.x + dx) * density).roundToInt(), ((gy + ddy()) * density).roundToInt()) }.requiredSize(b.w.dp, gh.dp).then(if (shape != null) Modifier.clip(shape) else Modifier).verticalScroll(rememberScrollState())) {
             Box(Modifier.requiredSize(b.w.dp, b.syh.dp)) { b.kids.forEach { k -> Item(k, 0f, { 0f }, act, zz, { null }) } }
         }
         return
@@ -406,6 +454,35 @@ private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Arr
     }
     val some = shown != null && b.h > 1500f
     b.kids.forEach { k -> if (!some || shown!!(k)) Item(k, dx, ddy, act, zz, sticky, scrolled, shown) }
+}
+
+/** A wheel (hours, minutes): turns by hand, stops with a number in the middle, and tells the site which. */
+@Composable
+private fun Wheel(b: PBox, tall: Float, at: Modifier, act: (String, Array<Any?>) -> Unit) {
+    val d = LocalDensity.current.density
+    val row = 48f * d
+    val s = remember(b.path) { androidx.compose.foundation.ScrollState(((b.wheel ?: 0f) * d).roundToInt()) }
+    LaunchedEffect(s) {
+        var told = s.value
+        androidx.compose.runtime.snapshotFlow { s.isScrollInProgress }.collect { on ->
+            if (on || s.value == told) return@collect
+            // Let go: it may roll on a little first
+            delay(60)
+            if (s.isScrollInProgress) return@collect
+            val n = (s.value / row).roundToInt()
+            // Caught again while settling: that turn's end counts instead
+            try { s.animateScrollTo((n * row).roundToInt()) } catch (e: kotlinx.coroutines.CancellationException) { currentCoroutineContext().ensureActive(); return@collect }
+            told = s.value
+            act("pageScroll", arrayOf(JSONArray(b.path), n * 48))
+        }
+    }
+    // Numbers fade out above and below the middle, as on the site
+    Box(at.requiredSize(b.w.dp, b.h.dp).graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, .3f to Color.Black, .7f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+    }.clipToBounds().verticalScroll(s)) {
+        Box(Modifier.requiredSize(b.w.dp, tall.dp)) { b.kids.forEach { k -> Item(k, 0f, { 0f }, act, 0f, { null }) } }
+    }
 }
 
 /** A train's title: Map and Save below it, moving beside it as it shrinks with the scroll. Both ends come from the site. */

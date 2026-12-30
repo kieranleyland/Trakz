@@ -952,3 +952,29 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .op-wd .op-viafiel
 html[data-design="lists"][data-theme][data-theme][data-theme] .op-sheet { border-radius:28px 28px 0 0 }
 html[data-design="lists"][data-theme][data-theme][data-theme] .op-sheet .op-confirm { border-radius:999px!important }
 @media (min-width: 1000px) { html[data-design="lists"][data-theme][data-theme][data-theme] .op-sheet { left:50%;right:auto;top:50%;bottom:auto;width:min(400px,calc(100vw - 48px));translate:-50% -50%;border-radius:28px;padding:20px 24px 24px;box-sizing:border-box } }
+/* "2 stops · 14m": a box you can see is a button, its words still in line with the stops */
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl .jl-stops { width:auto!important;height:36px!important;padding:0 14px!important;margin:6px 0 6px 96px!important;background:var(--soft)!important;border-radius:999px!important;color:var(--k)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-confirm { color:var(--inv)!important }
+/* Where a train divides: a rounded box like every other */
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-divide { border-left:0!important;border-radius:20px!important;padding:14px 16px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-divide .db-other-open { border-radius:999px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-cut .db-coaches i, html[data-design="lists"][data-theme][data-theme][data-theme] .db-cut .db-coaches i:first-child { border-radius:6px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-cut .db-coaches:first-child i:first-child { border-top-left-radius:12px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-divide { background:var(--soft)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jl .db-splitpanel .db-splitat { padding-left:10px }
+/* Pills in a journey's row are never narrower than their text and its padding (route.js fitPills drops what doesn't fit) */
+html[data-design="lists"][data-theme][data-theme][data-theme] .lx-legs>.cx-b { flex-shrink:0;min-width:max-content;padding-left:11px;padding-right:11px;overflow:visible }
+html[data-design="lists"][data-theme][data-theme][data-theme] .lx-legs>.lx-gap { flex:0 1 18px;min-width:5px }
+html[data-design="lists"][data-theme][data-theme][data-theme] :is(.lx-legs,.jd-bars).f1 .cx-h, html[data-design="lists"][data-theme][data-theme][data-theme] .lx-legs.f2 .cx-b.line svg, html[data-design="lists"][data-theme][data-theme][data-theme] .lx-legs.f3 .cx-walk { display:none }
+html[data-design="lists"][data-theme][data-theme][data-theme] .lx-legs.f4 { flex-wrap:wrap;row-gap:6px }
+/* Where you get on and off */
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl .jl-note .jl-you { display:inline-block;padding:3px 10px;border-radius:999px;background:#1AD3B1;color:#062A22;font:700 12px/16px var(--font) }
+/* A change: "Increase transfer time" is a button of its own under it */
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .db-transfer .db-body { flex-direction:column!important;align-items:flex-start!important;gap:10px!important;padding:14px 18px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .db-transfer .db-moretime { order:9;height:40px!important;padding:0 16px!important;border:0!important;border-radius:999px!important;background:var(--c)!important;color:var(--k)!important;font-weight:650!important;text-decoration:none!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jd-bars>.jd-bar { flex-shrink:0;min-width:max-content;padding-left:11px!important;padding-right:11px!important;box-sizing:border-box }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jd-bars>.jd-chg { flex:0 1 18px;min-width:5px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jd-bars.f4 { flex-wrap:wrap;height:auto;row-gap:6px }
+html[data-design="lists"][data-theme][data-theme][data-theme][data-theme="dark"] .db-legs .db-transfer .db-moretime { background:#2F3936!important }
+/* On the black cards a black pill can't be seen */
+html[data-design="lists"][data-theme][data-theme][data-theme] .jd-over .jd-bars>.jd-bar.cat-ld:nth-child(n+6), html[data-design="lists"][data-theme][data-theme][data-theme] li.conn.cx.sel .lx-legs>.cx-b.cat-ld:nth-child(n+6) { background:#CFDBFF!important;color:#1B2C66!important }

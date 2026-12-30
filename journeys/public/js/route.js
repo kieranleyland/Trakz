@@ -125,6 +125,8 @@ export function openRoute(el, { from, to } = {}) {
   if (!from && !to && !same) { route.via2 = known(last.via2); route.via2Mins = Number(last.via2Mins) || 0; }
   clearInterval(route.timer);
   route.timer = setInterval(() => route.el && route.rows.length && refreshLive().then(render), 60_000);
+  // Already searching for exactly this
+  if (same && f && t && (route.loading || route.finding) && route.sig === sigOf()) { render(); return; }
   // Coming back from a train: keep the results (and the open connection) if they are recent
   if (same && route.rows.length && Date.now() - route.searchedAt < 10 * 60_000 && route.sig === sigOf()) { render(); return; }
   route.detail = null;
@@ -193,6 +195,7 @@ function remember() {
   storage.set('trakz.recentRoutes', [{ from, to, via }, ...recent].slice(0, 6));
 }
 
+const routeHash = (from, to) => `#route/${encodeURIComponent(from)}/${encodeURIComponent(to)}`;
 async function search(fit = false) {
   const { from, to, via } = route;
   route.rows = [];
@@ -202,7 +205,7 @@ async function search(fit = false) {
   route.sig = sigOf();
   if (!from || !to || from === to) { render(); return; }
   remember();
-  const hash = `#route/${encodeURIComponent(from)}/${encodeURIComponent(to)}`;
+  const hash = routeHash(from, to);
   if (location.hash !== hash && route.page !== 'board') history.replaceState(state.view, '', hash);
   const a = state.stationByCrs.get(from);
   const b = state.stationByCrs.get(to);
@@ -1213,6 +1216,8 @@ export const svcIcon = (d) => (isShip(d) ? ICON.ferry : d?.flags?.includes('B') 
 const codesOn = () => { const v = storage.get('trakz.headcodes', null); return typeof v === 'boolean' ? v : !NATIVE && window.matchMedia('(min-width: 1000px)').matches; };
 export const hcOf = (d) => (codesOn() ? d?.hc || '' : '');
 export const svcName = (d) => (isShip(d) ? 'Ferry' : `${d.atoc || ''} ${hcOf(d)}`.trim());
+/** The same in a pill: the headcode is left out where there's no room for it (fitPills). */
+const svcPill = (d) => (isShip(d) ? 'Ferry' : `${esc(d.atoc || '')}${hcOf(d) ? `<span class="cx-h">\u00a0${esc(hcOf(d))}</span>` : ''}`);
 const svcOp = (d) => (isShip(d) ? 'Ferry' : operatorName(d.atoc));
 export const trainCat = (d) => (isShip(d) ? 'ferry' : d.flags?.includes('B') ? 'rep'
   : METRO_RAIL[d.atoc] ? METRO_RAIL[d.atoc]
@@ -1336,7 +1341,7 @@ function legBadges(l) {
   if (l.kind !== 'tube') {
     const bus = l.dep.flags?.includes('B');
     const mins = Math.max(1, Math.round((l.arr.arrW - l.dep.depW) / 60_000));
-    return `<span class="cx-b cat-${trainCat(l.dep)}" style="flex-grow:${mins}" title="${esc(svcOp(l.dep))}">${bus || isShip(l.dep) ? svcIcon(l.dep) : ''}${esc(svcName(l.dep))}</span>`;
+    return `<span class="cx-b cat-${trainCat(l.dep)}" style="flex-grow:${mins}" title="${esc(svcOp(l.dep))}">${bus || isShip(l.dep) ? svcIcon(l.dep) : ''}${svcPill(l.dep)}</span>`;
   }
   return linkSegs(l).segs.map((x) => {
     if (x.walk) return `<span class="cx-walk" title="Walk ${x.mins} min">${ICON.walk}</span>`;
@@ -1671,14 +1676,15 @@ function wireStopDrag(el) {
   });
 }
 
-/** On the website the options open over the planner, as Date and time does: a pop-up with Accept (the app has its own page). */
+/** The options open over the planner, as Date and time does: a pop-up with Accept. (An app from before it could draw one keeps the page.) */
 let popAt = '';
 function optionsPop() {
   let back = document.querySelector('.op-pop');
   if (!route.optPage || route.page !== 'search') {
     popAt = '';
     document.documentElement.classList.remove('op-open');
-    if (back) { back.classList.remove('op-pop'); back.classList.add('op-gone'); setTimeout(() => back.remove(), motion() === 'off' ? 0 : 200); }
+    if (back && NATIVE) back.remove(); // the app slides it away itself
+    else if (back) { back.classList.remove('op-pop'); back.classList.add('op-gone'); setTimeout(() => back.remove(), motion() === 'off' ? 0 : 200); }
     return;
   }
   // Only what's in the pop-up counts: live times coming in behind it must not redraw a box you're typing in
@@ -1717,7 +1723,7 @@ function wireOptions(el) {
   const save = () => storage.set('trakz.routeOpts', route.opts);
   // A stopover chosen: back to where this page was opened from (the results plan again), as Transfer time does
   const viaChosen = () => { if (route.optDirect) close(); else { route.optPage = 'opts'; render(); } };
-  const close = () => { route.optPage = null; route.optDirect = false; if (route.showResults) search(true); else render(); if (NATIVE) window.scrollTo(0, 0); };
+  const close = () => { route.optPage = null; route.optDirect = false; if (route.showResults) search(true); else render(); if (!POPS) window.scrollTo(0, 0); };
   el.querySelector('[data-optdone]')?.addEventListener('click', close);
   el.querySelectorAll('[data-optpage]').forEach((b) => (b.onclick = () => { route.optPage = b.dataset.optpage; route.optDirect = false; render(); }));
   el.querySelectorAll('[data-optkey]').forEach((i) => (i.onchange = () => {
@@ -2065,7 +2071,7 @@ function savedCard(t, i, now) {
   const state = (k) => (cur < 0 ? '' : k < cur ? ' past' : k === cur ? ' cur' : '');
   const fill = (l) => { const [a, b] = legW(l); return Math.max(0, Math.min(100, ((now - a) / Math.max(1, b - a)) * 100)); };
   let bars = '';
-  try { bars = t.legs.map((l, k) => (l.kind === 'tube' ? `<span class="jd-bar line${state(k)}" style="flex-grow:${Math.max(1, l.arrW - l.depW)}">${k === cur ? `<i class="sv-fill" style="width:${fill(l).toFixed(0)}%"></i>` : ''}<b>${l.t?.walk ? 'Walk' : 'Tube'}</b></span>` : `<span class="jd-bar cat-${trainCat(l.dep)}${state(k)}" style="flex-grow:${Math.max(1, l.arr.arrW - l.dep.depW)}">${k === cur ? `<i class="sv-fill" style="width:${fill(l).toFixed(0)}%"></i>` : ''}<b>${esc(svcName(l.dep))}</b></span>`)).join('<span class="jd-chg" aria-hidden="true"></span>'); } catch { bars = ''; }
+  try { bars = t.legs.map((l, k) => (l.kind === 'tube' ? `<span class="jd-bar line${state(k)}" style="flex-grow:${Math.max(1, l.arrW - l.depW)}">${k === cur ? `<i class="sv-fill" style="width:${fill(l).toFixed(0)}%"></i>` : ''}<b>${l.t?.walk ? 'Walk' : 'Tube'}</b></span>` : `<span class="jd-bar cat-${trainCat(l.dep)}${state(k)}" style="flex-grow:${Math.max(1, l.arr.arrW - l.dep.depW)}">${k === cur ? `<i class="sv-fill" style="width:${fill(l).toFixed(0)}%"></i>` : ''}<b>${svcPill(l.dep)}</b></span>`)).join('<span class="jd-chg" aria-hidden="true"></span>'); } catch { bars = ''; }
   let nowLine = '';
   if (cur >= 0) {
     const l = t.legs[cur];
@@ -2269,6 +2275,8 @@ function slimTrips(list) {
 }
 /** Inside the Trakz Journeys Android app: the app follows your journeys and sends the notifications itself. */
 const NATIVE = typeof window !== 'undefined' && window.TrakzNative && typeof window.TrakzNative.setTrips === 'function' ? window.TrakzNative : null;
+/** Options as a pop-up: always on the website; in the app once it can draw one. */
+const POPS = !NATIVE || typeof NATIVE.popups === 'function';
 // App version 95 on: Departures, Arrivals and trains are drawn from this page, and the title shrinks as you scroll
 const PAGES = !!NATIVE && (() => { try { return !!NATIVE.boardPages?.(); } catch { return false; } })();
 async function syncNative() {
@@ -2683,17 +2691,21 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
   const b = busyOf(l);
   const lastLeg = k === j.legs.length - 1;
   const door = svc && !lv.arrX && !allX ? arrivalNote(l.to, l.arr.plat, stops.length ? stops[stops.length - 1].crs : l.from) : '';
+  const to = destHtml(lv.x || terminates(route.live[liveKey(l)]?.s) ? l.dep.dest : withPartEnds(l, l.dep.dest), lv.x ? null : terminates(route.live[liveKey(l)]?.s));
+  // It divides while you're on it: always shown. Else it's under the (i)
+  const yours = lv.x ? new Set() : splitsForYou(j, k);
+  const split = yours.size ? splitCards(j, k, (at) => yours.has(at)) : '';
   return `<section class="db-leg jl cat-${trainCat(l.dep)}">
     <div class="jl-head">
       <span class="db-badge jl-badge cat-${trainCat(l.dep)}">${esc(svcName(l.dep))}</span>
-      <div class="jl-titles"><p class="jl-title">${esc(svcOp(l.dep))}${bus ? ' rail replacement bus' : ''}</p><p class="jl-to" data-splitkey="${esc(l.dep.key)}">to ${destHtml(lv.x || terminates(route.live[liveKey(l)]?.s) ? l.dep.dest : withPartEnds(l, l.dep.dest), lv.x ? null : terminates(route.live[liveKey(l)]?.s))}</p>${b ? `<p class="jl-sub">${occIcons(b)}<span>${OCC[b.level]}</span></p>` : ''}</div>
+      <div class="jl-titles"><p class="jl-title">${esc(svcOp(l.dep))}${bus ? ' rail replacement bus' : ''}</p><p class="jl-to" data-splitkey="${esc(l.dep.key)}">to ${split ? to.replace(BD_I, '') : to}</p>${b ? `<p class="jl-sub">${occIcons(b)}<span>${OCC[b.level]}</span></p>` : ''}</div>
     </div>
     <div class="jl-btns"><button class="db-outline jl-info" data-info="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.5"/></svg><span>Journey information</span></button>${liveMapOk(j, l, lv) ? `<button class="db-outline jl-info jl-map" data-livemap="${k}">${ICON.map}<span>Live map</span></button>` : ''}</div>
     ${facilitiesHtml(svc)}
-    ${splitPanel(j, k)}
+    ${split ? `<div class="db-splitpanel">${split}</div>` : splitPanel(j, k)}
     ${(lv.notices || []).filter((n) => n.text !== msg).map((n) => `<button class="db-msg" data-info="${k}"><span class="db-ic">${ICON.alert}</span><span>${esc(n.text)}</span><span class="db-chev">›</span></button>`).join('')}
     ${msg ? `<button class="db-msg x-note ${note.red ? '' : 'warn'}" data-info="${k}"><span class="x-ni" aria-hidden="true">!</span><span>${esc(msg)}</span><span class="db-chev">›</span></button>` : ''}
-    ${dbStop(l.from, dbTime(l.dep.depW, lv.dep, lv.known, lv.x), lv.plat, { changed: lv.platChanged, first: true, x: lv.depX || allX, note: 'Get on here' })}
+    ${dbStop(l.from, dbTime(l.dep.depW, lv.dep, lv.known, lv.x), lv.plat, { changed: lv.platChanged, first: true, x: lv.depX || allX, note: '<span class="jl-you">Get on here</span>' })}
     <div class="db-ride">
       <div class="db-tc db-dur"></div>
       <div class="db-line ${bus ? 'bus' : ''}" aria-hidden="true"></div>
@@ -2701,12 +2713,12 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
         <button class="db-stops jl-stops" data-stops="${k}" aria-expanded="${open}">${n === null ? 'Stops' : n ? `${n} stop${n === 1 ? '' : 's'}` : 'No stops'} · ${durMid(l.arr.arrW - l.dep.depW)}<span class="jl-caret ${open ? 'up' : ''}" aria-hidden="true"></span></button>
         ${open && !svc ? '<p class="db-small">Loading stops…</p>' : ''}
         ${lv.x ? '' : (() => { const p = legPattern(l); return p?.x ? '' : patternHtml(p); })()}
-        ${lv.x ? '' : lengthHtml(l, svc)}
+        ${lv.x || split ? '' : lengthHtml(l, svc)}
         ${onBoard && atSeat(l, svc) ? `<a class="db-atseat" href="${atSeat(l, svc)}" target="_blank" rel="noopener">${FAC_ICON.buffet}<span>Order food and drink to your seat</span><span class="db-chev">↗</span></a>` : ''}
       </div>
     </div>
     ${open && svc ? `<div class="jl-in">${stopRows(stops, undefined, midX, ents)}</div>` : ''}
-    ${dbStop(l.to, dbTime(l.arr.arrW, lv.arr, lv.arr !== null, false), l.arr.plat, { last: lastLeg, x: lv.arrX || allX, note: (lastLeg ? 'Your stop' : 'Get off here') + (door ? ` · ${door}` : '') })}
+    ${dbStop(l.to, dbTime(l.arr.arrW, lv.arr, lv.arr !== null, false), l.arr.plat, { last: lastLeg, x: lv.arrX || allX, note: `<span class="jl-you">${lastLeg ? 'Your stop' : 'Get off here'}</span>${door ? ` ${door}` : ''}` })}
   </section>`;
 }
 
@@ -3367,7 +3379,7 @@ function overviewHtml(j) {
         if (i) bars.push('<span class="jd-chg" aria-hidden="true"></span>');
         bars.push(`<span class="jd-bar line" style="flex-grow:${Math.max(1, x.arrW - x.depW)};${x.colour ? `background:${esc(x.colour)};color:${inkOn(x.colour)}` : ''}">${esc(x.label || '')}</span>`);
       });
-    } else bars.push(`<span class="jd-bar cat-${trainCat(l.dep)}" style="flex-grow:${d}">${esc(svcName(l.dep))}</span>`);
+    } else bars.push(`<span class="jd-bar cat-${trainCat(l.dep)}" style="flex-grow:${d}">${svcPill(l.dep)}</span>`);
     const n = j.legs[k + 1];
     if (n) bars.push('<span class="jd-chg" aria-hidden="true"></span>');
   });
@@ -3754,6 +3766,7 @@ export function destHtml(orig, term, joins = false) {
 }
 
 /** The (i) beside a destination: shows and hides the drawing of where the train divides or gains carriages. `why`: the words where there's no drawing. */
+const BD_I = /<span class="bd-i"[^>]*>i<\/span>/;
 const infoBtn = (why, label) => `<span class="bd-i" role="button" tabindex="0" data-split="${esc(why)}" aria-label="${label}" title="${esc(why)}">i</span>`;
 export const GAINS = 'This train gains carriages on the way.';
 export const gainsBtn = () => infoBtn(GAINS, 'Where the train gains carriages');
@@ -3830,13 +3843,27 @@ function startsLater(l, lv, svc) {
 // Trains whose drawing is open (the (i) by the destination)
 const splitOpen = new Set();
 /** The cards where a train divides or gains carriages, each under its station, as on its list of stops ('' when there's none). */
-function splitCards(j, k) {
+function splitCards(j, k, want = () => true) {
   const t = document.createElement('template');
   t.innerHTML = trainHtml(j, k, 'journey');
   return [...t.content.querySelectorAll('.db-calls > li')].flatMap((li) => {
-    const cards = [...li.querySelectorAll('.db-divide')].filter((c) => c.querySelector('.db-cut'));
-    return cards.length ? [`<p class="db-splitat">${esc(li.querySelector('.db-cname')?.firstChild?.textContent.trim() || '')}</p>${cards.map((c) => c.outerHTML).join('')}`] : [];
+    const at = li.querySelector('.db-cname')?.firstChild?.textContent.trim() || '';
+    const cards = want(at) ? [...li.querySelectorAll('.db-divide')].filter((c) => c.querySelector('.db-cut')) : [];
+    return cards.length ? [`<p class="db-splitat">${esc(at)}</p>${cards.map((c) => c.outerHTML).join('')}`] : [];
   }).join('');
+}
+/**
+ * The stations where the train divides while you're on it (names): you stay on past there, get on there, or carry on
+ * from there in one of its parts. Getting off before (or as) it divides doesn't count.
+ */
+function splitsForYou(j, k) {
+  const l = j.legs[k], svc = route.svc.get(l?.dep?.key);
+  if (!svc) return new Set();
+  const stops = svc.calls.filter((c) => !c.isPass && c.crs).map((c) => c.crs);
+  const a = stops.indexOf(l.from), b = stops.indexOf(l.to, a + 1);
+  const on = j.legs[k + 1]?.stay === 'divide' ? b : b - 1;
+  const at = [...(svc.as || []).filter(([x]) => x === 'D').map((row) => row[2]), ...lengthChanges(l, svc).filter((x) => x.after < x.before).map((x) => x.crs)];
+  return new Set(a < 0 || b < 0 ? [] : at.filter((c) => { const n = stops.indexOf(c, a); return n >= a && n <= on; }).map((c) => name(c)));
 }
 const splitPanel = (j, k) => {
   if (!splitOpen.has(j.legs[k]?.dep?.key)) return '';
@@ -4279,7 +4306,8 @@ function syncHistory() {
 }
 /** Back: close the top page. */
 function popLayer() {
-  if (route.optPage) { if (route.optPage === 'opts' || route.optDirect) { route.optPage = null; route.optDirect = false; if (route.showResults) { nav.depth = layerDepth(); search(true); return; } } else route.optPage = 'opts'; }
+  if (POPS && route.optPage && route.staySheet) route.staySheet = 0;
+  else if (route.optPage) { if (route.optPage === 'opts' || route.optDirect) { route.optPage = null; route.optDirect = false; if (route.showResults) { nav.depth = layerDepth(); search(true); return; } } else route.optPage = 'opts'; }
   else if (route.detail && route.jmap) route.jmap = false;
   else if (route.detail && route.info !== null) { route.info = null; if (route.infoTab === 'live') route.infoTab = 'journey'; }
   else if (route.detail) { nav.depth = layerDepth() - 1; backToList(); return; }
@@ -4288,7 +4316,14 @@ function popLayer() {
   window.scrollTo(0, 0);
 }
 window.addEventListener('popstate', () => {
-  if (nav.skip) { nav.skip -= 1; return; }
+  if (nav.skip) {
+    nav.skip -= 1;
+    // The page under the one just closed still has the address of the search it was opened from: a station picked
+    // meanwhile would be put back to the old one
+    const { from, to } = route;
+    if (nav.hash === '#route' && location.hash.startsWith('#route') && from && to && from !== to && location.hash !== routeHash(from, to)) history.replaceState(history.state, '', routeHash(from, to));
+    return;
+  }
   if (!route.el || route.page === 'board' || (location.hash || '#').split('/')[0] !== nav.hash) return;
   if (layerDepth() > 0) popLayer();
 });
@@ -4360,13 +4395,13 @@ function render() {
 }
 function renderNow() {
   const el = route.el;
-  if (!NATIVE) optionsPop();
+  if (POPS) optionsPop();
   if (!el || route.page === 'board') return;
   syncHistory();
   const j = route.detail && (route.rows.find((x) => tripKey(x) === route.detail) || savedTrips().find((t) => t.key === route.detail) || (route.held?.key === route.detail ? route.held : null));
   keepView(j);
-  enterPage(`${route.page}|${route.detail || ''}|${route.info ?? ''}|${route.jmap ? 1 : 0}|${(NATIVE && route.optPage) || ''}|${route.page === 'search' && !route.loading && !route.finding && route.rows.length ? 1 : 0}`);
-  if (panelMode() && !(NATIVE && route.optPage)) { renderPanel(el, j); return; }
+  enterPage(`${route.page}|${route.detail || ''}|${route.info ?? ''}|${route.jmap ? 1 : 0}|${(!POPS && route.optPage) || ''}|${route.page === 'search' && !route.loading && !route.finding && route.rows.length ? 1 : 0}`);
+  if (panelMode() && !(!POPS && route.optPage)) { renderPanel(el, j); return; }
   if (j) {
     // Remember where you were on the journey when a page opens on top of it, and go back there after
     const view = route.info !== null || route.jmap ? 'layer' : 'journey';
@@ -4410,7 +4445,7 @@ function renderNow() {
     }));
     return;
   }
-  if (NATIVE && route.optPage) {
+  if (!POPS && route.optPage) {
     el.innerHTML = optionsHtml();
     wireOptions(el);
     return;
@@ -4714,7 +4749,7 @@ function wire(el) {
   }
   el.querySelector('[data-act="go"]')?.addEventListener('click', () => { route.showResults = true; fresh(); window.scrollTo(0, 0); });
   el.querySelector('[data-act="opts"]')?.addEventListener('click', () => { route.showOpts = !route.showOpts; render(); });
-  el.querySelectorAll('[data-optpage]').forEach((x) => (x.onclick = () => { route.optPage = x.dataset.optpage; render(); if (NATIVE) window.scrollTo(0, 0); }));
+  el.querySelectorAll('[data-optpage]').forEach((x) => (x.onclick = () => { route.optPage = x.dataset.optpage; render(); if (!POPS) window.scrollTo(0, 0); }));
   el.querySelectorAll('[data-whendlg]').forEach((x) => x.addEventListener('click', () => openWhen({
     title: whenDialog() ? 'Date and time' : 'Date / time', at: route.at, mode: route.mode, modes: [['dep', 'Departure'], ['arr', 'Arrival']],
     min: wallDate(wallNow()), max: route.maxDate || wallDate(wallNow() + 6 * 86_400_000),
@@ -4733,7 +4768,7 @@ function wire(el) {
     render();
   }));
   el.querySelectorAll('[data-qi]').forEach((x) => (x.onclick = () => { route.qInfo = route.qInfo === x.dataset.qi ? null : x.dataset.qi; render(); }));
-  el.querySelectorAll('[data-optdirect]').forEach((x) => (x.onclick = () => { route.optPage = x.dataset.optdirect; route.optDirect = true; if (route.optPage === 'fastest') route.fastTab = route.mode === 'arr' ? 'arr' : 'dep'; render(); if (NATIVE) window.scrollTo(0, 0); }));
+  el.querySelectorAll('[data-optdirect]').forEach((x) => (x.onclick = () => { route.optPage = x.dataset.optdirect; route.optDirect = true; if (route.optPage === 'fastest') route.fastTab = route.mode === 'arr' ? 'arr' : 'dep'; render(); if (!POPS) window.scrollTo(0, 0); }));
   el.querySelectorAll('[data-fpanel]').forEach((x) => (x.onclick = () => { route.fPanel = route.fPanel === x.dataset.fpanel ? null : x.dataset.fpanel; render(); }));
   el.querySelector('[data-opt="direct"]')?.addEventListener('change', (e) => { route.opts.direct = e.target.checked; storage.set('trakz.routeOpts', route.opts); fresh(); });
   el.querySelector('[data-opt="minChange"]')?.addEventListener('change', (e) => { route.opts.minChange = Number(e.target.value); storage.set('trakz.routeOpts', route.opts); fresh(); });
@@ -5283,6 +5318,8 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
       await settle(); return api.page();
     },
+    /** A wheel (hours, minutes) turned in the app. */
+    async pageScroll(path, y) { const e = pageEl(path); if (e) e.scrollTop = y; return null; },
     async pageKey(path, key) { const e = pageEl(path); if (!e) return null; e.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); await settle(); return api.page(); },
     pageBlur() { document.activeElement?.blur?.(); return true; },
     /** Back inside the page (a journey, a train, Options): true when there was a layer to close. */
@@ -5303,7 +5340,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     },
     pageBack() {
       if (document.querySelector('body > .wp')) { history.back(); return true; } // Date / time, Filter
-      const wd = document.querySelector('body > .wd-back');
+      const wd = document.querySelector('body > .wd-back:not(.op-pop)');
       if (wd) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; }
       const at = location.hash.split('/');
       if (at[0] === '#board') {
@@ -5451,6 +5488,8 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       const o = box(e, cs, r, base);
       o.p = path;
       if (e.classList.contains('db-mapslot')) { o.map = 1; return o; }
+      if (e.classList.contains('op-pop')) o.pop = 1;
+      if (e.dataset?.wheel) { o.whl = n(e.scrollTop); o.syh = n(e.scrollHeight); }
       if (e.dataset?.viablock) o.via = Number(e.dataset.viablock);
       if (e.dataset?.dragvia) o.drag = Number(e.dataset.dragvia);
       if (e.parentElement?.classList.contains('jp-spin')) { o.spin = 1; delete o.rot; }
@@ -5478,7 +5517,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       if (clip) o.clip = 1;
       // Inside a sideways list, the children are placed from its own left edge (unscrolled)
       // A page of its own over this one (Filter, Date / time), taller than the screen: it scrolls itself
-      const syh = cs.position === 'fixed' && /auto|scroll/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 1;
+      const syh = e.dataset?.wheel || (cs.position === 'fixed' || e.classList.contains('op-wd')) && /auto|scroll/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 1;
       const nb = sx ? { x: r.left - e.scrollLeft, y: r.top } : syh ? { x: r.left, y: r.top - e.scrollTop } : base;
       if (syh) o.syh = n(e.scrollHeight);
       if (sx) { o.sx = n(e.scrollWidth); o.x0 = n(r.left - base.x); }
@@ -5565,11 +5604,11 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       if (o && o.w && o.h) out.k = [...(out.k || []), o];
     });
     const [kind, , view, train] = (location.hash || '#home').split('/');
-    const sheet = document.querySelector('body > .wp, body > .wd-back') ? 'sheet' : '';
+    const sheet = document.querySelector('body > .wp, body > .wd-back:not(.op-pop)') ? 'sheet' : '';
     const lay = kind === '#board' ? `#board:${storage.get('trakz.boardCrs', '')}:${view || storage.get('trakz.boardView', 'dep')}|${train || ''}||${train ? route.infoTab || '' : ''}|${sheet}|0|${!train && cameBy ? 'link' : ''}`
-      : `${kind}|${(route.detail || '').replaceAll('|', '~')}|${route.info ?? ''}|${route.detail && route.info !== null ? route.infoTab || '' : ''}|${route.optPage || sheet}|${route.jmap ? 1 : 0}|${route.staySheet || ''}`;
+      : `${kind}|${(route.detail || '').replaceAll('|', '~')}|${route.info ?? ''}|${route.detail && route.info !== null ? route.infoTab || '' : ''}|${(!POPS && route.optPage) || sheet}|${route.jmap ? 1 : 0}|${(!POPS && route.staySheet) || ''}`;
     void base;
-    return { bg: getComputedStyle(document.body).backgroundColor, root: out, h: n(root.scrollHeight), w: n(rr.width), sy: n(sy), vh: window.innerHeight, lay, dark: document.documentElement.dataset.theme === 'dark' };
+    return { bg: getComputedStyle(document.body).backgroundColor, root: out, h: n(root.scrollHeight), w: n(rr.width), sy: n(sy), vh: window.innerHeight, lay, pop: document.querySelector('body > .op-pop') ? route.optPage || '' : '', dark: document.documentElement.dataset.theme === 'dark' };
   };
   // The app paints a switch as it ends up, not on its way there
   document.head.append(Object.assign(document.createElement('style'), { textContent: '.sw::after { transition: none !important; }' }));
@@ -5585,8 +5624,21 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
 // Tabs under a page's header (Stops / Coach sequence) stick right below it, however tall the header is; then the train's banners
 (() => {
   let queued = false;
+  // A journey's pills hold their whole text: where a row is too long, headcodes go first, then the line icons, then the
+  // walking figures; a row that still doesn't fit takes a second line
+  const fitPills = () => document.querySelectorAll('.lx-legs,.jd-bars').forEach((x) => {
+    const w = x.clientWidth;
+    if (!w || x._fit === w) return;
+    x._fit = w;
+    const end = () => { const z = x.lastElementChild; return z.offsetLeft + z.offsetWidth - x.firstElementChild.offsetLeft; }; // (sizes before any animation)
+    let k = 0;
+    x.classList.remove('f1', 'f2', 'f3', 'f4');
+    while (k < 4 && x.lastElementChild && end() > w + 0.5) { k += 1; x.classList.add(`f${k}`); }
+  });
+  document.fonts?.ready?.then(() => { document.querySelectorAll('.lx-legs,.jd-bars').forEach((x) => { x._fit = 0; }); fitPills(); });
   const fit = () => {
     queued = false;
+    fitPills();
     document.querySelectorAll('.db-tabs').forEach((t) => {
       const head = t.parentElement?.querySelector(':scope > .db-head');
       if (head?.classList.contains('sh') && window.innerWidth < 1000) { shrinkHead(head, t); return; }
