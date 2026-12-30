@@ -67,7 +67,7 @@ const modeTile = (k) => { const [c, i] = MODE_LOOK[k]; return `<span class="op-t
 // class 9 trains are its stopping ones, so class 9 counts only for Avanti
 // West Midlands Trains / London Northwestern give their semi-fast regional trains class 1 (1U, 1Y): not express
 export const isExpress = (d) => (d?.hc?.[0] === '1' && d?.atoc !== 'LM') || d?.atoc === 'ES' || (d?.atoc === 'VT' && d?.hc?.[0] === '9');
-const MODE_PRESETS = [['all', 'All', () => true], ['local', 'Local and stopping services only', (k) => k !== 'express'], ['express', 'Express trains only', (k) => k === 'express']];
+const MODE_PRESETS = [['all', 'All', () => true]];
 const STAY_BIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>';
 const stopsText = () => [[route.via, route.viaMins], [route.via2, route.via2Mins]].filter(([c]) => c && state.stationByCrs.get(c))
   .map(([c, m]) => `${state.stationByCrs.get(c).n}${m ? ` (${stayText(m)})` : ''}`).join(', ');
@@ -1505,8 +1505,7 @@ function optionsText() {
 }
 function modesText() {
   const on = MODES.filter(([k]) => route.opts.modes?.[k]);
-  const preset = MODE_PRESETS.find(([, , f]) => MODES.every(([k]) => !!route.opts.modes?.[k] === f(k)));
-  return on.length === MODES.length ? 'All' : preset ? preset[1] : `${on.length} of ${MODES.length}`;
+  return on.length === MODES.length ? 'All' : on.length === 1 ? on[0][1] : `${on.length} of ${MODES.length}`;
 }
 
 /** Does a connection use only the means of transport chosen in Options? */
@@ -1537,15 +1536,15 @@ const OPT_TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4
 
 /**
  * The Means of transport page for other pages (Departures): presets, then a switch per means of transport.
- * `on` is { key: bool }; `keys` the means that apply there; `extra` more rows under them. Wire with wireModesPage.
+ * `on` is { key: bool }; `keys` the means that apply there; `rows` more switches in the list, `extra` what goes under it. Wire with wireModesPage.
  */
-export function modesPageHtml(on, { keys = MODES.map(([k]) => k), presets = true, extra = '', head = true } = {}) {
+export function modesPageHtml(on, { keys = MODES.map(([k]) => k), presets = true, rows = '', extra = '', head = true } = {}) {
   const list = MODES.filter(([k]) => keys.includes(k));
   const is = (f) => list.every(([k]) => !!on[k] === f(k));
   return `${head ? `<header class="db-head op-head"><div class="db-titles"><h2>Means of transport</h2></div></header>` : ''}
     <div class="op-list">
-      ${presets ? `${MODE_PRESETS.map(([k, n, f]) => `<button type="button" class="op-row op-preset" data-mppreset="${k}" aria-pressed="${is(f)}"><span>${n}</span>${is(f) ? `<span class="op-tick">${OPT_TICK}</span>` : ''}</button>`).join('')}<div class="op-gap" aria-hidden="true"></div>` : ''}
-      ${list.map(([k, n]) => `<label for="mp-${k}" class="op-row op-tog op-mode" style="--mc:${MODE_LOOK[k][0]}">${modeTile(k)}<span>${n}</span><input type="checkbox" role="switch" id="mp-${k}" data-mpkey="${k}" ${on[k] ? 'checked' : ''}><span class="sw" aria-hidden="true"></span></label>`).join('')}
+      ${presets ? `${MODE_PRESETS.map(([k, n, f]) => `<button type="button" class="op-row op-preset" data-mppreset="${k}" aria-pressed="${is(f)}"><span>${n}</span>${is(f) ? `<span class="op-tick">${OPT_TICK}</span>` : ''}</button>`).join('')}` : ''}
+      ${list.map(([k, n]) => `<label for="mp-${k}" class="op-row op-tog op-mode" style="--mc:${MODE_LOOK[k][0]}">${modeTile(k)}<span>${n}</span><input type="checkbox" role="switch" id="mp-${k}" data-mpkey="${k}" ${on[k] ? 'checked' : ''}><span class="sw" aria-hidden="true"></span></label>`).join('')}${rows}
     </div>${extra}`;
 }
 /** Wire the page: `set(newOn)` on each change, `back()` for the back arrow. */
@@ -1568,7 +1567,6 @@ function optionsHtml() {
   if (pg === 'modes') {
     return `${head('Means of transport', false)}<div class="op-list">
       ${MODE_PRESETS.map(([k, n, f]) => `<button type="button" class="op-row op-preset" data-modepreset="${k}" aria-pressed="${MODES.every(([m]) => !!o.modes?.[m] === f(m))}"><span>${n}</span>${MODES.every(([m]) => !!o.modes?.[m] === f(m)) ? `<span class="op-tick">${OPT_TICK}</span>` : ''}</button>`).join('')}
-      <div class="op-gap" aria-hidden="true"></div>
       ${MODES.map(([k, n]) => tog(`mode:${k}`, n, o.modes?.[k], '', k)).join('')}
     </div>`;
   }
@@ -4437,15 +4435,16 @@ function renderJourney(el, j) {
     return;
 }
 
-const PIN_I = '<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
-const DOT_I = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg>';
-/** The planner's top: two search bars, as the departures station bar (From, then To), no page title. */
+/** The planner's top: home's "Where to?" card, with From and To typed straight into it. */
 function planTop(extra = '') {
   const a = state.stationByCrs.get(route.from), b = state.stationByCrs.get(route.to);
-  return `<header class="jp-top">
-    <div class="bd-titlebar"><label class="bd-field bd-station"><span class="bd-sicon" aria-hidden="true">${DOT_I}</span>${stationInput('from', a, 'From')}</label><span class="narrow-only">${modeBtn()}</span>${extra}</div>
+  return `<header class="jp-top"><div class="jw">
+    <div class="jw-h"><h2 class="nh-h">Where to?</h2>${extra}</div>
+    <div class="jw-f"><span class="jw-ln" aria-hidden="true"></span>
+    <div class="bd-titlebar"><label class="bd-field bd-station"><i class="jw-d" aria-hidden="true"></i>${stationInput('from', a, 'From')}</label></div>
     ${route.via && state.stationByCrs.get(route.via) ? `<div class="bd-titlebar jp-viabar"><button type="button" class="cxc-via" data-optdirect="via"><span class="cxc-viaic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="2.5"/><circle cx="12" cy="17" r="2.5"/><path d="M12 9.5v5"/></svg></span>${esc(stopsText())}</button></div>` : ''}
-    <div class="bd-titlebar"><label class="bd-field bd-station"><span class="bd-sicon" aria-hidden="true">${PIN_I}</span>${stationInput('to', b, 'To')}</label><button type="button" class="db-iconbtn jp-topswap" data-act="swap" aria-label="Swap From and To" title="Swap">${F_SWAP}</button></div>
+    <div class="bd-titlebar"><label class="bd-field bd-station"><i class="jw-d to" aria-hidden="true"></i>${stationInput('to', b, 'To')}</label></div>
+    <button type="button" class="db-iconbtn jp-topswap" data-act="swap" aria-label="Swap From and To" title="Swap">${F_SWAP}</button></div></div>
   </header>`;
 }
 

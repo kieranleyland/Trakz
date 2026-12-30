@@ -37,6 +37,7 @@ const passesWord = (x) => (x.flags.includes('A') ? 'Passes about' : 'Passes');
 const kindOf = (x) => (x.flags.includes('F') ? 'freight' : x.flags.includes('E') ? 'ecs' : x.passW !== null && x.passW !== undefined ? 'pass' : x.flags.includes('B') ? 'bus' : 'pax');
 // One switch for everything that isn't a passenger call here: passing trains, freight and trains not in service
 const SHOW = [['pass', 'Passing trains']];
+const WIND_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h10.5a2.5 2.5 0 1 0-2.4-3.2M3 12h15.5a2.5 2.5 0 1 1-2.4 3.2M3 16h8a2.5 2.5 0 1 1-2.4 3.2"/></svg>';
 const withOthers = (s) => ({ ...s, freight: !!s.pass, ecs: !!s.pass });
 // Means of transport on the board (as in the journey planner)
 const RAIL_KEYS = ['express', 'stopping', 'rrb', 'metro', 'ferry'];
@@ -841,11 +842,10 @@ function openFilter() {
   const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); done(!asPage); } };
   document.addEventListener('keydown', key);
   const ops = [...new Set(b.calls.map((x) => x.atoc).filter(Boolean))].sort((p, q) => (operatorName(p) || p).localeCompare(operatorName(q) || q));
-  const more = () => `<h3 class="op-sec bf-sec">Means of transport</h3>${modesPageHtml(f.modes, { keys: mkeys, presets: !stop, head: false })}${stop ? '' : `
+  const showRows = () => SHOW.map(([k, n]) => `<label for="bf-${k}" class="op-row op-tog op-mode"><span class="op-tile" style="--mc:#3C8D9E">${WIND_I}</span><span>${n}</span><input type="checkbox" role="switch" id="bf-${k}" data-bfshow="${k}" ${f.show[k] ? 'checked' : ''}><span class="sw" aria-hidden="true"></span></label>`).join('');
+  const more = () => `<h3 class="op-sec bf-sec">Means of transport</h3>${modesPageHtml(f.modes, { keys: mkeys, presets: !stop, head: false, rows: stop ? '' : showRows() })}${stop ? '' : `
     <h3 class="op-sec bf-sec">Train company</h3>
-    <div class="op-list"><label class="op-row op-sel"><select data-bfop aria-label="Train company"><option value="">All train companies</option>${ops.map((o) => `<option value="${esc(o)}" ${o === f.op ? 'selected' : ''}>${esc(operatorName(o) || o)}</option>`).join('')}</select></label></div>
-    <h3 class="op-sec bf-sec">Also show</h3>
-    <div class="op-list">${SHOW.map(([k, n]) => `<label for="bf-${k}" class="op-row op-tog"><span>${n}</span><input type="checkbox" role="switch" id="bf-${k}" data-bfshow="${k}" ${f.show[k] ? 'checked' : ''}><span class="sw" aria-hidden="true"></span></label>`).join('')}</div>`}`;
+    <div class="op-list"><label class="op-row op-sel"><select data-bfop aria-label="Train company"><option value="">All train companies</option>${ops.map((o) => `<option value="${esc(o)}" ${o === f.op ? 'selected' : ''}>${esc(operatorName(o) || o)}</option>`).join('')}</select></label></div>`}`;
   // One "Filter station": on departures, trains calling there after this station; on arrivals, before it
   const stations = () => stop ? '' : `<p class="bd-flabel">Filter station</p>
       <label class="bd-field bd-fstation"><input data-end="filter-${fdir}" data-dir="${fdir}" value="${esc(state.stationByCrs.get(f[fdir])?.n || '')}" placeholder="Any station" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="jp-sugg" aria-label="Filter station">${f[fdir] ? `<button type="button" class="bd-x" data-bfclear="${fdir}" aria-label="Clear station">${X}</button>` : ''}</label>
@@ -886,8 +886,6 @@ function modesText() {
   const keys = isStop(b.crs) ? STOP_KEYS : RAIL_KEYS;
   const on = keys.filter((k) => b.modes[k]);
   if (on.length === keys.length) return 'All';
-  if (!isStop(b.crs) && on.length === 1 && on[0] === 'express') return 'Express trains only';
-  if (!isStop(b.crs) && on.length === keys.length - 1 && !b.modes.express) return 'Local and stopping services only';
   return on.length === 1 ? MODE_NAMES[on[0]] : `${on.length} of ${keys.length}`;
 }
 

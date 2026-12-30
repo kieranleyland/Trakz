@@ -879,3 +879,34 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls.tr
   html[data-design="lists"][data-theme][data-theme][data-theme] .hm>.hm-wedit { margin:4px 0 0 }
   html[data-design="lists"][data-theme][data-theme][data-theme] .page:has(.hm) .site-foot { max-width:none!important;margin-left:0!important;margin-right:0!important;padding-left:24px!important;padding-right:24px!important }
 }
+
+/* == The planner's From and To == the same card as home's "Where to?" */
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-top .jw { background:var(--c);border-radius:28px;padding:20px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jw-h { display:flex;align-items:center;gap:4px;margin:0 0 14px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jw-h .nh-h { flex:1;margin:0 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-top .jw-h .db-iconbtn { width:40px;height:40px;margin:-8px -8px -8px 0 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jw-f { position:relative;background:var(--soft);border-radius:20px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jw-ln { position:absolute;left:23px;top:36px;bottom:36px;width:2px;background:var(--mu);opacity:.35 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jw-d { position:absolute;left:18px;top:50%;margin-top:-6px;width:12px;height:12px;border-radius:50%;border:3px solid #1AD3B1;box-sizing:border-box;pointer-events:none }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jw-d.to { background:#1AD3B1 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-top .jw .bd-titlebar { background:none!important;border-radius:0!important;padding:0!important;min-height:0 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-top .jw .bd-titlebar + .bd-titlebar { border-top:1px solid var(--ln)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-top .jw .bd-titlebar + .bd-titlebar::before { display:none }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-top .jw .bd-station { position:relative;flex:1;min-width:0;height:54px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-top .jw .bd-station input, html[data-design="lists"][data-theme][data-theme][data-theme] .jp-top .jw .bd-station input:focus { height:54px;padding:0 66px 0 44px;border-radius:20px;font:600 16px/20px var(--font);letter-spacing:0;color:var(--k) }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-top .jw .bd-station input::placeholder { color:var(--mu);font-weight:600 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-top .jw .jp-topswap { position:absolute;right:14px;top:50%;margin:-20px 0 0;width:40px;height:40px;border-radius:50%!important;background:var(--c)!important;display:grid;place-items:center }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-top .jw .jp-viabar .cxc-via { height:46px;min-height:0;padding:0 66px 0 14px;gap:10px;font:500 15px/20px var(--font) }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-top .jw .cxc-viaic { background:var(--soft) }
+/* The filter's station box: rounded as the rest */
+html[data-design="lists"][data-theme][data-theme][data-theme] .bd-fstation, html[data-design="lists"][data-theme][data-theme][data-theme] .bf-page .bd-fstation, html[data-design="lists"][data-theme][data-theme][data-theme] .bf-page .bd-fstation input, html[data-design="lists"][data-theme][data-theme][data-theme] .bd-fstation input { border-radius:20px!important;overflow:hidden }
+/* Pop-ups on a desktop: rounded, with a rounded button */
+@media (min-width: 1000px) { html[data-design="lists"][data-theme][data-theme][data-theme] .wd { border-radius:28px!important } }
+html[data-design="lists"][data-theme][data-theme][data-theme] .wd .wd-accept { border-radius:999px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jp-form.jp-dbform, html[data-design="lists"][data-theme][data-theme][data-theme] .jp-site .jp-form.jp-dbform { border-radius:28px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .wd .wd-accept { color:var(--inv)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .wd .wd-now { border:0!important;border-radius:999px!important;background:var(--soft)!important;color:var(--k)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] :is(.wd-day,.wp-day).sel { color:var(--inv)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .wd-seg, html[data-design="lists"][data-theme][data-theme][data-theme] .wd-seg > * { border-radius:999px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] body.go .jp-top .bd-titlebar { animation:none!important }
+.go .jp-top .jw { animation:sk-s .45s cubic-bezier(.2,.9,.25,1) calc(0ms - var(--el,0ms)) both }
