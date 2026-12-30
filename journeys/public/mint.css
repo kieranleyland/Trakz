@@ -1034,3 +1034,18 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .db-divide .xt-d {
 html[data-design="lists"][data-theme][data-theme][data-theme] .xt-tr { margin-top:12px }
 html[data-design="lists"][data-theme][data-theme][data-theme] .xt .xt-d+.xt-pl { margin-top:12px }
 html[data-design="lists"][data-theme][data-theme][data-theme] .xt-pl+.xt-tr { margin-top:0 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-h { display:flex;align-items:center;gap:6px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-h svg { flex:none;width:18px;height:18px;fill:none;stroke:var(--gr);stroke-width:2;stroke-linecap:round;stroke-linejoin:round }
+/* It stands out: the black of the journey's top card, edged in mint at night */
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt .db-divide { background:var(--pan)!important;color:#fff;padding:18px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme][data-theme="dark"] .xt .db-divide { border:1.5px solid #1AD3B1!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-h { font:700 18px/24px var(--font);color:#fff }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-h svg { width:20px;height:20px;stroke:#1AD3B1 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-divide .xt-d { font:500 15px/21px var(--font);color:#C5CFCB }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-d b { color:#fff;font-weight:700 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-tr { margin-top:14px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt .xt-d+.xt-pl { margin-top:14px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-tr i { height:36px;line-height:36px;font-size:13px;background:#46534E }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-tr i.on { background:#1AD3B1 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-pl { background:#2F3936;color:#C5CFCB }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt .db-ends { color:#A9B5B0 }

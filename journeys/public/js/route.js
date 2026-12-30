@@ -3270,10 +3270,10 @@ function exitCard(crs, plat, prev) {
   const d = doorWord(crs, plat, prev), x = exitWord(crs, plat, prev);
   if (!d && !x) return '';
   const pl = `<div class="xt-pl">Platform ${esc(platNo(plat))}</div>`;
-  return `<div class="xt"><p class="db-splitat">${esc(name(crs))}</p><div class="db-divide"><b class="xt-h">Where to Alight (Experimental)</b>${d ? `<p class="xt-d">Doors open on the ${d}</p>` : ''}
+  return `<div class="xt"><p class="db-splitat">${esc(name(crs))}</p><div class="db-divide"><b class="xt-h"><span>Where to Alight</span><svg viewBox="0 0 24 24" role="img" aria-label="Experimental"><title>Experimental</title><path d="M9 3h6M10 3v6.5L4.8 18a2 2 0 0 0 1.7 3h11a2 2 0 0 0 1.7-3L14 9.5V3M7.5 15h9"/></svg></b>${d ? `<p class="xt-d">Doors open on the <b>${d}</b></p>` : ''}${x ? `<p class="xt-d">Way out at the <b>${x}</b></p>` : ''}
     ${d === 'right' ? pl : ''}<div class="xt-tr" aria-hidden="true">${['front', 'middle', 'rear'].map((w) => `<i class="${x.includes(w) ? 'on' : ''}">${x.includes(w) ? w[0].toUpperCase() + w.slice(1) : ''}</i>`).join('')}</div>${d === 'left' ? pl : ''}
     <div class="db-ends"><span>◀ Front</span><span>Rear</span></div>
-    ${x ? `<p class="xt-w">Way out at the <b>${x}</b></p>` : ''}</div></div>`;
+    </div></div>`;
 }
 /** The station a train calls at just before l.to (from its calling pattern), if we have it. */
 function prevCall(l) {
