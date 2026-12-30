@@ -3,7 +3,7 @@
 import { state, emit } from './state.js';
 import { setMode, currentMode, MODES as LOOKS } from './designs.js';
 import { profileOn, lastSynced, onProfileChange, syncNow, createProfile, linkCode, joinProfile, leaveProfile, deleteProfile } from './profile.js';
-import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, toWall, ukOffsetMs, getJSON, slide, enterPage, setMotion, motion } from './util.js';
+import { esc, OPERATORS, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, toWall, ukOffsetMs, getJSON, slide, enterPage, setMotion, motion } from './util.js';
 import { stationCalls, service, ttDates, dayAssoc, partKey, partDate } from './timetable.js';
 import { trustReason } from './reasons.js';
 import { directJourneys, changeJourneys, tubeJourneys, bestJourneys, extendJourneys, joinStops, journey, viaNoLater, setChangeTimes, changeTime, setTight, joinFurtherOn } from './plan.js';
@@ -55,7 +55,7 @@ function towards(j) {
     return toEnd === null || (toEnd <= whole * 1.1 + 5 && fromStart <= whole * 1.3 + 5);
   });
 }
-const OPT_DEFAULTS = { direct: false, minChange: 5, viable: false, fastest: true, fewer: false, modes: { express: true, stopping: true, rrb: true, metro: true, bus: true, tram: true, ferry: true } };
+const OPT_DEFAULTS = { direct: false, minChange: 5, viable: false, fastest: true, fewer: false, ops: {}, modes: { express: true, stopping: true, rrb: true, metro: true, bus: true, tram: true, ferry: true } };
 const MODES = [['express', 'Express trains'], ['stopping', 'Stopping trains'], ['rrb', 'Rail replacement buses'], ['metro', 'Underground and metro'], ['bus', 'Buses'], ['tram', 'Trams'], ['ferry', 'Ferries']];
 // Colour and icon per means of transport (Options page)
 // Metro: London Underground and DLR, Tyne and Wear Metro, Glasgow Subway (a generic "M", not any one network's sign)
@@ -67,6 +67,39 @@ const modeTile = (k) => { const [c, i] = MODE_LOOK[k]; return `<span class="op-t
 // class 9 trains are its stopping ones, so class 9 counts only for Avanti
 // West Midlands Trains / London Northwestern give their semi-fast regional trains class 1 (1U, 1Y): not express
 export const isExpress = (d) => (d?.hc?.[0] === '1' && d?.atoc !== 'LM') || d?.atoc === 'ES' || (d?.atoc === 'VT' && d?.hc?.[0] === '9');
+// Train operators (Options): 'only' or 'not' by the timetable's operator code. London Northwestern and West Midlands
+// Railway share one code there, so they go together. Metro and ferries go by means of transport instead.
+const OP_NAMES = { LM: 'London Northwestern / West Midlands' };
+const OP_SHORT = { LM: 'LNWR / WMR' };
+const OP_SAME = { LF: 'LD' }; // Lumo: its Euston to Stirling trains have their own code
+const OP_FREE = ['LT', 'TW', 'SJ'];
+const opCode = (d) => OP_SAME[d?.atoc] || d?.atoc;
+const OPS = Object.keys(OPERATORS).filter((k) => !OP_FREE.includes(k) && k !== 'ZZ' && !OP_SAME[k]).sort((a, b) => (OP_NAMES[a] || OPERATORS[a]).localeCompare(OP_NAMES[b] || OPERATORS[b]));
+const opsBy = (want) => OPS.filter((k) => route.opts.ops?.[k] === want);
+/** Is this train's operator allowed? With any set to "only", just those; else all but the excluded ones. */
+function opAllowed(d) {
+  const k = opCode(d);
+  if (OP_FREE.includes(k) || isShip(d)) return true;
+  const only = opsBy('only');
+  return only.length ? only.includes(k) : route.opts.ops?.[k] !== 'not';
+}
+/** Calls at a station by the operators allowed, for planning: a train you've ruled out mustn't push out the ones you want. */
+const planCalls = (crs, dates) => stationCalls(crs, dates).then((x) => x.filter(opAllowed));
+function opsText() {
+  const names = (l) => l.map((k) => OP_SHORT[k] || OPERATORS[k]).join(', ');
+  const only = opsBy('only'), not = opsBy('not');
+  return only.length ? (only.length < 3 ? `Only ${names(only)}` : `Only ${only.length} operators`) : not.length ? (not.length < 3 ? `Not ${names(not)}` : `${not.length} excluded`) : 'All';
+}
+/** Which operators call at the stations chosen: listed first. */
+function opsHere() {
+  const key = `${route.from}|${route.to}`;
+  if (route.opsAt?.key !== key) {
+    const at = route.opsAt = { key, set: null };
+    Promise.all([route.from, route.to].filter((c) => c && !isStop(c)).map((c) => stationCalls(c, [wallDate(route.at ?? wallNow())]).catch(() => [])))
+      .then((all) => { at.set = new Set(all.flat().map(opCode)); if (route.optPage === 'ops') render(); });
+  }
+  return route.opsAt.set || new Set();
+}
 const MODE_PRESETS = [['all', 'All', () => true]];
 const STAY_BIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>';
 const stopsText = () => [[route.via, route.viaMins], [route.via2, route.via2Mins]].filter(([c]) => c && state.stationByCrs.get(c))
@@ -93,7 +126,7 @@ const route = {
   loading: false, finding: false, error: null, timer: 0, seq: 0, searchedAt: 0, sig: '',
 };
 const H = 3_600_000;
-const sigOf = () => [route.from, route.to, route.via, route.mode, route.at, route.earlier, route.later, route.opts.direct, route.opts.minChange, route.viaMins, route.via2, route.via2Mins, JSON.stringify(route.opts.modes), route.opts.viable].join('|');
+const sigOf = () => [route.from, route.to, route.via, route.mode, route.at, route.earlier, route.later, route.opts.direct, route.opts.minChange, route.viaMins, route.via2, route.via2Mins, JSON.stringify(route.opts.modes), JSON.stringify(route.opts.ops), route.opts.viable].join('|');
 
 const findStation = (text) => {
   const q = (text || '').trim().toLowerCase();
@@ -239,7 +272,7 @@ async function search(fit = false) {
   let wasted = () => false;
   const keep = (list) => list.map(markStays).filter((j) => j.arrW >= arrLo && j.arrW <= arrHi && modesAllow(j) && !wasted(j)); // filter before bestJourneys prunes the alternatives
   try {
-    const [here, there, viaCalls] = await Promise.all([stationCalls(from, dates), stationCalls(to, dates), via ? stationCalls(via, dates) : null]);
+    const [here, there, viaCalls] = await Promise.all([planCalls(from, dates), planCalls(to, dates), via ? planCalls(via, dates) : null]);
     const round = roundabout(here, there);
     // Direct trains just after the time range: a journey with changes that one of them beats (leaves no
     // earlier, arrives no later) is slower than simply waiting for it, so it isn't shown either
@@ -272,7 +305,7 @@ async function search(fit = false) {
       // Stopovers: plan each part (to the first stopover, on to the next, then to the destination) and join them
       // with at least the length of stay at each
       route.rows = [];
-      const via2Calls = route.via2 ? await stationCalls(route.via2, dates).catch(() => []) : null;
+      const via2Calls = route.via2 ? await planCalls(route.via2, dates).catch(() => []) : null;
       const pts = [from, via, ...(route.via2 ? [route.via2] : []), to];
       const calls = [here, viaCalls, ...(via2Calls ? [via2Calls] : []), there];
       const stays = [route.viaMins, route.via2Mins].slice(0, pts.length - 2).map((m) => (m || 0) * 60_000);
@@ -431,7 +464,7 @@ async function interchanges(from, to, here, there, start, end, dates) {
     .filter(([, d]) => d <= direct * 1.6 + 15)
     .sort((p, q) => q[2] - p[2] || p[1] - q[1]).slice(0, 8).map(([x, d]) => [x, d]);
   cands = [...cands, ...extra];
-  const lists = await Promise.all(cands.map(([x]) => stationCalls(x, dates).catch(() => [])));
+  const lists = await Promise.all(cands.map(([x]) => planCalls(x, dates).catch(() => [])));
   return { via: new Map(cands.map(([x], i) => [x, lists[i]])), reach, feed };
 }
 
@@ -482,7 +515,7 @@ export async function planDeep(from, to, here, there, start, end, dates, minChan
   const bwd = rank(base.found.feed?.count, a).filter((x) => !fwd.includes(x)).slice(0, 1); // trains into the destination come from there
   const wait = { minChange, maxWait: direct > 250 ? 5 * H : 2 * H }; // long journeys: rarer trains, longer waits
   const days = (lo, hi) => [...new Set([wallDate(lo), wallDate(hi), wallDate(hi + 6 * H)])];
-  const callsAt = (x, d) => base.found.via?.get(x) || stationCalls(x, d).catch(() => []);
+  const callsAt = (x, d) => base.found.via?.get(x) || planCalls(x, d).catch(() => []);
   const lists = await Promise.all([
     ...fwd.map(async (h) => {
       const hc = await callsAt(h, days(start, end + 6 * H));
@@ -496,7 +529,7 @@ export async function planDeep(from, to, here, there, start, end, dates, minChan
       // Nothing more tonight: on with the first trains the next morning (an overnight stop at the change)
       const am = morningAfter(Math.max(...firsts.map((f) => f.arrW)));
       const d2 = days(am, am + 6 * H);
-      const [hc2, there2] = await Promise.all([stationCalls(h, d2).catch(() => []), stationCalls(to, d2).catch(() => [])]);
+      const [hc2, there2] = await Promise.all([planCalls(h, d2).catch(() => []), planCalls(to, d2).catch(() => [])]);
       const rest2 = await planDeep(h, to, hc2, there2, am, am + 6 * H, d2, minChange, depth - 1);
       return joinStops(firsts, rest2, 0, { minChange, maxWait: 16 * H });
     }),
@@ -534,7 +567,7 @@ export async function ferryJourneys(from, to, here, there, start, end, dates, mi
     .map(([p, q]) => [p, q, km(a, S(p)) + km(S(p), S(q)) + km(S(q), b)])
     .filter(([, , d]) => d <= direct * 1.6 + 40)
     .sort((x, y) => x[2] - y[2]).slice(0, 3);
-  const calls = (c) => (c === from ? here : c === to ? there : stationCalls(c, fdates).catch(() => []));
+  const calls = (c) => (c === from ? here : c === to ? there : planCalls(c, fdates).catch(() => []));
   const parts = await Promise.all(cands.map(async ([p, q]) => {
     const [pc, qc] = await Promise.all([calls(p), calls(q)]);
     const ships = directJourneys(p, q, pc, qc, start, late).filter((j) => j.legs.every((l) => isShip(l.dep)));
@@ -568,7 +601,7 @@ async function hubFromJourneys(from, to, here, there, found, start, end, dates, 
     .sort((p, q) => q[1] - p[1] || km(a, S(q[0])) - km(a, S(p[0])))
     .slice(0, 3).map(([x]) => x);
   const lists = await Promise.all(hubs.map(async (h) => {
-    const hc = found.via?.get(h) || await stationCalls(h, dates).catch(() => []);
+    const hc = found.via?.get(h) || await planCalls(h, dates).catch(() => []);
     const firsts = directJourneys(from, h, here, hc, start, end);
     if (!firsts.length) return [];
     const rest = await planTo(h, to, hc, there, start, end + 3 * H, dates, minChange).catch(() => []);
@@ -592,7 +625,7 @@ async function hubJourneys(from, to, here, there, found, start, end, dates, minC
     .sort((p, q) => q[1] - p[1] || km(S(q[0]), b) - km(S(p[0]), b))
     .slice(0, 4).map(([x]) => x);
   const lists = await Promise.all(hubs.map(async (h) => {
-    const hc = found.via?.get(h) || await stationCalls(h, dates).catch(() => []);
+    const hc = found.via?.get(h) || await planCalls(h, dates).catch(() => []);
     const firsts = await planTo(from, h, here, hc, start, end, dates, minChange).catch(() => []);
     if (!firsts.length) return [];
     const onwards = directJourneys(h, to, hc, there, start, end + 8 * H);
@@ -618,7 +651,7 @@ async function throughLondon(from, to, here, there, start, end, dates, minChange
   const out = km(a, S(terms[0])) >= km(b, S(terms[0])); // the far end is where it starts
   const far = out ? a : b;
   const days = [...new Set([...dates, wallDate(end + 8 * H)])];
-  const lists = await Promise.all(terms.map((t) => stationCalls(t, days).catch(() => [])));
+  const lists = await Promise.all(terms.map((t) => planCalls(t, days).catch(() => [])));
   const byName = new Map(state.stations.map((x) => [x.n, x]));
   // How directly each terminal's trains come by way of the far end (1: right through it)
   const all = terms.map((t, i) => {
@@ -647,7 +680,7 @@ async function throughLondon(from, to, here, there, start, end, dates, minChange
     const lo = Math.min(...firsts.map((j) => j.arrW));
     const hi = Math.max(...firsts.map((j) => j.arrW)) + 2 * H;
     const d2 = [...new Set([wallDate(lo), wallDate(hi), wallDate(hi + 3 * H)])];
-    const [tc, tt] = await Promise.all([stationCalls(t, d2).catch(() => []), stationCalls(to, d2).catch(() => [])]);
+    const [tc, tt] = await Promise.all([planCalls(t, d2).catch(() => []), planCalls(to, d2).catch(() => [])]);
     const rest = await planTo(t, to, tc, tt, lo, hi, d2, minChange).catch(() => []);
     // To a station in London: the Tube there may be all that's left
     const across = tube ? firsts.filter((j) => tubeRunning(j.arrW)).map((j) => {
@@ -678,7 +711,7 @@ async function londonJourneys(from, to, here, there, { reach, feed, via }, start
   const [tube, status] = await Promise.all([loadTube(), tflStatus().catch(() => null)]);
   const now = wallNow();
   const transfer = (x, y, w) => tube.transfer(x, y, tube.linesFor(closedLines(w, status, now)));
-  const calls = async (x) => (x === from ? here : x === to ? there : via.get(x) || stationCalls(x, dates).catch(() => []));
+  const calls = async (x) => (x === from ? here : x === to ? there : via.get(x) || planCalls(x, dates).catch(() => []));
   const [xc, yc] = await Promise.all([Promise.all(xs.map(calls)), Promise.all(ys.map(calls))]);
   const all = tubeJourneys(from, to, here, there, new Map(xs.map((x, i) => [x, xc[i]])), new Map(ys.map((y, i) => [y, yc[i]])),
     transfer, tubeRunning, start, end, { minChange });
@@ -716,7 +749,7 @@ async function cityJourneys(from, to, here, there, { reach, feed, via }, start, 
   const ok = new Set(best.map(([x, y]) => `${x}>${y}`));
   const xs = [...new Set(best.map((p) => p[0]))];
   const ys = [...new Set(best.map((p) => p[1]))];
-  const calls = async (x) => (x === from ? here : x === to ? there : via.get(x) || stationCalls(x, dates).catch(() => []));
+  const calls = async (x) => (x === from ? here : x === to ? there : via.get(x) || planCalls(x, dates).catch(() => []));
   const [xc, yc] = await Promise.all([Promise.all(xs.map(calls)), Promise.all(ys.map(calls))]);
   return tubeJourneys(from, to, here, there, new Map(xs.map((x, i) => [x, xc[i]])), new Map(ys.map((y, i) => [y, yc[i]])),
     (x, y) => (ok.has(`${x}>${y}`) ? localTransfer(S(x), S(y)) : null), localRunning, start, end, { minChange });
@@ -905,7 +938,7 @@ async function joinLater(j) {
     const next = sb.slice(b0 + 1, b1).filter((c) => c.depW !== null && c.act !== 'D' && c.crs !== a.from).slice(0, 4);
     if (!next.length) continue;
     const dates = [...new Set([a.dep.date, wallDate(a.dep.depW), wallDate(b.dep.depW)])];
-    const [here, ...calls] = await Promise.all([a.from, ...next.map((c) => c.crs)].map((c) => stationCalls(c, dates)));
+    const [here, ...calls] = await Promise.all([a.from, ...next.map((c) => c.crs)].map((c) => planCalls(c, dates)));
     const got = joinFurtherOn(a, b, here, next.map((c, n) => ({ crs: c.crs, depW: c.depW, plat: c.plat, calls: calls[n] })),
       (crs, x, y) => changeTime(crs, changeFloor(), x.dep.atoc, y.dep.atoc), (l) => !isShip(l.dep) && !!l.dep.flags?.includes('B') === !!a.dep.flags?.includes('B') && modesAllow({ legs: [l] }));
     if (!got) continue;
@@ -1081,7 +1114,7 @@ async function retimeLinks(j, minChange) {
     const after = legs[t + 2];
     const by = after ? (after.kind === 'tube' ? after.depW : after.dep.depW - changeTime(after.from, minChange)) : Infinity;
     const days = [...new Set([wallDate(arr), wallDate(arr + 6 * H)])];
-    const [ys, zs] = await Promise.all([stationCalls(next.from, days), stationCalls(next.to, days)]);
+    const [ys, zs] = await Promise.all([planCalls(next.from, days), planCalls(next.to, days)]);
     const atZ = new Map(zs.filter((z) => z.arrW !== null).map((z) => [z.key, z]));
     const best = ys.filter((c) => c.depW !== null && c.depW >= arr && c.depW <= arr + 3 * H && !c.flags?.includes('C'))
       .map((c) => [c, atZ.get(c.key)]).filter(([c, z]) => z && z.arrW > c.depW && z.arrW <= by)
@@ -1460,6 +1493,7 @@ function formHtml() {
       <button type="button" class="cxc-chip cxc-opts" data-optpage="opts"><span class="cxc-oi">${F_SLIDERS}${n ? '<i></i>' : ''}</span>Options${n ? ` (${n})` : ''}</button>
       ${chip('data-chip="fastest"', 'Fastest connections', o.fastest !== false)}
       ${chip('data-optdirect="modes"', 'Means of transport', off)}
+      ${chip('data-optdirect="ops"', opsText() === 'All' ? 'Train operators' : esc(opsText()), opsText() !== 'All')}
       ${chip('data-chip="viable"', 'Viable connections only', !!o.viable)}
       ${chip('data-chip="direct"', 'Direct services', !!o.direct)}
     </div>`;
@@ -1489,6 +1523,7 @@ const Q_ICON = {
 function quickToggles(o) {
   // Fastest connections, Means of transport, Viable connections, Direct services (the rest is under Options)
   const modesRow = `<div class="jp-qrow"><button type="button" class="jp-qlink" data-optdirect="modes"><span class="bd-oi">${ICON.train}</span><span class="jp-qlabel">Means of transport</span><b>${esc(modesText())}</b><span class="bd-chev">${F_CHEV}</span></button></div>`;
+  const opsRow = `<div class="jp-qrow"><button type="button" class="jp-qlink" data-optdirect="ops"><span class="bd-oi">${ICON.train}</span><span class="jp-qlabel">Train operators</span><b>${esc(opsText())}</b><span class="bd-chev">${F_CHEV}</span></button></div>`;
   return `<div class="jp-quick">${QUICK.map(([k, label, help], i) => {
     const on = k === 'fastest' ? o.fastest !== false : !!o[k];
     return `<div class="jp-qrow"><label class="bd-tog jp-qtog"><input type="checkbox" role="switch" data-qopt="${k}" ${on ? 'checked' : ''}><span class="bd-oi">${Q_ICON[k]}</span><span class="jp-qlabel">${label}</span><span class="sw" aria-hidden="true"></span></label><button type="button" class="jp-qi" data-qi="${k}" aria-expanded="${route.qInfo === k}" aria-label="About ${label}" title="What does this mean?"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.5"/></svg></button></div>${route.qInfo === k ? `<p class="jp-qtip">${help}</p>` : ''}${i === 0 ? modesRow : ''}`;
@@ -1518,6 +1553,7 @@ function modesAllow(j) {
   const m = { ...OPT_DEFAULTS.modes, ...route.opts.modes };
   const ok = (md) => (/SUBWAY|METRO/i.test(md) ? m.metro : /TRAM|LIGHT_RAIL/i.test(md) ? m.tram : /BUS|COACH/i.test(md) ? m.bus : true);
   return j.legs.every((l) => {
+    if (l.kind !== 'tube' && !opAllowed(l.dep)) return false;
     if (l.kind !== 'tube') return isShip(l.dep) ? m.ferry : l.dep?.flags?.includes('B') ? m.rrb : l.dep?.atoc === 'TW' ? m.metro : isExpress(l.dep) ? m.express : m.stopping;
     if (l.t?.local) {
       if (l.t.walk) return true;
@@ -1573,6 +1609,18 @@ function optionsHtml() {
     return `${head('Means of transport', false)}<div class="op-list">
       ${MODE_PRESETS.map(([k, n, f]) => `<button type="button" class="op-row op-preset" data-modepreset="${k}" aria-pressed="${MODES.every(([m]) => !!o.modes?.[m] === f(m))}"><span>${n}</span>${MODES.every(([m]) => !!o.modes?.[m] === f(m)) ? `<span class="op-tick">${OPT_TICK}</span>` : ''}</button>`).join('')}
       ${MODES.map(([k, n]) => tog(`mode:${k}`, n, o.modes?.[k], '', k)).join('')}
+      ${link('ops', 'Train operators', opsText())}
+    </div>`;
+  }
+  if (pg === 'ops') {
+    const at = opsHere();
+    const near = OPS.filter((k) => at.has(k)), rest = OPS.filter((k) => !at.has(k));
+    const row = (k) => `<div class="op-row op-oper"><span>${esc(OP_NAMES[k] || OPERATORS[k])}</span>${[['only', 'Only'], ['not', 'Exclude']].map(([v, t]) => `<button type="button" class="op-pick ${v}" data-opset="${k}:${v}" aria-pressed="${o.ops?.[k] === v}" aria-label="${t} ${esc(OP_NAMES[k] || OPERATORS[k])}">${t}</button>`).join('')}</div>`;
+    const all = !opsBy('only').length && !opsBy('not').length;
+    const names = [route.from, route.to].filter((c) => c && state.stationByCrs.get(c)).map((c) => esc(name(c)));
+    return `${head('Train operators')}<div class="op-list ${POPS ? 'op-roll' : ''}">
+      <button type="button" class="op-row op-preset" data-opset="all" aria-pressed="${all}"><span>All operators</span>${all ? `<span class="op-tick">${OPT_TICK}</span>` : ''}</button>
+      ${near.length ? `<h3 class="op-sec">At ${names.join(' and ')}</h3>${near.map(row).join('')}<h3 class="op-sec">Other operators</h3>` : ''}${rest.map(row).join('')}
     </div>`;
   }
   if (pg === 'fastest') {
@@ -1724,6 +1772,10 @@ function wireRowDrag(el, set) {
 
 /** The options open over the planner, as Date and time does: a pop-up with Accept. (An app from before it could draw one keeps the page.) */
 let popAt = '';
+/** Up from an options page: train operators go back to means of transport, the others to Options. */
+function optUp() {
+  if (route.optPage === 'ops' && route.opsUnder) { route.optPage = 'modes'; route.optDirect = route.opsUnder.direct; } else route.optPage = 'opts';
+}
 function optionsPop() {
   let back = document.querySelector('.op-pop');
   if (!route.optPage || route.page !== 'search') {
@@ -1734,11 +1786,11 @@ function optionsPop() {
     return;
   }
   // Only what's in the pop-up counts: live times coming in behind it must not redraw a box you're typing in
-  const at = JSON.stringify([route.optPage, route.opts, route.via, route.via2, route.viaMins, route.via2Mins, route.showVia, route.addVia2, route.staySheet, route.fastTab]);
+  const at = JSON.stringify([route.optPage, route.optPage === 'ops' && [...opsHere()], route.opts, route.via, route.via2, route.viaMins, route.via2Mins, route.showVia, route.addVia2, route.staySheet, route.fastTab]);
   if (back && at === popAt) return;
   popAt = at;
   const top = !!route.optDirect || route.optPage === 'opts';
-  const done = () => { if (!top) { route.optPage = 'opts'; render(); return; } route.optPage = null; route.optDirect = false; if (route.showResults) search(true); else render(); };
+  const done = () => { if (!top) { optUp(); render(); return; } route.optPage = null; route.optDirect = false; if (route.showResults) search(true); else render(); };
   const fresh = !back;
   if (fresh) {
     back = document.createElement('div');
@@ -1751,7 +1803,8 @@ function optionsPop() {
   }
   back.close = done;
   const box = back.firstElementChild;
-  const y = box.dataset.pg === route.optPage ? box.scrollTop : 0;
+  const roll = () => (route.optPage === 'ops' && box.querySelector('.op-list')) || box;
+  const y = box.dataset.pg === route.optPage ? roll().scrollTop : 0;
   box.dataset.pg = route.optPage;
   box.innerHTML = optionsHtml();
   const h = box.querySelector('.op-head');
@@ -1762,7 +1815,7 @@ function optionsPop() {
   box.querySelector('.wd-x').onclick = done;
   box.querySelector('.wd-accept').onclick = done;
   wireOptions(box);
-  box.scrollTop = y;
+  roll().scrollTop = y;
   if (fresh || !box.contains(document.activeElement)) box.focus({ preventScroll: true });
 }
 function wireOptions(el) {
@@ -1771,7 +1824,7 @@ function wireOptions(el) {
   const viaChosen = () => { if (route.optDirect) close(); else { route.optPage = 'opts'; render(); } };
   const close = () => { route.optPage = null; route.optDirect = false; if (route.showResults) search(true); else render(); if (!POPS) window.scrollTo(0, 0); };
   el.querySelector('[data-optdone]')?.addEventListener('click', close);
-  el.querySelectorAll('[data-optpage]').forEach((b) => (b.onclick = () => { route.optPage = b.dataset.optpage; route.optDirect = false; render(); }));
+  el.querySelectorAll('[data-optpage]').forEach((b) => (b.onclick = () => { route.opsUnder = route.optPage === 'modes' ? { direct: route.optDirect } : null; route.optPage = b.dataset.optpage; route.optDirect = false; render(); }));
   el.querySelectorAll('[data-optkey]').forEach((i) => (i.onchange = () => {
     const k = i.dataset.optkey;
     if (k.startsWith('mode:')) route.opts.modes = { ...OPT_DEFAULTS.modes, ...route.opts.modes, [k.slice(5)]: i.checked };
@@ -1781,6 +1834,13 @@ function wireOptions(el) {
   el.querySelectorAll('[data-modepreset]').forEach((b) => (b.onclick = () => {
     const f = MODE_PRESETS.find(([k]) => k === b.dataset.modepreset)[2];
     route.opts.modes = Object.fromEntries(MODES.map(([k]) => [k, f(k)]));
+    save(); render();
+  }));
+  el.querySelectorAll('[data-opset]').forEach((b) => (b.onclick = () => {
+    const [k, v] = b.dataset.opset.split(':');
+    const now = route.opts.ops || {};
+    // "Only" and "Exclude" don't mix: choosing one kind clears the other
+    route.opts.ops = !v ? {} : { ...Object.fromEntries(Object.entries(now).filter(([x, y]) => y === v && x !== k)), ...(now[k] === v ? {} : { [k]: v }) };
     save(); render();
   }));
   el.querySelectorAll('[data-fasttab]').forEach((b) => (b.onclick = () => { route.fastTab = b.dataset.fasttab; render(); }));
@@ -2414,7 +2474,7 @@ function listHtml() {
     <div class="cx-dateline"><span>${long}</span><button type="button" class="cx-btn ${route.at === null && !route.earlier ? 'on' : ''}" data-act="now">Now</button><button type="button" class="cx-btn" data-more="earlier">Earlier</button></div>
     ${route.finding ? '<p class="cx-finding">Looking for connections with changes…</p>' : ''}
     ${(route.opts.fastest || route.opts.fewer) && hidden ? `<p class="cx-fastnote"><span>Showing the ${route.opts.fastest && route.opts.fewer ? 'fastest connections with the fewest changes' : route.opts.fewer ? 'connections with the fewest changes' : 'fastest connections'}: ${hidden} ${hidden === 1 ? 'other is' : 'others are'} hidden.</span><button type="button" data-optdirect="fastest">What does this mean?</button></p>` : ''}
-    <ul class="jp-list cx-list">${items || `<li class="jp-empty">${route.finding ? 'No direct trains. Looking for journeys with a change…' : `No connections ${route.mode === 'dep' ? 'leaving' : 'arriving'} in this time range${route.opts.direct ? ' (direct only)' : ''}.`}</li>`}</ul>
+    <ul class="jp-list cx-list">${items || `<li class="jp-empty">${route.finding ? 'No direct trains. Looking for journeys with a change…' : `No connections ${route.mode === 'dep' ? 'leaving' : 'arriving'} in this time range${route.opts.direct ? ' (direct only)' : ''}${opsText() === 'All' ? '' : ` with these train operators: ${esc(opsText())}`}.`}</li>`}</ul>
     <button class="jp-more" data-more="later">Later</button>`;
 }
 
@@ -4357,7 +4417,7 @@ try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; 
 /** Back to the connections at the place in the list you left them. */
 const backToList = () => { const y = route.listY || 0; route.detail = null; route.info = null; route.jmap = false; render(); window.scrollTo(0, y); };
 const layerDepth = () => (route.detail ? 1 : 0) + (route.info !== null && route.detail ? 1 : 0)
-  + (route.jmap && route.detail ? 1 : 0) + (route.optPage ? (route.optPage === 'opts' || route.optDirect ? 1 : 2) : 0);
+  + (route.jmap && route.detail ? 1 : 0) + (route.optPage ? (route.optPage === 'opts' || route.optDirect ? 1 : route.optPage === 'ops' && route.opsUnder && !route.opsUnder.direct ? 3 : 2) : 0);
 function syncHistory() {
   const d = layerDepth();
   const kind = (location.hash || '#').split('/')[0];
@@ -4370,7 +4430,7 @@ function syncHistory() {
 /** Back: close the top page. */
 function popLayer() {
   if (POPS && route.optPage && route.staySheet) route.staySheet = 0;
-  else if (route.optPage) { if (route.optPage === 'opts' || route.optDirect) { route.optPage = null; route.optDirect = false; if (route.showResults) { nav.depth = layerDepth(); search(true); return; } } else route.optPage = 'opts'; }
+  else if (route.optPage) { if (route.optPage === 'opts' || route.optDirect) { route.optPage = null; route.optDirect = false; if (route.showResults) { nav.depth = layerDepth(); search(true); return; } } else optUp(); }
   else if (route.detail && route.jmap) route.jmap = false;
   else if (route.detail && route.info !== null) { route.info = null; if (route.infoTab === 'live') route.infoTab = 'journey'; }
   else if (route.detail) { nav.depth = layerDepth() - 1; backToList(); return; }
@@ -4959,7 +5019,7 @@ async function longerChange(j, k, kOut, pick) {
     const lo = next.dep.depW + 60_000;
     const hi = next.dep.depW + 4 * H;
     const dates = days(lo, hi + 6 * H);
-    const [here, there] = await Promise.all([stationCalls(at, dates), stationCalls(dest, dates)]);
+    const [here, there] = await Promise.all([planCalls(at, dates), planCalls(dest, dates)]);
     const on = (await planDeep(at, dest, here, there, lo, hi, dates, minChange, 1)).filter((o) => o.depW > next.dep.depW && o.legs[0].kind !== 'tube' && o.legs[0].dep.key !== l.dep.key);
     const best = on.sort((p, q) => p.arrW - q.arrW || q.depW - p.depW)[0];
     return best ? journey([...j.legs.slice(0, kOut), ...best.legs]) : null;
@@ -4973,7 +5033,7 @@ async function longerChange(j, k, kOut, pick) {
   const lo = hi - 4 * H;
   const dates = days(lo - 6 * H, hi);
   const ends = [...new Set([at, next.from])];
-  const [here, ...theres] = await Promise.all([stationCalls(origin, dates), ...ends.map((e) => stationCalls(e, dates))]);
+  const [here, ...theres] = await Promise.all([planCalls(origin, dates), ...ends.map((e) => planCalls(e, dates))]);
   const cands = [];
   for (let e = 0; e < ends.length; e++) {
     const direct = ends[e] === next.from && ends[e] !== at;
@@ -5593,7 +5653,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       if (clip) o.clip = 1;
       // Inside a sideways list, the children are placed from its own left edge (unscrolled)
       // A page of its own over this one (Filter, Date / time), taller than the screen: it scrolls itself
-      const syh = e.dataset?.wheel || (cs.position === 'fixed' || e.classList.contains('op-wd')) && /auto|scroll/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 1;
+      const syh = e.dataset?.wheel || (cs.position === 'fixed' || e.classList.contains('op-wd') || e.classList.contains('op-roll')) && /auto|scroll/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 1;
       const nb = sx ? { x: r.left - e.scrollLeft, y: r.top } : syh ? { x: r.left, y: r.top - e.scrollTop } : base;
       if (syh) o.syh = n(e.scrollHeight);
       if (sx) { o.sx = n(e.scrollWidth); o.x0 = n(r.left - base.x); }

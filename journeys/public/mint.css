@@ -1059,3 +1059,18 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .jl .xt { padding:
 html[data-design="lists"][data-theme][data-theme][data-theme] .wd-back:not(.op-pop) .wd { border-radius:28px!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .tt-opt { border-radius:16px }
 @media (hover: none) { html[data-design="lists"][data-theme][data-theme][data-theme] .tt-opt:hover { background:none } }
+
+/* Train operators: Only / Exclude for each */
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-oper { gap:8px;padding-top:8px;padding-bottom:8px;box-sizing:border-box }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-oper > span { font:600 16px/21px var(--font);min-width:0 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-pick { flex:none;height:38px;padding:0 14px;border:0;border-radius:999px;background:var(--soft);color:var(--k);font:650 14px/38px var(--font);cursor:pointer;transition:background-color .2s,color .2s }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-pick.only[aria-pressed="true"] { background:#1AD3B1;color:#062A22 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-pick.not[aria-pressed="true"] { background:var(--late);color:var(--c) }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-list .op-sec { padding:20px 16px 8px;font:700 14px/19px var(--font);color:var(--mu) }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-wd[data-pg="ops"] { display:flex;flex-direction:column;overflow:hidden }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-wd[data-pg="ops"] > :not(.op-roll) { flex:none }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-roll { flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-row[data-optpage] > span:first-child { white-space:nowrap }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-row[data-optpage] > .op-val { text-align:right }
+/* A mouse can't swipe the option chips sideways: on wide screens they wrap */
+@media (min-width: 1000px) { html[data-design="lists"][data-theme][data-theme][data-theme] .cxc-chips { flex-wrap:wrap!important;overflow:visible!important;margin-right:0!important;padding-right:12px!important;-webkit-mask:none!important;mask:none!important } }

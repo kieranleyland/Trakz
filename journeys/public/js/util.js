@@ -7,7 +7,7 @@ export const $ = (sel, root = document) => root.querySelector(sel);
 export const OPERATORS = {
   AW: 'Transport for Wales', CC: 'c2c', CH: 'Chiltern Railways', CS: 'Caledonian Sleeper', EM: 'East Midlands Railway',
   ES: 'Eurostar', GC: 'Grand Central', GN: 'Great Northern', GR: 'LNER', GW: 'Great Western Railway', GX: 'Gatwick Express',
-  HT: 'Hull Trains', HX: 'Heathrow Express', IL: 'Island Line', LD: 'Lumo', LE: 'Greater Anglia', LM: 'West Midlands Trains',
+  HT: 'Hull Trains', HX: 'Heathrow Express', IL: 'Island Line', LD: 'Lumo', LF: 'Lumo', LE: 'Greater Anglia', LM: 'West Midlands Trains',
   LO: 'London Overground', LT: 'London Underground', ME: 'Merseyrail', NT: 'Northern', SE: 'Southeastern', SJ: 'South Yorkshire Supertram',
   SN: 'Southern', SR: 'ScotRail', SW: 'South Western Railway', TL: 'Thameslink', TP: 'TransPennine Express', TW: 'Tyne & Wear Metro',
   VT: 'Avanti West Coast', XC: 'CrossCountry', XR: 'Elizabeth line', ZZ: 'Other operator',
