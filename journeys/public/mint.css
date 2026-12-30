@@ -1074,3 +1074,18 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .op-row[data-optpa
 html[data-design="lists"][data-theme][data-theme][data-theme] .op-row[data-optpage] > .op-val { text-align:right }
 /* A mouse can't swipe the option chips sideways: on wide screens they wrap */
 @media (min-width: 1000px) { html[data-design="lists"][data-theme][data-theme][data-theme] .cxc-chips { flex-wrap:wrap!important;overflow:visible!important;margin-right:0!important;padding-right:12px!important;-webkit-mask:none!important;mask:none!important } }
+
+/* "Stop cancelled": one box everywhere, as on the departures' train page; and the leg's own banners rounded like the rest */
+html[data-design="lists"][data-theme][data-theme][data-theme] .page :is(.db-legs .jl .db-stop,.db-legs .jl .db-istop,.db-calls>li)>.db-stopnote.bad.bad.bad.bad { display:flex!important;align-items:center!important;gap:10px!important;height:auto!important;min-height:44px!important;box-sizing:border-box!important;padding:8px 14px!important;border:0!important;border-radius:14px!important;background:var(--md-error-container)!important;color:var(--late)!important;font:600 15px/20px var(--font)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-legs .jl :is(.db-stop,.db-istop)>.db-stopnote.bad.bad.bad { margin:10px 0 4px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-stopnote.bad>span { color:inherit!important;font:inherit!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-stopnote.bad>svg { width:20px!important;height:20px!important;flex:none!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-legs .jl>.db-msg { border-radius:14px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-legs .jl .db-istop>.db-ipl { border-radius:8px!important;font:700 13px/18px var(--font)!important }
+/* On your own (darker) stops too: the red text for this red box, not the one for the dark card */
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li:is(.on,.off)>.db-stopnote.bad { --late:#B91C36 }
+html[data-design="lists"][data-theme][data-theme][data-theme][data-theme="dark"] .page .db-calls>li:is(.on,.off)>.db-stopnote.bad { --late:#FF9AA8 }
+/* Cancelled, or the trip can't be made: red, as on the boards and in the planner */
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .jd-note.x-note:not(.warn) { background:var(--md-error-container)!important;color:var(--late)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .jd-note.x-note:not(.warn) :is(span,b):not(.x-ni) { color:inherit!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .jd-note.x-note:not(.warn) .x-ni { background:var(--late)!important;color:var(--md-error-container)!important }
