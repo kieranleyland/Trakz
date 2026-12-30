@@ -864,3 +864,18 @@ html[data-design="lists"][data-theme][data-theme][data-theme][data-theme="dark"]
 html[data-design="lists"][data-theme][data-theme][data-theme][data-theme="dark"] .page .trip>li.ride:not(.on):not(.off) .db-cpl:not(.changed):not(:empty) { background:#3D4844!important;color:#fff!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls.trip>li.ride:not(.on):not(.off) { background:var(--c)!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls.trip>li.ride+li.ride:not(.off), html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li.ride+li.ride:not(.off) { box-shadow:none!important }
+
+/* == Home, the whole width on a desktop == lists sit side by side under the cards */
+@media (min-width: 1000px) {
+  html[data-design="lists"][data-theme][data-theme][data-theme] .page-body:has(> .hm) { max-width:none!important;margin:0!important;padding-left:24px!important;padding-right:24px!important }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .hm { max-width:none!important;margin:0!important;padding-left:0!important;padding-right:0!important;display:flex;flex-wrap:wrap;gap:18px;align-items:stretch }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .hm>* { flex:0 0 100%;min-width:0;box-sizing:border-box }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .hm>.hm-top { flex-basis:100%;padding:26px 0 0!important }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .hm>.nh { margin:0 }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .hm>.hm-w { flex:1 1 340px;margin:0!important }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .hm>.hm-w:not(.w-tfl):not(.editing) { background:var(--c);border-radius:28px;padding:20px 8px 8px!important }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .hm>.hm-w:not(.editing)>.hm-h { margin:0 12px 10px }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .hm>.hm-w:not(.editing)>.hm-list { border-radius:20px }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .hm>.hm-wedit { margin:4px 0 0 }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .page:has(.hm) .site-foot { max-width:none!important;margin-left:0!important;margin-right:0!important;padding-left:24px!important;padding-right:24px!important }
+}
