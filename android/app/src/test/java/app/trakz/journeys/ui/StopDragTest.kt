@@ -49,4 +49,30 @@ class StopDragTest {
         rule.waitForIdle()
         assertEquals(s0, top("Leeds"), 1f); assertEquals(l0, top("Sheffield"), 1f)
     }
+
+    /** Customise home: a row dragged down two places tells the site where it landed; the rows between move up one. */
+    @Test fun list() {
+        fun page(names: List<String>) = parsePage("""{"bg":"rgb(0,0,0)","h":851,"w":393,"sy":0,"vh":851,"lay":"#home","root":{"p":[],"x":0,"y":0,"w":393,"h":851,"k":[${names.mapIndexed { i, t ->
+            val y = 100 + i * 58
+            """{"p":[$i],"via":${101 + i},"x":0,"y":$y,"w":393,"h":58,"bg":"rgb(30,33,36)","k":[{"t":"$t","x":60,"y":${y + 20},"w":100,"h":20,"l":1,"col":"rgb(255,255,255)"},{"p":[$i,0],"drag":${101 + i},"c":1,"x":8,"y":${y + 7},"w":44,"h":44,"k":[]}]}"""
+        }.joinToString(",")}]}}""")!!
+        val cur = mutableStateOf(page(listOf("Trip", "Deps", "TfL", "Favs")))
+        val calls = mutableListOf<String>()
+        rule.setContent { TrakzTheme { PageBody(cur.value) { fn, args -> calls += "$fn ${args.joinToString(" ")}" } } }
+        val d = rule.density.density
+        fun top(t: String) = rule.onNodeWithText(t).fetchSemanticsNode().positionInRoot.y / d
+        val at = listOf("Trip", "Deps", "TfL", "Favs").map { top(it) }
+        fun order(vararg t: String) = t.forEachIndexed { i, x -> assertEquals(x, at[i], top(x), 1f) }
+        rule.onRoot().performTouchInput { down(Offset(30f * d, 129f * d)); repeat(10) { moveBy(Offset(0f, 13f * d)) }; up() }
+        rule.waitForIdle()
+        assertEquals(listOf("pageDrop [0,0] 2"), calls)
+        order("Deps", "TfL", "Trip", "Favs")
+        cur.value = page(listOf("Deps", "TfL", "Trip", "Favs")); rule.waitForIdle()
+        order("Deps", "TfL", "Trip", "Favs")
+        // And back up to the top
+        rule.onRoot().performTouchInput { down(Offset(30f * d, 245f * d)); repeat(10) { moveBy(Offset(0f, -20f * d)) }; up() }
+        rule.waitForIdle()
+        assertEquals("pageDrop [2,0] 0", calls.last())
+        order("Trip", "Deps", "TfL", "Favs")
+    }
 }

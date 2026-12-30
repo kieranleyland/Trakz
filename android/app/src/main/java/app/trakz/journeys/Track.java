@@ -38,7 +38,7 @@ final class Track {
         String exit() {
             String p = arrPlat == null ? "" : arrPlat.trim().toUpperCase(Locale.UK);
             String w = doors.optString(p, ""), x = exits.optString(p, "");
-            String d = w.equals("either") ? "Doors may open on either side" : w.isEmpty() ? "" : "Exit on the " + w;
+            String d = w.equals("either") || w.isEmpty() ? "" : "Exit on the " + w;
             if (x.isEmpty()) return d;
             return d.isEmpty() ? "Way out at the " + x : d + " · way out at the " + x;
         }

@@ -303,19 +303,34 @@ fun PageBody(cur: PPage, act: (String, Array<Any?>) -> Unit) {
     }
 }
 
-/** Dragging one of two stopovers past the other: how far each has moved (CSS px). Dropped past halfway, they swap. */
+/** Dragging a row past the others (two stopovers, Customise home's list): how far each has moved (CSS px). Past halfway, they make room. */
 object StopDrag {
     var on by mutableStateOf(0); private set
     private var off by mutableStateOf(0f)
     var dropped = false; private set
     val tops = HashMap<Int, Float>()
-    private fun step() = (tops[3 - on] ?: 0f) - (tops[on] ?: 0f)
+    /** The rows of the list being dragged in (stopovers 1 and 2; the home list from 101), from the top. */
+    private fun rows() = tops.keys.filter { it / 100 == on / 100 }.sorted()
+    private fun top(n: Int) = tops[n] ?: 0f
     fun start(n: Int) { on = n; off = 0f; dropped = false }
-    fun move(d: Float) { val s = step(); off = (off + d).coerceIn(min(s, 0f), max(s, 0f)) }
-    fun past() = on > 0 && kotlin.math.abs(off) > kotlin.math.abs(step()) / 2 && step() != 0f
-    fun drop() { off = step(); dropped = true }
+    fun move(d: Float) { val r = rows(); if (r.isNotEmpty()) off = (off + d).coerceIn(min(top(r.first()) - top(on), 0f), max(top(r.last()) - top(on), 0f)) }
+    private fun passed(n: Int, r: List<Int>): Boolean {
+        val i = r.indexOf(n)
+        return if (n > on) off > (top(n) + top(r[i - 1])) / 2 - top(on) else n < on && off < (top(n) + top(r[i + 1])) / 2 - top(on)
+    }
+    /** The row whose place it would take now. */
+    private fun target(): Int { val r = rows(); return (if (off > 0f) r.lastOrNull { it > on && passed(it, r) } else r.firstOrNull { it < on && passed(it, r) }) ?: on }
+    /** That place in the list, from 0. */
+    fun place() = rows().indexOf(target())
+    fun past() = on > 0 && target() != on
+    fun drop() { off = top(target()) - top(on); dropped = true }
     fun clear() { on = 0; off = 0f; dropped = false }
-    fun shift(n: Int): Float = when { on == 0 -> 0f; n == on -> off; past() -> -step(); else -> 0f }
+    fun shift(n: Int): Float {
+        if (on == 0 || n / 100 != on / 100) return 0f
+        if (n == on) return off
+        val r = rows(); val i = r.indexOf(n)
+        return if (i < 0 || !(if (dropped) { val t = target(); if (n > on) n <= t else n >= t } else passed(n, r))) 0f else top(r[if (n > on) i - 1 else i + 1]) - top(n)
+    }
 }
 
 /** The site's pop-up over the page: the screen dims and its panel slides up from the bottom, and back down when it closes. */
@@ -375,7 +390,7 @@ private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Arr
     if (b.pos == "fixed" && !fixedRoot) return
     val isSticky = b.pos == "sticky"
     val ddy: () -> Float = if (isSticky) ({ (sticky(b) ?: b.y) - b.y }) else if (b.via > 0) ({ dy() + StopDrag.shift(b.via) }) else dy
-    if (b.via > 0) androidx.compose.runtime.SideEffect { StopDrag.tops[b.via] = b.y }
+    if (b.via > 0) { androidx.compose.runtime.SideEffect { StopDrag.tops[b.via] = b.y }; androidx.compose.runtime.DisposableEffect(b.via) { onDispose { StopDrag.tops.remove(b.via) } } }
     val ctx = LocalContext.current
     // Floating parts (the station list) sit over everything, the sticky header included
     val zz = if (b.path.firstOrNull() == -1 && b.path.size == 2) 3f else if (isSticky) max(zi, 1f) else if (b.via > 0 && StopDrag.on == b.via) max(zi, 0.5f) else zi
@@ -415,11 +430,11 @@ private fun BoxScope.Draw(b: PBox, dx: Float, dy: () -> Float, act: (String, Arr
         if (h != null && (h.startsWith("http") || h.startsWith("mailto:"))) runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(h))) }
         else act("pageTap", arrayOf(JSONArray(b.path)))
     }
-    if (b.drag > 0) m = m.pointerInput(b.drag) {
+    if (b.drag > 0) m = m.pointerInput(b.drag, b.path) {
         detectVerticalDragGestures(
             onDragStart = { StopDrag.start(b.drag) },
             onDragCancel = { StopDrag.clear() },
-            onDragEnd = { if (StopDrag.past()) { StopDrag.drop(); act("pageTap", arrayOf(JSONArray(b.path))) } else StopDrag.clear() },
+            onDragEnd = { if (StopDrag.past()) { val to = StopDrag.place(); StopDrag.drop(); if (b.drag > 100) act("pageDrop", arrayOf(JSONArray(b.path), to)) else act("pageTap", arrayOf(JSONArray(b.path))) } else StopDrag.clear() },
         ) { ch, d -> ch.consume(); StopDrag.move(d / density) }
     }
     if (b.w > 0f && b.h > 0f && (b.bg != null || b.bgi != null || b.bd != null || b.click)) Box(m)

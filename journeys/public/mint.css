@@ -1001,3 +1001,31 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li
 html[data-design="lists"][data-theme][data-theme][data-theme] .jl-door { display:block;margin-top:4px;font:500 13px/18px var(--font);color:var(--mu) }
 /* Both times level at the top; a long station name grows downwards */
 html[data-design="lists"][data-theme][data-theme][data-theme] .jh { align-items:start!important }
+
+/* Where to get off: its own card, the train drawn as where it divides */
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-h { display:block;font:700 15px/20px var(--font);margin-bottom:12px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-tr { display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-tr i { height:30px;border-radius:6px;background:var(--k);color:#062A22;font:700 12px/30px var(--font);text-align:center;opacity:1 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-tr i:first-child { border-top-left-radius:14px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-tr i.on { background:#1AD3B1 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .xt-pl { height:22px;border-radius:6px;background:var(--trk);color:var(--mu);font:600 12px/22px var(--font);text-align:center;margin:4px 0 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-divide .xt-w { margin:4px 0 0;font:500 15px/21px var(--font) }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-ends+.xt-w { margin-top:10px }
+
+/* Customise home: one short row each */
+html[data-design="lists"][data-theme][data-theme][data-theme] .hw .hm-h { margin:14px 8px 4px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .hw-tip { margin:0 8px 14px;font:500 14px/19px var(--font);color:var(--mu) }
+html[data-design="lists"][data-theme][data-theme][data-theme] .hw-list { background:var(--c);border-radius:26px;padding:6px 0 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .hw-row { display:flex;align-items:center;gap:4px;height:58px;padding:0 10px 0 8px;box-sizing:border-box;position:relative;background:var(--c);border-radius:18px;transition:transform .2s cubic-bezier(.2,.8,.2,1) }
+html[data-design="lists"][data-theme][data-theme][data-theme] .hw-row b { flex:1;min-width:0;padding-left:6px;font:600 16px/21px var(--font) }
+html[data-design="lists"][data-theme][data-theme][data-theme] .hw-row .db-iconbtn { flex:none;width:44px;height:44px;background:none!important;border:0!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .hw-row .db-iconbtn[disabled] { opacity:.3 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .hw-drag { cursor:grab;touch-action:none }
+html[data-design="lists"][data-theme][data-theme][data-theme] .hw-drag svg { width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;opacity:.7 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .hw-row.dragging { z-index:2;transition:none;box-shadow:0 8px 24px rgba(0,0,0,.18) }
+html[data-design="lists"][data-theme][data-theme][data-theme] .hw-row.dragging .hw-drag { cursor:grabbing }
+@media (min-width: 1000px) { html[data-design="lists"][data-theme][data-theme][data-theme] .hw { max-width:640px } }
+html[data-design="lists"][data-theme][data-theme][data-theme] .hw-row.dragging { background:var(--soft) }
+@media (min-width: 1000px) { html[data-design="lists"][data-theme][data-theme][data-theme] .hw+.hm-wedit { justify-content:flex-start } }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jl .xt { padding:4px 0 12px;font:500 14px/20px var(--font) }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jl .xt .db-splitat { margin:0;padding-left:10px;font-weight:700 }

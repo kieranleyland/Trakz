@@ -1676,6 +1676,52 @@ function wireStopDrag(el) {
   });
 }
 
+/** Customise home: a row dragged by its handle, the others making room; let go, it stays there. Up and down keys move it too. */
+function wireRowDrag(el, set) {
+  const rows = [...el.querySelectorAll('[data-hwrow]')];
+  const put = (i, to) => { const v = homeWidgets(); if (to === i || to < 0 || to >= v.length) return; v.splice(to, 0, ...v.splice(i, 1)); set(v); };
+  rows.forEach((me, i) => {
+    const h = me.querySelector('[data-hwdrag]');
+    if (!h) return;
+    let from = null, to = i;
+    h.onkeydown = (e) => {
+      const d = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      const id = h.dataset.hwdrag;
+      put(i, i + d);
+      document.querySelector(`[data-hwdrag="${id}"]`)?.focus();
+    };
+    h.addEventListener('rowdrop', (e) => put(i, e.detail)); // the app's own drag
+    h.addEventListener('pointerdown', (e) => { if (e.button || !e.isTrusted) return; from = e.clientY; to = i; stopDrag = { redraw: false }; h.setPointerCapture(e.pointerId); me.classList.add('dragging'); });
+    h.addEventListener('pointermove', (e) => {
+      if (from === null) return;
+      const top = (n) => rows[n].offsetTop;
+      const d = Math.max(top(0) - top(i), Math.min(top(rows.length - 1) - top(i), e.clientY - from));
+      to = i;
+      rows.forEach((x, n) => {
+        if (n === i) return;
+        const past = n > i ? d > (top(n) + top(n - 1)) / 2 - top(i) : d < (top(n) + top(n + 1)) / 2 - top(i);
+        if (past) to = n > i ? Math.max(to, n) : Math.min(to, n);
+        x.style.transform = past ? `translateY(${top(n > i ? n - 1 : n + 1) - top(n)}px)` : '';
+      });
+      me.style.transform = `translateY(${d}px)`;
+    });
+    const end = (ok) => {
+      if (from === null) return;
+      from = null;
+      const { redraw } = stopDrag || {};
+      stopDrag = null;
+      if (ok && to !== i) { put(i, to); return; }
+      me.classList.remove('dragging');
+      rows.forEach((x) => { x.style.transform = ''; });
+      if (redraw) render();
+    };
+    h.addEventListener('pointerup', () => end(true));
+    h.addEventListener('pointercancel', () => end(false));
+  });
+}
+
 /** The options open over the planner, as Date and time does: a pop-up with Accept. (An app from before it could draw one keeps the page.) */
 let popAt = '';
 function optionsPop() {
@@ -1847,16 +1893,20 @@ function homeHtml() {
   };
   const on = homeWidgets();
   const editing = route.homeEdit;
-  const ctl = (id, i) => `<div class="hm-wctl"><b>${WIDGETS[id]}</b><span><button type="button" class="db-iconbtn" data-hwup="${id}" aria-label="Move ${WIDGETS[id]} up" ${i ? '' : 'disabled'}>↑</button><button type="button" class="db-iconbtn" data-hwdown="${id}" aria-label="Move ${WIDGETS[id]} down" ${i < on.length - 1 ? '' : 'disabled'}>↓</button><button type="button" class="db-iconbtn" data-hwoff="${id}" aria-label="Remove ${WIDGETS[id]}">✕</button></span></div>`;
+  // The order: one short row each, so nothing jumps while you move them (dragged by the handle; an app from before it could drag gets arrows)
+  const row = (id, i) => `<div class="hw-row" data-hwrow="${i + 1}">${DRAGS ? `<button type="button" class="db-iconbtn hw-drag" data-hwdrag="${id}" data-hwn="${i + 1}" aria-label="Move ${WIDGETS[id]}: drag, or use the up and down keys" title="Drag to move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14M5 15h14"/></svg></button>` : ''}<b>${WIDGETS[id]}</b>${DRAGS ? '' : `<button type="button" class="db-iconbtn" data-hwup="${id}" aria-label="Move ${WIDGETS[id]} up" ${i ? '' : 'disabled'}>↑</button><button type="button" class="db-iconbtn" data-hwdown="${id}" aria-label="Move ${WIDGETS[id]} down" ${i < on.length - 1 ? '' : 'disabled'}>↓</button>`}<button type="button" class="db-iconbtn" data-hwoff="${id}" aria-label="Remove ${WIDGETS[id]}">✕</button></div>`;
   const off = Object.keys(WIDGETS).filter((k) => !on.includes(k));
   const part = (id) => { const h = parts[id](); return h ? `<div class="hm-w w-${id}">${h}</div>` : ''; };
-  // The cards at the top sit side by side on wide screens; the lists follow, across the page
-  const cards = on.filter((k) => k === 'trip' || k === 'deps');
+  // Cards you've put first sit with the search box (side by side on wide screens); everything else follows in your order
+  const card = (k) => k === 'trip' || k === 'deps';
+  const shown = on.filter((k) => parts[k]());
+  const firstList = shown.findIndex((k) => !card(k));
+  const cards = firstList < 0 ? shown : shown.slice(0, firstList);
   return `<div class="hm hm-b">
     <div class="hm-top"><div><h1 class="jp-hello">${greeting()}</h1><span class="nh-d">${today}</span></div><a class="db-iconbtn hm-gear" href="#settings" aria-label="Settings" title="Settings">${GEAR_I}</a></div>
-    ${editing ? `${on.map((id, i) => `<div class="hm-w editing">${ctl(id, i)}${parts[id]() || '<p class="hm-wempty">Nothing to show yet</p>'}</div>`).join('')}
-    ${off.length ? `<h3 class="hm-h">Add widgets</h3><ul class="hm-list">${off.map((k) => `<li><button type="button" class="hm-row" data-hwon="${k}"><span class="hm-ic">+</span><span class="hm-t"><b>${WIDGETS[k]}</b></span></button></li>`).join('')}</ul>` : ''}`
-    : `<div class="nh ${cards.includes('deps') && parts.deps() ? '' : 'nolive'}">${plan}${cards.map((k) => parts[k]()).join('')}</div>${on.filter((k) => !cards.includes(k)).map(part).join('')}`}
+    ${editing ? `<div class="hw"><h2 class="hm-h">Your home page</h2><p class="hw-tip">${DRAGS ? 'Drag to change the order.' : 'Use the arrows to change the order.'}</p><div class="hw-list">${on.map(row).join('')}</div>
+    ${off.length ? `<h3 class="hm-h">Add</h3><ul class="hm-list">${off.map((k) => `<li><button type="button" class="hm-row" data-hwon="${k}"><span class="hm-ic">+</span><span class="hm-t"><b>${WIDGETS[k]}</b></span></button></li>`).join('')}</ul>` : ''}</div>`
+    : `<div class="nh ${cards.includes('deps') ? '' : 'nolive'}">${plan}${cards.map((k) => parts[k]()).join('')}</div>${shown.slice(cards.length).map((k) => (card(k) ? `<div class="nh nolive">${parts[k]()}</div>` : part(k))).join('')}`}
     <div class="hm-wedit"><button type="button" class="bd-btn" data-hwedit>${editing ? 'Done' : 'Customise home'}</button></div>
   </div>`;
 }
@@ -1922,7 +1972,8 @@ function wireHome(el) {
     // The planner's own box, ready to type in
     if (!NATIVE) setTimeout(() => route.el?.querySelector(`input[data-end="${end}"]`)?.focus(), 60);
   }));
-  el.querySelector('[data-hwedit]')?.addEventListener('click', () => { route.homeEdit = !route.homeEdit; render(); });
+  el.querySelector('[data-hwedit]')?.addEventListener('click', () => { route.homeEdit = !route.homeEdit; render(); window.scrollTo(0, 0); });
+  wireRowDrag(el, setW);
   el.querySelectorAll('[data-hwoff]').forEach((b) => (b.onclick = () => setW(homeWidgets().filter((k) => k !== b.dataset.hwoff))));
   el.querySelectorAll('[data-hwon]').forEach((b) => (b.onclick = () => setW([...homeWidgets(), b.dataset.hwon])));
   const move = (id, d) => { const v = homeWidgets(); const i = v.indexOf(id); const j = i + d; if (i < 0 || j < 0 || j >= v.length) return; [v[i], v[j]] = [v[j], v[i]]; setW(v); };
@@ -2190,7 +2241,7 @@ function settingsHtml() {
     <section class="xs">
     <div class="jp-watch"><b>Headcodes</b><span>The code each train runs under, like 1T22, beside its operator and in its title.</span>
       <div class="st-modes" role="radiogroup" aria-label="Headcodes">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${codesOn() === v}" data-codes-pick="${v}">${label}</button>`).join('')}</div></div>
-    <div class="jp-watch"><b>Where to get off</b><span>Which side the doors open, and whether the way out is at the front, middle or rear of the train, at the stop you get off. Shown under your stop in a journey, at most stations. Worked out from OpenStreetMap, so it can be wrong: check the signs.</span>
+    <div class="jp-watch"><b>Where to get off</b><span>Which side the doors open, and whether the way out is at the front, middle or rear of the train, at the stop you get off. Shown on its own card in a journey, at most stations. Worked out from OpenStreetMap, so it can be wrong: check the signs.</span>
       <div class="st-modes" role="radiogroup" aria-label="Where to get off">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${exitOn() === v}" data-exit-pick="${v}">${label}</button>`).join('')}</div></div>
     <div class="jp-watch"><b>Highlight the rail network</b><span>Every railway line picked out on the maps, so it's clear where the tracks go.</span>
       <div class="st-modes" role="radiogroup" aria-label="Highlight the rail network">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${railNetOn() === v}" data-railnet-pick="${v}">${label}</button>`).join('')}</div></div>
@@ -2277,6 +2328,8 @@ function slimTrips(list) {
 const NATIVE = typeof window !== 'undefined' && window.TrakzNative && typeof window.TrakzNative.setTrips === 'function' ? window.TrakzNative : null;
 /** Options as a pop-up: always on the website; in the app once it can draw one. */
 const POPS = !NATIVE || typeof NATIVE.popups === 'function';
+/** Rows in a list can be dragged: on the site, and in an app that draws it. */
+const DRAGS = !NATIVE || typeof NATIVE.dragList === 'function';
 // App version 95 on: Departures, Arrivals and trains are drawn from this page, and the title shrinks as you scroll
 const PAGES = !!NATIVE && (() => { try { return !!NATIVE.boardPages?.(); } catch { return false; } })();
 async function syncNative() {
@@ -2692,7 +2745,7 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
   const msg = note?.text || '';
   const b = busyOf(l);
   const lastLeg = k === j.legs.length - 1;
-  const door = svc && !lv.arrX && !allX ? arrivalNote(l.to, l.arr.plat, stops.length ? stops[stops.length - 1].crs : l.from) : '';
+  const door = svc && !lv.arrX && !allX ? exitCard(l.to, l.arr.plat, stops.length ? stops[stops.length - 1].crs : l.from) : '';
   const to = destHtml(lv.x || terminates(route.live[liveKey(l)]?.s) ? l.dep.dest : withPartEnds(l, l.dep.dest), lv.x ? null : terminates(route.live[liveKey(l)]?.s));
   // It divides while you're on it: always shown. Else it's under the (i)
   const yours = lv.x ? new Set() : splitsForYou(j, k);
@@ -2705,6 +2758,7 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
     <div class="jl-btns"><button class="db-outline jl-info" data-info="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.5"/></svg><span>Journey information</span></button>${liveMapOk(j, l, lv) ? `<button class="db-outline jl-info jl-map" data-livemap="${k}">${ICON.map}<span>Live map</span></button>` : ''}</div>
     ${facilitiesHtml(svc)}
     ${split ? `<div class="db-splitpanel">${split}</div>` : splitPanel(j, k)}
+    ${door}
     ${(lv.notices || []).filter((n) => n.text !== msg).map((n) => `<button class="db-msg" data-info="${k}"><span class="db-ic">${ICON.alert}</span><span>${esc(n.text)}</span><span class="db-chev">›</span></button>`).join('')}
     ${msg ? `<button class="db-msg x-note ${note.red ? '' : 'warn'}" data-info="${k}"><span class="x-ni" aria-hidden="true">!</span><span>${esc(msg)}</span><span class="db-chev">›</span></button>` : ''}
     <div class="jl-list">
@@ -2721,7 +2775,7 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
       </div>
     </div>
     ${open && svc ? `<div class="jl-in">${stopRows(stops, undefined, midX, ents)}</div>` : ''}
-    ${dbStop(l.to, dbTime(l.arr.arrW, lv.arr, lv.arr !== null, false), l.arr.plat, { last: lastLeg, x: lv.arrX || allX, note: `<span class="jl-you">${lastLeg ? 'Your stop' : 'Get off here'}</span>${door}` })}
+    ${dbStop(l.to, dbTime(l.arr.arrW, lv.arr, lv.arr !== null, false), l.arr.plat, { last: lastLeg, x: lv.arrX || allX, note: `<span class="jl-you">${lastLeg ? 'Your stop' : 'Get off here'}</span>` })}
     </div>
   </section>`;
 }
@@ -3189,17 +3243,12 @@ function along(crs, e, prev) {
   const c = Math.cos(tb - e[0] * r);
   return c >= 0.3 ? 1 : c <= -0.3 ? -1 : 0;
 }
-/** 'left', 'right' or 'either' for a train arriving at crs, platform plat, from prev; '' when unclear. */
+/** 'left' or 'right' for a train arriving at crs, platform plat, from prev; '' when unclear, or when they can open either side. */
 function doorWord(crs, plat, prev) {
   const e = sides?.[crs]?.[platNo(plat)];
   const a = along(crs, e, prev);
-  if (!e || !a) return '';
-  if (e[1] === 'B') return 'either';
+  if (!e || !a || e[1] === 'B') return '';
   return (a > 0) === (e[1] === 'L') ? 'left' : 'right';
-}
-function doorSide(crs, plat, prev) {
-  const w = doorWord(crs, plat, prev);
-  return w === 'either' ? 'Doors open either side' : w ? `Doors open on the ${w}` : '';
 }
 /** Where the ways off the platform are, for the train: 'front', 'middle and rear' ...; '' when unknown or all along it. */
 function exitWord(crs, plat, prev) {
@@ -3212,10 +3261,20 @@ function exitWord(crs, plat, prev) {
 }
 /** Experimental (Settings): door side and way out, from OpenStreetMap. Off unless turned on. */
 const exitOn = () => !!storage.get('trakz.exitInfo', false);
-function arrivalNote(crs, plat, prev) {
+/**
+ * Its own card, drawn as the dividing card draws a train: front on the left, the platform on the side the doors open
+ * (left of a train heading left is below it), and the part of the train nearest the way out. Only what's known.
+ */
+function exitCard(crs, plat, prev) {
   if (!exitOn()) return '';
-  const d = doorSide(crs, plat, prev), x = exitWord(crs, plat, prev);
-  return [d, x ? `Way out at the ${x}` : ''].filter(Boolean).map((t) => `<span class="jl-door">${t}</span>`).join('');
+  const d = doorWord(crs, plat, prev), x = exitWord(crs, plat, prev);
+  if (!d && !x) return '';
+  const pl = `<div class="xt-pl">Platform ${esc(platNo(plat))}</div>`;
+  const words = [x ? `Way out at the <b>${x}</b>` : '', d ? `Doors open on the <b>${d}</b>` : ''].filter(Boolean);
+  return `<div class="xt"><p class="db-splitat">${esc(name(crs))}</p><div class="db-divide"><b class="xt-h">Where to get off</b>
+    ${d === 'right' ? pl : ''}<div class="xt-tr" aria-hidden="true">${['front', 'middle', 'rear'].map((w) => `<i class="${x.includes(w) ? 'on' : ''}">${x.includes(w) ? 'Way out' : ''}</i>`).join('')}</div>${d === 'left' ? pl : ''}
+    <div class="db-ends"><span>◀ Front</span><span>Rear</span></div>
+    ${words.map((w) => `<p class="xt-w">${w}</p>`).join('')}</div></div>`;
 }
 /** The station a train calls at just before l.to (from its calling pattern), if we have it. */
 function prevCall(l) {
@@ -5323,6 +5382,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       await settle(); return api.page();
     },
     /** A wheel (hours, minutes) turned in the app. */
+    async pageDrop(path, to) { pageEl(path)?.dispatchEvent(new CustomEvent('rowdrop', { detail: to })); await settle(); return api.page(); },
     async pageScroll(path, y) { const e = pageEl(path); if (e) e.scrollTop = y; return null; },
     async pageKey(path, key) { const e = pageEl(path); if (!e) return null; e.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); await settle(); return api.page(); },
     pageBlur() { document.activeElement?.blur?.(); return true; },
@@ -5496,6 +5556,8 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
       if (e.dataset?.wheel) { o.whl = n(e.scrollTop); o.syh = n(e.scrollHeight); }
       if (e.dataset?.viablock) o.via = Number(e.dataset.viablock);
       if (e.dataset?.dragvia) o.drag = Number(e.dataset.dragvia);
+      if (e.dataset?.hwrow) o.via = 100 + Number(e.dataset.hwrow); // Customise home's rows: numbered apart from the stopovers
+      if (e.dataset?.hwn) o.drag = 100 + Number(e.dataset.hwn);
       if (e.parentElement?.classList.contains('jp-spin')) { o.spin = 1; delete o.rot; }
       const tag = e.tagName.toLowerCase();
       if (e.matches(CLICK) || e.onclick || e.onpointerdown) o.c = 1;

@@ -156,6 +156,10 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         @JavascriptInterface
         public boolean popups() { return true; }
 
+        /** Rows of a list (Customise home) can be dragged. */
+        @JavascriptInterface
+        public boolean dragList() { return true; }
+
         /** The site moved to a page (home, route, trips, map, settings, boards): the app shows the matching tab. */
         @JavascriptInterface
         public void page(String kind, String arg) { runOnUiThread(() -> app.trakz.journeys.ui.NativeShell.fromWeb(kind == null ? "" : kind, arg)); }
