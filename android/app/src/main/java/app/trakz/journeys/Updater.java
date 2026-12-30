@@ -1,7 +1,6 @@
 package app.trakz.journeys;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -45,12 +44,8 @@ public final class Updater {
                 if (!asked && p.getInt("snoozed", 0) == build && now - p.getLong("snoozedAt", 0) < SNOOZE) return;
                 a.runOnUiThread(() -> {
                     if (a.isFinishing()) return;
-                    new AlertDialog.Builder(a)
-                        .setTitle("Update available")
-                        .setMessage("Trakz build " + build + " is ready (you have build " + mine + "). It installs over this one and keeps your saved journeys.")
-                        .setPositiveButton("Download", (d, w) -> start(a, apk))
-                        .setNegativeButton("Later", (d, w) -> p.edit().putInt("snoozed", build).putLong("snoozedAt", System.currentTimeMillis()).apply())
-                        .show();
+                    app.trakz.journeys.ui.Updates.show(build, mine, () -> start(a, apk),
+                        () -> p.edit().putInt("snoozed", build).putLong("snoozedAt", System.currentTimeMillis()).apply());
                 });
             } catch (Exception e) {
                 if (asked) a.runOnUiThread(() -> toast(a, "Couldn't check for updates. Try again when you're online."));

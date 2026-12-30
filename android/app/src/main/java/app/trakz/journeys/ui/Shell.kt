@@ -177,6 +177,7 @@ private fun App(a: ComponentActivity, webRoot: View, web: WebView) {
             visible = !typing && !Nav.sheet && StationAsk.path == null, modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(tween(180)), exit = fadeOut(tween(120)),
         ) { BottomBar() }
+        UpdateSheet()
     }
 }
 

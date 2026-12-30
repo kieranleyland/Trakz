@@ -142,5 +142,6 @@ object Icons {
     val ferry = icon("ferry", "M4 14h16l-2.5 5h-11zM7 14V9h10v5M10 9V6h4v3M2 21c2 1 4 1 5 0 1 1 3 1 5 0 1 1 3 1 5 0 1 1 3 1 5 0")
     val metro = icon("metro", "M5 19V5l7 8 7-8v14")
     val car = icon("car", "M6 5h12a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z", "M3 11h18M8 5v6M16 5v6", circle(8f, 19.5f, 1.5f), circle(16f, 19.5f, 1.5f))
+    val download = icon("download", "M12 4v11M7 10.5l5 5 5-5M5 20h14")
     val open = icon("open", "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5")
 }
