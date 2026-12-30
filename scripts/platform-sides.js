@@ -73,7 +73,8 @@ if (process.env.OSM_FILE) {
     if (!c.some(([a, b]) => cells.has(`${Math.floor(b * 100)},${Math.floor(a * 60)}`))) continue;
     // osmium's area ids are twice the way's
     const [, t, id] = /^([nwa])(\d+)$/.exec(x.id) || [];
-    if (!t) continue;
+    // Points on the ways come along with them: only lifts count
+    if (!t || (t === 'n' && x.properties.highway !== 'elevator')) continue;
     const key = t === 'n' ? `node${id}` : `way${t === 'a' ? Math.floor(id / 2) : id}`;
     seen.set(key, t === 'n' ? { type: 'node', id, tags: x.properties, lat: c[0][1], lon: c[0][0] } : { type: 'way', id: key.slice(3), tags: x.properties, geometry: c.map(([lon, lat]) => ({ lat, lon })) });
   }
