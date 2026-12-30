@@ -49,6 +49,7 @@ export function openWhen(o) {
     const nm = view.m === 11 ? [view.y + 1, 0] : [view.y, view.m + 1];
     const canPrev = !min || wallDate(Date.UTC(view.y, view.m, 1) - DAY + 12 * 3_600_000) >= min;
     const canNext = !max || wallDate(Date.UTC(...nm, 1) + 12 * 3_600_000) <= max;
+    if (back.firstElementChild) back.classList.add('up'); // already open: redrawn without sliding in again
     back.innerHTML = `<div class="wd" role="dialog" aria-modal="true" aria-labelledby="wd-title">
       <div class="wd-head"><h2 id="wd-title">${esc(title)}</h2><button type="button" class="wd-x" data-wd="close" aria-label="Close (keeps changes)" title="Close">${X}</button></div>
       ${modes ? `<div class="wd-seg" role="group" aria-label="Departure or arrival">${modes.map(([k, l]) => `<button type="button" data-wdmode="${k}" aria-pressed="${s.mode === k}">${esc(l)}</button>`).join('')}</div>` : ''}

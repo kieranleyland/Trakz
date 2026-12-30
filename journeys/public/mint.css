@@ -1050,3 +1050,12 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .xt-tr i.on { back
 html[data-design="lists"][data-theme][data-theme][data-theme] .xt-pl { background:#2F3936;color:#C5CFCB }
 html[data-design="lists"][data-theme][data-theme][data-theme] .xt .db-ends { color:#A9B5B0 }
 html[data-design="lists"][data-theme][data-theme][data-theme] .jl .xt { padding:8px 0 0 }
+
+/* A chosen option's dot grows in */
+.tt-opt[aria-checked="true"] i::after { animation:tt-dot .18s cubic-bezier(.2,.8,.2,1) }
+@keyframes tt-dot { from{transform:var(--m1,scale(.2))} }
+.tt-note[hidden] { display:none }
+.wd-back.up > * { animation:none }
+html[data-design="lists"][data-theme][data-theme][data-theme] .wd-back:not(.op-pop) .wd { border-radius:28px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .tt-opt { border-radius:16px }
+@media (hover: none) { html[data-design="lists"][data-theme][data-theme][data-theme] .tt-opt:hover { background:none } }

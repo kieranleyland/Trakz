@@ -2400,6 +2400,7 @@ function listHtml() {
     const HALF = 30 * 60_000;
     for (const j of ok) if (ok.some((k) => k.changes < j.changes && Math.abs(k.depW - j.depW) <= HALF && k.arrW <= j.arrW + HALF)) hide.add(j);
   }
+  for (const j of hide) if (j.mine) hide.delete(j); // a longer change you asked for
   route.rows.forEach((j, i) => {
     if (!showable(j) || hide.has(j)) return;
     const d = wallDate(j.depW);
@@ -4893,7 +4894,8 @@ function moreTime(j, k, kOut = k + 1) {
   let note = '';
   const PIN_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>';
   const CLOCK_I = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
-  const draw = () => {
+  // Built once: what you choose changes in place, so the pop-up doesn't slide in again
+  const build = () => {
     back.innerHTML = `<div class="wd tt" role="dialog" aria-modal="true" aria-labelledby="tt-title">
       <div class="wd-head"><h2 id="tt-title">Increase transfer time</h2><button type="button" class="wd-x" data-tt="cancel" aria-label="Close" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       <p class="tt-line">${PIN_I}${esc(name(at))}${out !== at ? ` → ${esc(name(out))}` : ''}</p>
@@ -4901,9 +4903,15 @@ function moreTime(j, k, kOut = k + 1) {
       <div class="tt-opts" role="radiogroup" aria-label="How to get more time">
         ${[['earlier', 'Earlier arrival at stop'], ['later', 'Later departure from stop']].map(([v, t]) => `<button type="button" role="radio" class="tt-opt" data-ttpick="${v}" aria-checked="${pick === v}"><i aria-hidden="true"></i>${t}</button>`).join('')}
       </div>
-      ${note ? `<p class="tt-note" role="status">${esc(note)}</p>` : ''}
-      <div class="tt-btns"><button type="button" class="wd-now" data-tt="cancel">Cancel</button><button type="button" class="wd-accept tt-ok" data-tt="ok" ${busy ? 'disabled' : ''}>${busy ? 'Searching…' : 'Accept'}</button></div>
+      <p class="tt-note" role="status" hidden></p>
+      <div class="tt-btns"><button type="button" class="wd-now" data-tt="cancel">Cancel</button><button type="button" class="wd-accept tt-ok" data-tt="ok">Accept</button></div>
     </div>`;
+  };
+  const draw = () => {
+    back.querySelectorAll('[data-ttpick]').forEach((x) => x.setAttribute('aria-checked', x.dataset.ttpick === pick));
+    const n = back.querySelector('.tt-note'), ok = back.querySelector('[data-tt="ok"]');
+    n.textContent = note; n.hidden = !note;
+    ok.disabled = busy; ok.textContent = busy ? 'Searching…' : 'Accept';
   };
   const close = () => { document.removeEventListener('keydown', onKey, true); back.remove(); };
   const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
@@ -4920,7 +4928,10 @@ function moreTime(j, k, kOut = k + 1) {
     busy = false;
     if (!found) { note = pick === 'later' ? `No later connection on from ${name(out)} found.` : `No earlier arrival at ${name(at)} found.`; draw(); return; }
     close();
-    if (!route.rows.some((x) => tripKey(x) === tripKey(found))) route.rows = [...route.rows, found].sort((p, q) => p.depW - q.depW || p.arrW - q.arrW);
+    // In the list it takes the old one's place, and stays there: chosen for its longer change, it's rarely among the fastest
+    const inList = route.rows.some((x) => tripKey(x) === tripKey(j));
+    const mine = { ...(route.rows.find((x) => tripKey(x) === tripKey(found)) || found), mine: inList };
+    route.rows = [...route.rows.filter((x) => ![tripKey(j), tripKey(found)].includes(tripKey(x))), mine].sort((p, q) => p.depW - q.depW || p.arrW - q.arrW);
     // The new connection in place of the old one, at the same place on the page
     const y = window.scrollY;
     route.detail = tripKey(found);
@@ -4931,7 +4942,7 @@ function moreTime(j, k, kOut = k + 1) {
     refreshLive().then(() => { const y2 = window.scrollY; render(); window.scrollTo(0, y2); }).catch(() => {});
     loadTfl(found);
   });
-  draw();
+  build();
   document.body.append(back);
   back.querySelector('[data-tt="ok"]')?.focus();
 }

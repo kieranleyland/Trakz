@@ -857,6 +857,7 @@ function openFilter() {
   const allModes = () => mkeys.every((k) => f.modes[k]);
   const anySet = () => f.before || f.after || f.op || !allModes() || SHOW.some(([k]) => f.show[k]);
   const draw = () => {
+    if (back.firstElementChild) back.classList.add('up'); // already open: redrawn without sliding in again
     back.innerHTML = asPage
       ? `<header class="wp-head">
           <h2 id="bf-title">Filter</h2>
