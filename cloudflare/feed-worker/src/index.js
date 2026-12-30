@@ -11,7 +11,7 @@ import { berthNumber } from '../../../src/signalberths.js';
 import { TrustBook, ukWallNow } from '../../../src/trust.js';
 import { TrustHistory } from '../../../src/trusthist.js';
 import { KafkaLite } from '../../../src/kafka-lite.js';
-import { ConsistBook, parseConsist } from '../../../src/consist.js';
+import { ConsistBook, eachStored, parseConsist } from '../../../src/consist.js';
 import { gate, settle } from '../../../src/fairuse.js';
 import { LearnedStore } from './learned-store.js';
 
@@ -34,6 +34,8 @@ const INDEX_REFRESH_MS = 24 * 3600_000;
 const CONSIST_MS = 60_000;
 const CONSIST_BUDGET_MS = 20_000;
 const CONSIST_MAX_RECORDS = 2_000;
+// Consists are kept for yesterday's trains and later (and the day before's until 06:00)
+const consistFrom = () => new Date(Date.now() - 30 * 3600_000).toISOString().slice(0, 10);
 
 export class TrakzHub extends DurableObject {
   constructor(ctx, env) {
@@ -111,10 +113,10 @@ export class TrakzHub extends DurableObject {
         console.warn('[hub] restoring snapshot failed:', err.message);
       }
       try {
-        const cs = await ctx.storage.list({ prefix: 'cs:' }); // one train per key (older saves)
-        for (const r of cs.values()) this.consist.add(r);
-        const csb = await ctx.storage.list({ prefix: 'csb:' }); // many trains per key
-        for (const list of csb.values()) for (const r of list) this.consist.add(r);
+        const from = consistFrom();
+        const keep = (rec) => { const x = typeof rec === 'string' ? JSON.parse(rec) : rec; if (x?.d >= from) this.consist.add(x); };
+        await eachStored(ctx.storage, 'cs:', (k, rec) => keep(rec), 200); // one train per key (older saves)
+        await eachStored(ctx.storage, 'csb:', (k, list) => list.forEach(keep)); // many trains per key
         const off = await ctx.storage.get('cs-offsets');
         if (off) this.consistOffsets = Object.fromEntries(Object.entries(off).map(([p, o]) => [p, BigInt(o)]));
         console.log(`[hub] restored ${this.consist.trains.size} train consists`);
@@ -250,16 +252,22 @@ export class TrakzHub extends DurableObject {
   /** All consists in a few large values (written with the TRUST records, not per train per minute). */
   async persistConsist() {
     try {
-      const recs = [...this.consist.trains.values()];
+      const texts = [...this.consist.trains.values()];
       const CHUNK = 500;
-      const entries = {};
-      for (let i = 0; i * CHUNK < recs.length; i++) entries[`csb:${i}`] = recs.slice(i * CHUNK, (i + 1) * CHUNK);
-      entries['cs-offsets'] = Object.fromEntries(Object.entries(this.consistOffsets || {}).map(([p, o]) => [p, String(o)]));
-      const old = await this.ctx.storage.list({ prefix: 'cs' });
-      const stale = [...old.keys()].filter((k) => !(k in entries));
-      const list = Object.entries(entries);
-      for (let i = 0; i < list.length; i += 100) await this.ctx.storage.put(Object.fromEntries(list.slice(i, i + 100)));
+      const names = new Set();
+      for (let i = 0; i * CHUNK < texts.length; i += 10) {
+        const entries = {};
+        for (let c = i; c < i + 10 && c * CHUNK < texts.length; c++) entries[`csb:${c}`] = texts.slice(c * CHUNK, (c + 1) * CHUNK);
+        Object.keys(entries).forEach((k) => names.add(k));
+        await this.ctx.storage.put(entries, { noCache: true });
+      }
+      await this.ctx.storage.put('cs-offsets', Object.fromEntries(Object.entries(this.consistOffsets || {}).map(([p, o]) => [p, String(o)])));
+      // Values left over from a longer save, and (once) the older one-train-per-key saves
+      const stale = [];
+      await eachStored(this.ctx.storage, 'csb:', (k) => { if (!names.has(k)) stale.push(k); });
+      if (!this.consistTidied) await eachStored(this.ctx.storage, 'cs:', (k) => { stale.push(k); }, 200);
       for (let i = 0; i < stale.length; i += 128) await this.ctx.storage.delete(stale.slice(i, i + 128));
+      this.consistTidied = true;
     } catch (err) {
       console.warn('[hub] saving consists failed:', err.message);
     }
@@ -321,8 +329,13 @@ export class TrakzHub extends DurableObject {
     const hostname = this.env.NR_STOMP_HOST || 'publicdatafeeds.networkrail.co.uk';
     const port = Number(this.env.NR_STOMP_PORT) || 61618;
     // The wait before the next try is kept across rotations, so a refused login isn't retried every few seconds
-    this.backoff ??= {};
-    this.nextTry ??= {};
+    // and across restarts: a hub that keeps restarting would otherwise log in every minute and never be let back in
+    if (!this.backoff) {
+      this.backoff = {};
+      this.nextTry = {};
+      this.waitLoaded = this.ctx.storage.get('nr-wait').then((w) => { if (w) { Object.assign(this.backoff, w.backoff); Object.assign(this.nextTry, w.nextTry); this.waitSaved = true; } }).catch(() => {});
+    }
+    await this.waitLoaded;
     if (feed === 'trust') await new Promise((r) => setTimeout(r, 5_000)); // not both logins at the same moment
     while (this.running && gen === this.gen && !signal.aborted) {
       const wait = (this.nextTry[feed] || 0) - Date.now();
@@ -343,6 +356,8 @@ export class TrakzHub extends DurableObject {
           clientId: `trakz-cf-${feed}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
           onConnected: () => {
             this.backoff[feed] = 0;
+            this.nextTry[feed] = 0;
+            this.saveWait();
             this.setStatus(feed, 'connected', destination);
           },
           onMessage: (body) => {
@@ -363,7 +378,17 @@ export class TrakzHub extends DurableObject {
       }
       this.backoff[feed] = Math.min(Math.max((this.backoff[feed] || 0) * 2, 2_000), 15 * 60_000);
       this.nextTry[feed] = Date.now() + this.backoff[feed];
+      this.saveWait();
     }
+  }
+
+  /** Keep long waits between logins in storage (nothing is written while the feeds connect normally). */
+  saveWait() {
+    const long = Object.values(this.backoff).some((ms) => ms >= 60_000);
+    if (!long && !this.waitSaved) return;
+    this.waitSaved = long;
+    const done = long ? this.ctx.storage.put('nr-wait', { backoff: this.backoff, nextTry: this.nextTry }) : this.ctx.storage.delete('nr-wait');
+    done.catch((err) => console.warn('[hub] saving the login wait failed:', err.message));
   }
 
   broadcast() {
@@ -445,7 +470,7 @@ export class TrakzHub extends DurableObject {
       }
       this.consistOffsets = offsets;
       // Saved to storage with the TRUST records (persistConsist). Keep yesterday's and later (past midnight)
-      this.consist.prune(new Date(Date.now() - 36 * 3600_000).toISOString().slice(0, 10));
+      this.consist.prune(consistFrom());
       this.setStatus('consist', 'ok', `${read} messages read, ${changed.size} trains updated, ${skipped} not understood, ${lag ?? '?'} waiting`);
     } catch (err) {
       this.setStatus('consist', 'error', `${err.message} (after: ${step})`);

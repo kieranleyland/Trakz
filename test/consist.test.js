@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseConsist, ConsistBook, fleetClass } from '../src/consist.js';
+import { parseConsist, ConsistBook, eachStored, fleetClass } from '../src/consist.js';
 
 const loc = (name, tpl) => `<${name}><CountryCodeISO>GB</CountryCodeISO><LocationPrimaryCode>1</LocationPrimaryCode><LocationSubsidiaryIdentification><LocationSubsidiaryCode n1:LocationSubsidiaryTypeCode="0">${tpl}</LocationSubsidiaryCode><AllocationCompany>0070</AllocationCompany></LocationSubsidiaryIdentification></${name}>`;
 const veh = (id, seats) => `<Vehicle><VehicleId>${id}</VehicleId><ResourcePosition>1</ResourcePosition><NumberOfSeats>${seats}</NumberOfSeats></Vehicle>`;
@@ -42,4 +42,24 @@ test('book: the first allocation is the plan, kept when a shorter train replaces
   const r = b.get('P86845@2026-12-11');
   assert.equal(r.segs[0].u[0][0], '170501');
   assert.deepEqual(r.p, { 'A|B': 3 });
+});
+
+test('book: saved records (object or text) keep their plan; paged storage walk sees every value', async () => {
+  const b = new ConsistBook();
+  b.add(parseConsist(msg('2026-12-11T08:00:00', alloc(1, 1, 'A', 'B', '10:00', '11:00', '170101', 3))));
+  b.add(parseConsist(msg('2026-12-11T09:00:00', alloc(1, 1, 'A', 'B', '10:00', '11:00', '170102', 2))));
+  const [text] = b.trains.values();
+  assert.equal(typeof text, 'string');
+  for (const saved of [text, JSON.parse(text)]) {
+    const c = new ConsistBook();
+    c.add(saved);
+    assert.deepEqual(c.get('P86845@2026-12-11').p, { 'A|B': 3 });
+    c.prune('2026-12-12');
+    assert.deepEqual(c.lookup(['unit:170102', 'P86845@2026-12-11']), {});
+  }
+  const all = new Map(Array.from({ length: 25 }, (_, i) => [`csb:${String(i).padStart(2, '0')}`, i]));
+  const storage = { list: async ({ prefix, limit, startAfter }) => new Map([...all].filter(([k]) => k.startsWith(prefix) && (!startAfter || k > startAfter)).slice(0, limit)) };
+  const seen = [];
+  await eachStored(storage, 'csb:', (k, v) => { seen.push(v); });
+  assert.deepEqual(seen, [...all.values()]);
 });
