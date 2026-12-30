@@ -2758,7 +2758,6 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
     <div class="jl-btns"><button class="db-outline jl-info" data-info="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.5"/></svg><span>Journey information</span></button>${liveMapOk(j, l, lv) ? `<button class="db-outline jl-info jl-map" data-livemap="${k}">${ICON.map}<span>Live map</span></button>` : ''}</div>
     ${facilitiesHtml(svc)}
     ${split ? `<div class="db-splitpanel">${split}</div>` : splitPanel(j, k)}
-    ${door}
     ${(lv.notices || []).filter((n) => n.text !== msg).map((n) => `<button class="db-msg" data-info="${k}"><span class="db-ic">${ICON.alert}</span><span>${esc(n.text)}</span><span class="db-chev">›</span></button>`).join('')}
     ${msg ? `<button class="db-msg x-note ${note.red ? '' : 'warn'}" data-info="${k}"><span class="x-ni" aria-hidden="true">!</span><span>${esc(msg)}</span><span class="db-chev">›</span></button>` : ''}
     <div class="jl-list">
@@ -2777,6 +2776,7 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
     ${open && svc ? `<div class="jl-in">${stopRows(stops, undefined, midX, ents)}</div>` : ''}
     ${dbStop(l.to, dbTime(l.arr.arrW, lv.arr, lv.arr !== null, false), l.arr.plat, { last: lastLeg, x: lv.arrX || allX, note: `<span class="jl-you">${lastLeg ? 'Your stop' : 'Get off here'}</span>` })}
     </div>
+    ${door}
   </section>`;
 }
 
@@ -3270,7 +3270,7 @@ function exitCard(crs, plat, prev) {
   const d = doorWord(crs, plat, prev), x = exitWord(crs, plat, prev);
   if (!d && !x) return '';
   const pl = `<div class="xt-pl">Platform ${esc(platNo(plat))}</div>`;
-  return `<div class="xt"><p class="db-splitat">${esc(name(crs))}</p><div class="db-divide"><b class="xt-h"><span>Where to Alight</span><svg viewBox="0 0 24 24" role="img" aria-label="Experimental"><title>Experimental</title><path d="M9 3h6M10 3v6.5L4.8 18a2 2 0 0 0 1.7 3h11a2 2 0 0 0 1.7-3L14 9.5V3M7.5 15h9"/></svg></b>${d ? `<p class="xt-d">Doors open on the <b>${d}</b></p>` : ''}${x ? `<p class="xt-d">Way out at the <b>${x}</b></p>` : ''}
+  return `<div class="xt"><div class="db-divide"><b class="xt-h"><span>Where to Alight</span><svg viewBox="0 0 24 24" role="img" aria-label="Experimental"><title>Experimental</title><path d="M9 3h6M10 3v6.5L4.8 18a2 2 0 0 0 1.7 3h11a2 2 0 0 0 1.7-3L14 9.5V3M7.5 15h9"/></svg></b>${d ? `<p class="xt-d">Doors open on the <b>${d}</b></p>` : ''}${x ? `<p class="xt-d">Way out at the <b>${x}</b></p>` : ''}
     ${d === 'right' ? pl : ''}<div class="xt-tr" aria-hidden="true">${['front', 'middle', 'rear'].map((w) => `<i class="${x.includes(w) ? 'on' : ''}">${x.includes(w) ? w[0].toUpperCase() + w.slice(1) : ''}</i>`).join('')}</div>${d === 'left' ? pl : ''}
     <div class="db-ends"><span>◀ Front</span><span>Rear</span></div>
     </div></div>`;
