@@ -2241,8 +2241,8 @@ function settingsHtml() {
     <section class="xs">
     <div class="jp-watch"><b>Headcodes</b><span>The code each train runs under, like 1T22, beside its operator and in its title.</span>
       <div class="st-modes" role="radiogroup" aria-label="Headcodes">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${codesOn() === v}" data-codes-pick="${v}">${label}</button>`).join('')}</div></div>
-    <div class="jp-watch"><b>Where to get off</b><span>Which side the doors open, and whether the way out is at the front, middle or rear of the train, at the stop you get off. Shown on its own card in a journey, at most stations. Worked out from OpenStreetMap, so it can be wrong: check the signs.</span>
-      <div class="st-modes" role="radiogroup" aria-label="Where to get off">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${exitOn() === v}" data-exit-pick="${v}">${label}</button>`).join('')}</div></div>
+    <div class="jp-watch"><b>Where to alight</b><span>Which side the doors open, and whether the way out is at the front, middle or rear of the train, at the stop you get off. Shown on its own card in a journey, at most stations. Worked out from OpenStreetMap, so it can be wrong: check the signs.</span>
+      <div class="st-modes" role="radiogroup" aria-label="Where to alight">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${exitOn() === v}" data-exit-pick="${v}">${label}</button>`).join('')}</div></div>
     <div class="jp-watch"><b>Highlight the rail network</b><span>Every railway line picked out on the maps, so it's clear where the tracks go.</span>
       <div class="st-modes" role="radiogroup" aria-label="Highlight the rail network">${[[false, 'Off'], [true, 'On']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${railNetOn() === v}" data-railnet-pick="${v}">${label}</button>`).join('')}</div></div>
     <div class="jp-watch"><b>Delay Repay</b><span>On a saved journey arriving late, a button to the train company's Delay Repay page with what it pays for the delay. Check the claim on their site.</span>
@@ -3270,11 +3270,10 @@ function exitCard(crs, plat, prev) {
   const d = doorWord(crs, plat, prev), x = exitWord(crs, plat, prev);
   if (!d && !x) return '';
   const pl = `<div class="xt-pl">Platform ${esc(platNo(plat))}</div>`;
-  const words = [x ? `Way out at the <b>${x}</b>` : '', d ? `Doors open on the <b>${d}</b>` : ''].filter(Boolean);
-  return `<div class="xt"><p class="db-splitat">${esc(name(crs))}</p><div class="db-divide"><b class="xt-h">Where to get off</b>
-    ${d === 'right' ? pl : ''}<div class="xt-tr" aria-hidden="true">${['front', 'middle', 'rear'].map((w) => `<i class="${x.includes(w) ? 'on' : ''}">${x.includes(w) ? 'Way out' : ''}</i>`).join('')}</div>${d === 'left' ? pl : ''}
+  return `<div class="xt"><p class="db-splitat">${esc(name(crs))}</p><div class="db-divide"><b class="xt-h">Where to Alight (Experimental)</b>${d ? `<p class="xt-d">Doors open on the ${d}</p>` : ''}
+    ${d === 'right' ? pl : ''}<div class="xt-tr" aria-hidden="true">${['front', 'middle', 'rear'].map((w) => `<i class="${x.includes(w) ? 'on' : ''}">${x.includes(w) ? w[0].toUpperCase() + w.slice(1) : ''}</i>`).join('')}</div>${d === 'left' ? pl : ''}
     <div class="db-ends"><span>◀ Front</span><span>Rear</span></div>
-    ${words.map((w) => `<p class="xt-w">${w}</p>`).join('')}</div></div>`;
+    ${x ? `<p class="xt-w">Way out at the <b>${x}</b></p>` : ''}</div></div>`;
 }
 /** The station a train calls at just before l.to (from its calling pattern), if we have it. */
 function prevCall(l) {
