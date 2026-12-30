@@ -1093,3 +1093,5 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .page .jd-note.x-n
 html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li:not(.cap):has(>.db-stopnote)>.db-times { grid-row:1/span 2!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li:not(.cap):has(>.db-stopnote)>.db-cpl { margin:-2px 0!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li:not(.cap)>.db-stopnote, html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li:not(.cap)>.db-stopnote.bad.bad.bad { margin:10px 0 2px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-legs .jl .db-istop.x>.db-ipl { margin:-2px 0!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-legs .jl .db-stop>.db-stopnote.bad.bad.bad { margin-top:11px!important }
