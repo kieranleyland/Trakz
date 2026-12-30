@@ -953,7 +953,7 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .op-sheet { border
 html[data-design="lists"][data-theme][data-theme][data-theme] .op-sheet .op-confirm { border-radius:999px!important }
 @media (min-width: 1000px) { html[data-design="lists"][data-theme][data-theme][data-theme] .op-sheet { left:50%;right:auto;top:50%;bottom:auto;width:min(400px,calc(100vw - 48px));translate:-50% -50%;border-radius:28px;padding:20px 24px 24px;box-sizing:border-box } }
 /* "2 stops · 14m": a box you can see is a button, its words still in line with the stops */
-html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl .jl-stops { width:auto!important;height:36px!important;padding:0 14px!important;margin:6px 0 6px 96px!important;background:var(--soft)!important;border-radius:999px!important;color:var(--k)!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl .jl-stops { width:auto!important;height:36px!important;padding:0 12.5px!important;margin:6px 0 6px 96px!important;background:none!important;border:1.5px solid color-mix(in srgb,var(--mu) 45%,transparent)!important;box-sizing:border-box;border-radius:999px!important;color:var(--k)!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .op-confirm { color:var(--inv)!important }
 /* Where a train divides: a rounded box like every other */
 html[data-design="lists"][data-theme][data-theme][data-theme] .db-divide { border-left:0!important;border-radius:20px!important;padding:14px 16px!important }
