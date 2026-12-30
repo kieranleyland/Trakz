@@ -2556,6 +2556,7 @@ function rideHtml(s, key, last) {
       <div class="jl-titles"><p class="jl-title">${esc(s.lineId ? `${s.label} line` : s.op || modeName(s.mode))}${s.head ? ` to ${esc(s.head)}` : ''}</p></div>
     </div>
     ${msgs.map((m) => `<p class="db-msg static"><span class="db-ic">${ICON.alert}</span><span>${esc(m)}</span></p>`).join('')}
+    <div class="jl-list">
     ${plainStop(s.from, dbTime(s.depW, s.late, s.late !== null && s.late !== undefined, false), s.plat, { first: true })}
     <div class="db-ride">
       <div class="db-tc db-dur"></div>
@@ -2568,6 +2569,7 @@ function rideHtml(s, key, last) {
     </div>
     ${open ? `<div class="jl-in">${stopRows((s.via || []).slice(0, Math.max(0, (n || 1) - 1)).map(([nm, at]) => ({ name: nm, arrW: at, depW: null })), c)}</div>` : ''}
     ${plainStop(s.to, dbTime(s.arrW, s.arrLate ?? null, s.arrLate !== null && s.arrLate !== undefined, false), '', { last })}
+    </div>
   </section>`;
   }
   return `<section class="db-leg ride-link" data-credit="${s.lineId ? 'tfl' : 'transitous'}">
@@ -2705,6 +2707,7 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
     ${split ? `<div class="db-splitpanel">${split}</div>` : splitPanel(j, k)}
     ${(lv.notices || []).filter((n) => n.text !== msg).map((n) => `<button class="db-msg" data-info="${k}"><span class="db-ic">${ICON.alert}</span><span>${esc(n.text)}</span><span class="db-chev">›</span></button>`).join('')}
     ${msg ? `<button class="db-msg x-note ${note.red ? '' : 'warn'}" data-info="${k}"><span class="x-ni" aria-hidden="true">!</span><span>${esc(msg)}</span><span class="db-chev">›</span></button>` : ''}
+    <div class="jl-list">
     ${dbStop(l.from, dbTime(l.dep.depW, lv.dep, lv.known, lv.x), lv.plat, { changed: lv.platChanged, first: true, x: lv.depX || allX, note: '<span class="jl-you">Get on here</span>' })}
     <div class="db-ride">
       <div class="db-tc db-dur"></div>
@@ -2719,6 +2722,7 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
     </div>
     ${open && svc ? `<div class="jl-in">${stopRows(stops, undefined, midX, ents)}</div>` : ''}
     ${dbStop(l.to, dbTime(l.arr.arrW, lv.arr, lv.arr !== null, false), l.arr.plat, { last: lastLeg, x: lv.arrX || allX, note: `<span class="jl-you">${lastLeg ? 'Your stop' : 'Get off here'}</span>${door ? ` ${door}` : ''}` })}
+    </div>
   </section>`;
 }
 
