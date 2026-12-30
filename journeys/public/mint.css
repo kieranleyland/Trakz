@@ -999,3 +999,5 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl .jl-l
 html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl .jl-list :is(.jl-in>.db-istop,.jl-in+.db-stop)::before, html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li:not(.cap)+li:not(.cap):not(.on):not(.off)::before { content:''!important;display:block!important;position:absolute!important;left:14px!important;right:14px!important;top:0!important;bottom:auto!important;width:auto!important;height:1px!important;margin:0!important;border:0!important;border-radius:0!important;transform:none!important;background:var(--bln,var(--ln))!important;opacity:1!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li:is(.on,.off)+li:not(.cap):not(.on):not(.off)::before { display:none!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .jl-door { display:block;margin-top:4px;font:500 13px/18px var(--font);color:var(--mu) }
+/* Both times level at the top; a long station name grows downwards */
+html[data-design="lists"][data-theme][data-theme][data-theme] .jh { align-items:start!important }
