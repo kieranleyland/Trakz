@@ -6,9 +6,10 @@ import { route as railRoute } from './rail.js';
 import { esc } from './util.js';
 
 // Mapbox, as Trakz uses, with Trakz's public token (from /data/map.json); MapLibre with OpenFreeMap when there is none
+// (the live map's own copies on this site: some networks block outside script hosts)
 const LIBS = {
-  mapbox: { url: 'https://unpkg.com/mapbox-gl@3.33.0/dist/mapbox-gl', global: 'mapboxgl' },
-  maplibre: { url: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl', global: 'maplibregl' },
+  mapbox: { url: '/map/vendor/mapbox-gl/mapbox-gl', global: 'mapboxgl' },
+  maplibre: { url: '/map/vendor/maplibre-gl/maplibre-gl', global: 'maplibregl' },
 };
 let STYLES = {
   light: 'https://tiles.openfreemap.org/styles/liberty',

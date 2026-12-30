@@ -55,10 +55,10 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .lx-legs,
 html[data-design="lists"][data-theme][data-theme][data-theme] .jd-bars { height:26px }
 html[data-design="lists"][data-theme][data-theme][data-theme] .lx-gap,
 html[data-design="lists"][data-theme][data-theme][data-theme] .jd-chg { height:26px;background:radial-gradient(circle,#A8B4AE 2px,transparent 2.4px) center/7px 7px repeat-x!important }
-html[data-design="lists"][data-theme][data-theme][data-theme] .lx-legs>:nth-child(3),
-html[data-design="lists"][data-theme][data-theme][data-theme] .jd-bars>:nth-child(3) { background:#1AD3B1!important;color:#062A22!important }
-html[data-design="lists"][data-theme][data-theme][data-theme] .lx-legs>:nth-child(5),
-html[data-design="lists"][data-theme][data-theme][data-theme] .jd-bars>:nth-child(5) { background:#CFDBFF!important;color:#1B2C66!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .lx-legs>.cx-b:not(.line):nth-child(3),
+html[data-design="lists"][data-theme][data-theme][data-theme] .jd-bars>.jd-bar:not(.line):nth-child(3) { background:#1AD3B1!important;color:#062A22!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .lx-legs>.cx-b:not(.line):nth-child(5),
+html[data-design="lists"][data-theme][data-theme][data-theme] .jd-bars>.jd-bar:not(.line):nth-child(5) { background:#CFDBFF!important;color:#1B2C66!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] li.conn.cx.sel { outline:0!important;background:var(--pan);color:var(--panink);--md-on-surface:var(--panink);--md-on-surface-variant:#A9B5B0;--sub2:#A9B5B0;--ok:#1AD3B1;--plat:#2F3936;--plat-ink:#fff }
 html[data-design="lists"][data-theme][data-theme][data-theme] li.conn.cx.sel .lx-top b,
 html[data-design="lists"][data-theme][data-theme][data-theme] li.conn.cx.sel .lx-dash { color:var(--panink) }
@@ -468,14 +468,10 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .db-alert::before 
 html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs { padding:0 12px!important;margin:0!important;display:grid!important;gap:12px!important;grid-template-columns:minmax(0,1fr)!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs>* { margin:0!important;width:auto!important;max-width:none!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] section.db-leg.jl { position:relative;padding:8px!important;border-radius:28px!important;background:var(--c)!important }
-html[data-design="lists"][data-theme][data-theme][data-theme] .jl .jl-head { display:flex!important;align-items:center;gap:12px;padding:12px 60px 12px 10px!important;margin:0!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jl .jl-head { display:flex!important;align-items:center;gap:12px;padding:12px 10px!important;margin:0!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .jl .jl-badge { align-self:center;height:30px!important;padding:0 11px!important;display:grid!important;place-items:center;font-size:13px!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .jl .jl-title { font:700 17px/22px var(--font)!important;letter-spacing:-.02em }
 html[data-design="lists"][data-theme][data-theme][data-theme] .jl .jl-to { font:500 14px/19px var(--font)!important;color:var(--mu)!important }
-html[data-design="lists"][data-theme][data-theme][data-theme] .jl .jl-btns { position:absolute!important;top:16px;right:14px;margin:0!important;padding:0!important }
-html[data-design="lists"][data-theme][data-theme][data-theme] .jl .jl-btns .jl-info { width:42px!important;height:42px!important;min-width:0!important;padding:0!important;display:grid!important;place-items:center;border-radius:50%!important;gap:0!important }
-html[data-design="lists"][data-theme][data-theme][data-theme] .jl .jl-info span { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%) }
-html[data-design="lists"][data-theme][data-theme][data-theme] .jl .jl-info svg { width:21px!important;height:21px!important;margin:0!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .jl .db-fac { display:flex!important;flex-wrap:wrap;gap:6px!important;margin:0!important;padding:0 10px 12px!important;list-style:none }
 html[data-design="lists"][data-theme][data-theme][data-theme] .jl .db-fac li { display:flex!important;align-items:center;gap:6px;height:28px;padding:0 10px!important;border-radius:999px;background:var(--soft);font:600 12.5px/16px var(--font)!important;color:var(--k)!important;margin:0!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .jl .db-fac svg { width:16px!important;height:16px!important }
@@ -629,9 +625,6 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .jh i + small { te
 html[data-design="lists"][data-theme][data-theme][data-theme] .jh .db-t b { font: 750 34px/38px Inter, sans-serif; letter-spacing: -.045em; color: #fff; }
 html[data-design="lists"][data-theme][data-theme][data-theme] .jh .db-t em { display: block; margin: 0; padding: 0; font: 650 15px/20px Inter, sans-serif; letter-spacing: -.01em; }
 html[data-design="lists"][data-theme][data-theme][data-theme] .jh .db-t em.ok { color: #1AD3B1; }
-html[data-design="lists"][data-theme][data-theme][data-theme] .jl .jl-btns { display: flex !important; gap: 8px; }
-html[data-design="lists"][data-theme][data-theme][data-theme] .jl:has(.jl-map) .jl-head { padding-right: 112px !important; }
-html[data-design="lists"][data-theme][data-theme][data-theme] .jl .jl-btns .jl-map { background: #1AD3B1 !important; color: #062A22 !important; }
 
 /* A train's page: Map and Save */
 @media (max-width: 999px) {
@@ -910,3 +903,52 @@ html[data-design="lists"][data-theme][data-theme][data-theme] :is(.wd-day,.wp-da
 html[data-design="lists"][data-theme][data-theme][data-theme] .wd-seg, html[data-design="lists"][data-theme][data-theme][data-theme] .wd-seg > * { border-radius:999px!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] body.go .jp-top .bd-titlebar { animation:none!important }
 .go .jp-top .jw { animation:sk-s .45s cubic-bezier(.2,.9,.25,1) calc(0ms - var(--el,0ms)) both }
+/* Walks in a journey's bar: only the figure; the bars shrink to fit the card */
+html[data-design="lists"][data-theme][data-theme][data-theme] .cx-walk { background:none!important;border-radius:0;color:inherit!important;flex:none;width:18px;height:26px;display:grid;place-items:center }
+html[data-design="lists"][data-theme][data-theme][data-theme] .cx-walk svg { width:18px;height:18px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .lx-legs { width:100%;min-width:0;overflow:hidden }
+html[data-design="lists"][data-theme][data-theme][data-theme] .lx-legs>.cx-b { flex-shrink:1;min-width:26px;padding-left:7px;padding-right:7px;box-sizing:border-box;justify-content:safe center }
+html[data-design="lists"][data-theme][data-theme][data-theme] .lx-legs>.lx-gap { flex:0 1 18px;min-width:7px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jd-bars { min-width:0;overflow:hidden }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jd-bars>.jd-bar { flex-shrink:1;min-width:26px }
+/* Journey information and Live map, in words */
+html[data-design="lists"][data-theme][data-theme][data-theme] .jl .jl-btns { display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0 10px 12px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl .db-outline.jl-info { margin:0!important;height:40px;padding:0 16px;border:0!important;border-radius:999px!important;background:var(--soft)!important;color:var(--k)!important;font:600 14px/18px var(--font);gap:8px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jl .jl-info svg { width:18px;height:18px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl .db-outline.jl-map { background:#1AD3B1!important;color:#062A22!important }
+/* The stops on the way: the arrow beside the words, opening and closing smoothly */
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl .jl-stops { justify-content:flex-start;gap:12px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .jl .jl-in { overflow:hidden }
+html[data-design="lists"][data-theme][data-theme][data-theme] .db-legs .jl .jl-in+.db-stop { margin-top:6px!important }
+/* How busy, beside the coaches on a train's page */
+html[data-design="lists"][data-theme][data-theme][data-theme] .jd-occ { display:inline-flex;align-items:center;gap:5px;vertical-align:bottom;white-space:nowrap }
+/* A train's stops come in one after another */
+body.go .db-calls>li { animation:sk-f .5s cubic-bezier(.2,.9,.25,1) calc(420ms - var(--el,0ms)) both }
+body.go .db-calls>li:nth-child(1) { animation-delay:calc(105ms - var(--el,0ms)) }
+body.go .db-calls>li:nth-child(2) { animation-delay:calc(150ms - var(--el,0ms)) }
+body.go .db-calls>li:nth-child(3) { animation-delay:calc(195ms - var(--el,0ms)) }
+body.go .db-calls>li:nth-child(4) { animation-delay:calc(240ms - var(--el,0ms)) }
+body.go .db-calls>li:nth-child(5) { animation-delay:calc(285ms - var(--el,0ms)) }
+body.go .db-calls>li:nth-child(6) { animation-delay:calc(330ms - var(--el,0ms)) }
+body.go .db-calls>li:nth-child(7) { animation-delay:calc(375ms - var(--el,0ms)) }
+body.go .db-calls>li:nth-child(8) { animation-delay:calc(420ms - var(--el,0ms)) }
+body.go .db-tabs { animation:sk-s .45s cubic-bezier(.2,.9,.25,1) calc(40ms - var(--el,0ms)) both }
+/* Options over the planner */
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-wd { outline:0;padding-bottom:20px }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-wd .op-list { margin:0 12px!important;border-radius:0!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-wd .wd-accept { display:block;width:calc(100% - 48px);margin:16px 24px 0 }
+.op-gone { animation:op-out .2s ease-in forwards;pointer-events:none }
+@keyframes op-out { to { opacity:0 } }
+@media (max-width: 999px) {
+  html.op-open { overflow:hidden }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .op-pop, html[data-design="lists"][data-theme][data-theme][data-theme] .op-gone { place-items:end stretch;padding:0 }
+  html[data-design="lists"][data-theme][data-theme][data-theme] .op-wd { width:100%;max-height:88dvh;border-radius:28px 28px 0 0!important;padding-bottom:calc(20px + env(safe-area-inset-bottom)) }
+}
+html[data-design="lists"][data-theme][data-theme][data-theme] button[data-more="later"] { border:0!important;border-radius:999px!important;background:var(--c)!important;color:var(--k)!important }
+body:has(.op-pop) .jp-sugg { z-index:95 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-wd .op-viafield { background:var(--soft);border:0!important;border-radius:20px;overflow:hidden }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-wd .op-viafield input { border:0!important;box-shadow:none!important;outline:0;background:none!important;height:52px;padding:0 18px!important }
+@media (max-width: 999px) { html[data-design="lists"][data-theme][data-theme][data-theme] .op-wd[data-pg="via"] { height:88dvh;display:flex;flex-direction:column } html[data-design="lists"][data-theme][data-theme][data-theme] .op-wd[data-pg="via"] .wd-accept { margin-top:auto;flex:none } }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-sheet { border-radius:28px 28px 0 0 }
+html[data-design="lists"][data-theme][data-theme][data-theme] .op-sheet .op-confirm { border-radius:999px!important }
+@media (min-width: 1000px) { html[data-design="lists"][data-theme][data-theme][data-theme] .op-sheet { left:50%;right:auto;top:50%;bottom:auto;width:min(400px,calc(100vw - 48px));translate:-50% -50%;border-radius:28px;padding:20px 24px 24px;box-sizing:border-box } }

@@ -3,7 +3,7 @@
 import { state, emit } from './state.js';
 import { setMode, currentMode, MODES as LOOKS } from './designs.js';
 import { profileOn, lastSynced, onProfileChange, syncNow, createProfile, linkCode, joinProfile, leaveProfile, deleteProfile } from './profile.js';
-import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, toWall, ukOffsetMs, getJSON, slide, enterPage, setMotion } from './util.js';
+import { esc, operatorName, fmtWall, wallNow, wallDate, dateWallMs, dayLabel, storage, km, toWall, ukOffsetMs, getJSON, slide, enterPage, setMotion, motion } from './util.js';
 import { stationCalls, service, ttDates, dayAssoc, partKey, partDate } from './timetable.js';
 import { trustReason } from './reasons.js';
 import { directJourneys, changeJourneys, tubeJourneys, bestJourneys, extendJourneys, joinStops, journey, viaNoLater, setChangeTimes, changeTime, setTight, joinFurtherOn } from './plan.js';
@@ -1671,11 +1671,53 @@ function wireStopDrag(el) {
   });
 }
 
+/** On the website the options open over the planner, as Date and time does: a pop-up with Accept (the app has its own page). */
+let popAt = '';
+function optionsPop() {
+  let back = document.querySelector('.op-pop');
+  if (!route.optPage || route.page !== 'search') {
+    popAt = '';
+    document.documentElement.classList.remove('op-open');
+    if (back) { back.classList.remove('op-pop'); back.classList.add('op-gone'); setTimeout(() => back.remove(), motion() === 'off' ? 0 : 200); }
+    return;
+  }
+  // Only what's in the pop-up counts: live times coming in behind it must not redraw a box you're typing in
+  const at = JSON.stringify([route.optPage, route.opts, route.via, route.via2, route.viaMins, route.via2Mins, route.showVia, route.addVia2, route.staySheet, route.fastTab]);
+  if (back && at === popAt) return;
+  popAt = at;
+  const top = !!route.optDirect || route.optPage === 'opts';
+  const done = () => { if (!top) { route.optPage = 'opts'; render(); return; } route.optPage = null; route.optDirect = false; if (route.showResults) search(true); else render(); };
+  const fresh = !back;
+  if (fresh) {
+    back = document.createElement('div');
+    back.className = 'wd-back op-pop';
+    back.innerHTML = '<div class="wd op-wd" role="dialog" aria-modal="true" aria-labelledby="op-title" tabindex="-1"></div>';
+    back.addEventListener('keydown', (e) => { if (e.key === 'Escape') back.close(); });
+    back.addEventListener('click', (e) => { if (e.target === back) back.close(); });
+    document.body.append(back);
+    document.documentElement.classList.add('op-open');
+  }
+  back.close = done;
+  const box = back.firstElementChild;
+  const y = box.dataset.pg === route.optPage ? box.scrollTop : 0;
+  box.dataset.pg = route.optPage;
+  box.innerHTML = optionsHtml();
+  const h = box.querySelector('.op-head');
+  const title = h?.querySelector('h2')?.textContent || 'Options';
+  h?.remove();
+  box.insertAdjacentHTML('afterbegin', `<div class="wd-head"><h2 id="op-title">${esc(title)}</h2><button type="button" class="wd-x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`);
+  box.insertAdjacentHTML('beforeend', '<button type="button" class="wd-accept">Accept</button>');
+  box.querySelector('.wd-x').onclick = done;
+  box.querySelector('.wd-accept').onclick = done;
+  wireOptions(box);
+  box.scrollTop = y;
+  if (fresh || !box.contains(document.activeElement)) box.focus({ preventScroll: true });
+}
 function wireOptions(el) {
   const save = () => storage.set('trakz.routeOpts', route.opts);
   // A stopover chosen: back to where this page was opened from (the results plan again), as Transfer time does
   const viaChosen = () => { if (route.optDirect) close(); else { route.optPage = 'opts'; render(); } };
-  const close = () => { route.optPage = null; route.optDirect = false; if (route.showResults) search(true); else render(); window.scrollTo(0, 0); };
+  const close = () => { route.optPage = null; route.optDirect = false; if (route.showResults) search(true); else render(); if (NATIVE) window.scrollTo(0, 0); };
   el.querySelector('[data-optdone]')?.addEventListener('click', close);
   el.querySelectorAll('[data-optpage]').forEach((b) => (b.onclick = () => { route.optPage = b.dataset.optpage; route.optDirect = false; render(); }));
   el.querySelectorAll('[data-optkey]').forEach((i) => (i.onchange = () => {
@@ -2516,7 +2558,7 @@ function rideHtml(s, key, last) {
         ${crowdLine(s)}
       </div>
     </div>
-    ${open ? stopRows((s.via || []).slice(0, Math.max(0, (n || 1) - 1)).map(([nm, at]) => ({ name: nm, arrW: at, depW: null })), c) : ''}
+    ${open ? `<div class="jl-in">${stopRows((s.via || []).slice(0, Math.max(0, (n || 1) - 1)).map(([nm, at]) => ({ name: nm, arrW: at, depW: null })), c)}</div>` : ''}
     ${plainStop(s.to, dbTime(s.arrW, s.arrLate ?? null, s.arrLate !== null && s.arrLate !== undefined, false), '', { last })}
   </section>`;
   }
@@ -2535,7 +2577,7 @@ function rideHtml(s, key, last) {
         ${n !== null && n !== undefined ? `<button class="db-stops" data-stops="${key}" aria-expanded="${open}"><span class="db-caret ${open ? 'up' : ''}" aria-hidden="true"></span>${n > 1 ? `${n - 1} stop${n === 2 ? '' : 's'}` : 'No stops in between'}</button>` : ''}
       </div>
     </div>
-    ${open ? stopRows((s.via || []).slice(0, Math.max(0, (n || 1) - 1)).map(([nm, at]) => ({ name: nm, arrW: at, depW: null })), c) : ''}
+    ${open ? `<div class="jl-in">${stopRows((s.via || []).slice(0, Math.max(0, (n || 1) - 1)).map(([nm, at]) => ({ name: nm, arrW: at, depW: null })), c)}</div>` : ''}
     ${plainStop(s.to, dbTime(s.arrW, s.arrLate ?? null, s.arrLate !== null && s.arrLate !== undefined, false), '', { last })}
   </section>`;
 }
@@ -2646,7 +2688,7 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
       <span class="db-badge jl-badge cat-${trainCat(l.dep)}">${esc(svcName(l.dep))}</span>
       <div class="jl-titles"><p class="jl-title">${esc(svcOp(l.dep))}${bus ? ' rail replacement bus' : ''}</p><p class="jl-to" data-splitkey="${esc(l.dep.key)}">to ${destHtml(lv.x || terminates(route.live[liveKey(l)]?.s) ? l.dep.dest : withPartEnds(l, l.dep.dest), lv.x ? null : terminates(route.live[liveKey(l)]?.s))}</p>${b ? `<p class="jl-sub">${occIcons(b)}<span>${OCC[b.level]}</span></p>` : ''}</div>
     </div>
-    <div class="jl-btns">${liveMapOk(j, l, lv) ? `<button class="db-outline jl-info jl-map" data-livemap="${k}" aria-label="Live map" title="Live map">${ICON.map}</button>` : ''}<button class="db-outline jl-info" data-info="${k}" aria-label="Journey information" title="Journey information"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.5"/></svg></button></div>
+    <div class="jl-btns"><button class="db-outline jl-info" data-info="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.5"/></svg><span>Journey information</span></button>${liveMapOk(j, l, lv) ? `<button class="db-outline jl-info jl-map" data-livemap="${k}">${ICON.map}<span>Live map</span></button>` : ''}</div>
     ${facilitiesHtml(svc)}
     ${splitPanel(j, k)}
     ${(lv.notices || []).filter((n) => n.text !== msg).map((n) => `<button class="db-msg" data-info="${k}"><span class="db-ic">${ICON.alert}</span><span>${esc(n.text)}</span><span class="db-chev">›</span></button>`).join('')}
@@ -2663,7 +2705,7 @@ function railHtml(j, k, lv, { onBoard = false } = {}) {
         ${onBoard && atSeat(l, svc) ? `<a class="db-atseat" href="${atSeat(l, svc)}" target="_blank" rel="noopener">${FAC_ICON.buffet}<span>Order food and drink to your seat</span><span class="db-chev">↗</span></a>` : ''}
       </div>
     </div>
-    ${open && svc ? stopRows(stops, undefined, midX, ents) : ''}
+    ${open && svc ? `<div class="jl-in">${stopRows(stops, undefined, midX, ents)}</div>` : ''}
     ${dbStop(l.to, dbTime(l.arr.arrW, lv.arr, lv.arr !== null, false), l.arr.plat, { last: lastLeg, x: lv.arrX || allX, note: (lastLeg ? 'Your stop' : 'Get off here') + (door ? ` · ${door}` : '') })}
   </section>`;
 }
@@ -3884,10 +3926,11 @@ function trainHtml(j, k, tabAs) {
     </header>
     <div class="db-mapslot full" data-map="train"></div>`;
   const strip = coachStrip(l);
+  const bz = j.board ? j.busy : busyOf(l);
   const jt = j.board ? boardTrip(j) : j;
   const isKept = jt && savedTrips().some((t) => t.key === tripKey(jt));
   const head = `<header class="db-head jd-head sh">
-      <div class="jd-titles"><span class="jd-date">${esc(svcOp(l.dep))}</span><h2>${hcOf(l.dep) ? `${esc(l.dep.hc)} ` : ''}${fmtWall(l.dep.depW)} to ${headDestHtml(l, lv)}</h2><span class="jd-sum">${strip.cars ? `${strip.cars} coaches · ` : ''}${route.liveAt ? (wallNow() - route.liveAt < 90_000 ? 'Updated now' : `Updated ${fmtWall(route.liveAt)}`) : 'Timetable'}</span></div>
+      <div class="jd-titles"><span class="jd-date">${esc(svcOp(l.dep))}</span><h2>${hcOf(l.dep) ? `${esc(l.dep.hc)} ` : ''}${fmtWall(l.dep.depW)} to ${headDestHtml(l, lv)}</h2><span class="jd-sum">${strip.cars ? `${strip.cars} coaches · ` : ''}${bz?.level ? `<span class="jd-occ">${occIcons(bz)}<span>${bz.word || OCC[bz.level]}</span></span> · ` : ''}${route.liveAt ? (wallNow() - route.liveAt < 90_000 ? 'Updated now' : `Updated ${fmtWall(route.liveAt)}`) : 'Timetable'}</span></div>
       <button class="jd-map narrow-only" data-tab="${tab === 'map' ? 'journey' : 'map'}" aria-pressed="${tab === 'map'}" aria-label="${tab === 'map' ? 'Hide the map' : 'Show on map'}">${ICON.map}<span>${tab === 'map' ? 'Stops' : 'Map'}</span></button>
       ${jt ? `<button class="jd-map sv narrow-only ${isKept ? 'on' : ''}" data-act="savetrain" aria-pressed="${isKept}" aria-label="${isKept ? 'Remove from saved journeys' : 'Save this journey'}">${ICON.save}<span>${isKept ? 'Saved' : 'Save'}</span></button>` : ''}
     </header>
@@ -4317,12 +4360,13 @@ function render() {
 }
 function renderNow() {
   const el = route.el;
+  if (!NATIVE) optionsPop();
   if (!el || route.page === 'board') return;
   syncHistory();
   const j = route.detail && (route.rows.find((x) => tripKey(x) === route.detail) || savedTrips().find((t) => t.key === route.detail) || (route.held?.key === route.detail ? route.held : null));
   keepView(j);
-  enterPage(`${route.page}|${route.detail || ''}|${route.info ?? ''}|${route.jmap ? 1 : 0}|${route.optPage || ''}|${route.page === 'search' && !route.loading && !route.finding && route.rows.length ? 1 : 0}`);
-  if (panelMode() && !route.optPage) { renderPanel(el, j); return; }
+  enterPage(`${route.page}|${route.detail || ''}|${route.info ?? ''}|${route.jmap ? 1 : 0}|${(NATIVE && route.optPage) || ''}|${route.page === 'search' && !route.loading && !route.finding && route.rows.length ? 1 : 0}`);
+  if (panelMode() && !(NATIVE && route.optPage)) { renderPanel(el, j); return; }
   if (j) {
     // Remember where you were on the journey when a page opens on top of it, and go back there after
     const view = route.info !== null || route.jmap ? 'layer' : 'journey';
@@ -4366,7 +4410,7 @@ function renderNow() {
     }));
     return;
   }
-  if (route.optPage) {
+  if (NATIVE && route.optPage) {
     el.innerHTML = optionsHtml();
     wireOptions(el);
     return;
@@ -4670,7 +4714,7 @@ function wire(el) {
   }
   el.querySelector('[data-act="go"]')?.addEventListener('click', () => { route.showResults = true; fresh(); window.scrollTo(0, 0); });
   el.querySelector('[data-act="opts"]')?.addEventListener('click', () => { route.showOpts = !route.showOpts; render(); });
-  el.querySelectorAll('[data-optpage]').forEach((x) => (x.onclick = () => { route.optPage = x.dataset.optpage; render(); window.scrollTo(0, 0); }));
+  el.querySelectorAll('[data-optpage]').forEach((x) => (x.onclick = () => { route.optPage = x.dataset.optpage; render(); if (NATIVE) window.scrollTo(0, 0); }));
   el.querySelectorAll('[data-whendlg]').forEach((x) => x.addEventListener('click', () => openWhen({
     title: whenDialog() ? 'Date and time' : 'Date / time', at: route.at, mode: route.mode, modes: [['dep', 'Departure'], ['arr', 'Arrival']],
     min: wallDate(wallNow()), max: route.maxDate || wallDate(wallNow() + 6 * 86_400_000),
@@ -4689,7 +4733,7 @@ function wire(el) {
     render();
   }));
   el.querySelectorAll('[data-qi]').forEach((x) => (x.onclick = () => { route.qInfo = route.qInfo === x.dataset.qi ? null : x.dataset.qi; render(); }));
-  el.querySelectorAll('[data-optdirect]').forEach((x) => (x.onclick = () => { route.optPage = x.dataset.optdirect; route.optDirect = true; if (route.optPage === 'fastest') route.fastTab = route.mode === 'arr' ? 'arr' : 'dep'; render(); window.scrollTo(0, 0); }));
+  el.querySelectorAll('[data-optdirect]').forEach((x) => (x.onclick = () => { route.optPage = x.dataset.optdirect; route.optDirect = true; if (route.optPage === 'fastest') route.fastTab = route.mode === 'arr' ? 'arr' : 'dep'; render(); if (NATIVE) window.scrollTo(0, 0); }));
   el.querySelectorAll('[data-fpanel]').forEach((x) => (x.onclick = () => { route.fPanel = route.fPanel === x.dataset.fpanel ? null : x.dataset.fpanel; render(); }));
   el.querySelector('[data-opt="direct"]')?.addEventListener('change', (e) => { route.opts.direct = e.target.checked; storage.set('trakz.routeOpts', route.opts); fresh(); });
   el.querySelector('[data-opt="minChange"]')?.addEventListener('change', (e) => { route.opts.minChange = Number(e.target.value); storage.set('trakz.routeOpts', route.opts); fresh(); });
@@ -4893,14 +4937,26 @@ function wireDetail(el, j) {
   }));
   el.querySelectorAll('[data-stops]').forEach((b) => (b.onclick = async () => {
     const k = b.dataset.stops;
-    if (route.stopsOpen.has(k)) route.stopsOpen.delete(k); else route.stopsOpen.add(k);
+    const at = () => (route.el || el).querySelector(`[data-stops="${CSS.escape(k)}"]`);
+    const box = () => at()?.closest('.db-leg')?.querySelector('.jl-in');
+    const turn = (up) => { if (motion() === 'full') at()?.querySelector('.jl-caret')?.animate?.([{ rotate: up ? '-180deg' : '180deg' }, { rotate: '0deg' }], { duration: 260, easing: 'cubic-bezier(.2, 0, 0, 1)' }); };
+    if (route.stopsOpen.delete(k)) {
+      b.querySelector('.jl-caret')?.classList.remove('up');
+      turn(false);
+      slide(b.closest('.db-leg')?.querySelector('.jl-in'), false, { done: render });
+      return;
+    }
+    route.stopsOpen.add(k);
     render();
+    turn(true);
+    slide(box(), true);
     if (k.includes('.')) return; // a Tube, bus or tram ride: its stops are already here
     const l = j.legs[Number(k)];
     if (!route.svc.has(l.dep.key)) {
       const svc = await service(l.dep.uid, l.dep.date).catch(() => null);
       if (svc) { route.svc.set(l.dep.key, svc); await loadParts(svc, l.dep.date); }
       render();
+      slide(box(), true);
     }
   }));
   el.querySelector('[data-act="save"]').onclick = () => {
@@ -5043,7 +5099,7 @@ if (typeof window !== 'undefined') window.addEventListener('scroll', () => {
 
 /** Places the tabs and banners under the header now (set below). */
 let fitTabs = () => {};
-export async function openTrainInfo(el, x, { crs, mode, lv, trust, quiet = false, noMap = false, cards = false }) {
+export async function openTrainInfo(el, x, { crs, mode, lv, trust, quiet = false, noMap = false, cards = false, busy = null }) {
   const leg = (svc) => {
     // Where the train starts and ends (freight often starts or ends at a yard with no station code)
     const calls = svc?.calls || [];
@@ -5056,7 +5112,7 @@ export async function openTrainInfo(el, x, { crs, mode, lv, trust, quiet = false
   };
   const show = () => {
     if (!el.isConnected) return;
-    const j = { legs: [leg(route.svc.get(x.key))], changes: 0, board: mode };
+    const j = { legs: [leg(route.svc.get(x.key))], changes: 0, board: mode, busy };
     const l = j.legs[0];
     if (lv && mode === 'dep') {
       // Darwin's board only lists the stops after this one: add the earlier stops' times from an earlier station's board
@@ -5081,7 +5137,7 @@ export async function openTrainInfo(el, x, { crs, mode, lv, trust, quiet = false
     const slot = el.querySelector('.db-mapslot');
     if (slot) showMap(slot, trainSpec(j, 0)); else parkMap();
   };
-  if (!quiet && !cards) { route.infoTab = 'journey'; splitOpen.delete(x.key); }
+  if (!quiet && !cards) { enterPage(`train|${x.key}`); route.infoTab = 'journey'; splitOpen.delete(x.key); }
   route.liveAt = lv || trust ? wallNow() : 0;
   if (trust) route.trust.set(x.key, trust);
   show();

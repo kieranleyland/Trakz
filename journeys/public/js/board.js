@@ -221,7 +221,10 @@ async function showTrain(quiet) {
   splitMap(true, false);
   const onMap = document.documentElement.classList.contains('split-map');
   if (onMap && mapFrame) { mapSent = ''; mapFrame.contentWindow?.postMessage({ trakz: 'train', key: x.key, hc: x.hc || null, crs: b.crs }, MAP_ORIGIN); }
+  const seats = rowMode(x) === 'dep' ? b.ldb[x.key]?.s : null;
+  const level = busyLevel(seats, x);
   await openTrainInfo(b.el, x, {
+    busy: level ? { level, word: OCC_WORD[level], usual: busyLevelLive(seats) ? null : {}, train: x.atoc } : null,
     crs: b.crs, mode: rowMode(x), lv: rowMode(x) === 'dep' ? b.ldb[x.key] : null, trust: b.trust[x.key], quiet, noMap: onMap,
   });
 }
