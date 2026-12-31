@@ -337,7 +337,7 @@ export class TrakzHub extends DurableObject {
     if (!this.backoff) {
       this.backoff = {};
       this.nextTry = {};
-      this.waitLoaded = this.ctx.storage.get('nr-wait').then((w) => { if (w) { Object.assign(this.backoff, w.backoff); Object.assign(this.nextTry, w.nextTry); this.waitSaved = true; } }).catch(() => {});
+      this.waitLoaded = this.ctx.storage.get('nr-wait').then((w) => { if (w) { Object.assign(this.backoff, w.backoff); for (const [k, at] of Object.entries(w.nextTry || {})) this.nextTry[k] = Math.min(at, Date.now() + 5 * 60_000); this.waitSaved = true; } }).catch(() => {});
     }
     await this.waitLoaded;
     // Network Rail limits an account's sessions: logging in while the old connection is still open can be refused.
