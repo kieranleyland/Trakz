@@ -313,6 +313,12 @@ function renderStatus(s) {
       text = `${n.toLocaleString()} live`;
     } else text = s.feed.state === 'connected' ? 'Waiting for data…' : "Live map reconnecting…";
   }
+  // Trains stay where they were last seen while Network Rail's signalling feed is down: say so, and since when
+  const last = s?.tracker?.lastMessageAt;
+  const paused = s && s.feed.state !== 'replay' && last && s.now - last > 120_000;
+  const band = $('#staleband');
+  band.hidden = !paused;
+  if (paused) band.innerHTML = `<i aria-hidden="true">!</i><span>Train positions paused since ${new Date(last).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })}</span>`;
   pill.className = `statuspill ${cls}`;
   pill.innerHTML = `<i></i><span>${esc(text)}</span>`;
   pill.title = cls === 'ok' ? 'Live train positions from Network Rail' : text;

@@ -135,6 +135,8 @@ fun punctColour(t: LiveTrain): String = when {
 object LiveFeed {
     val trains = ConcurrentHashMap<String, LiveTrain>()
     @Volatile var version = 0; private set
+    /** When Network Rail's signalling feed last sent anything, if that's over two minutes ago (the positions are old), else null. */
+    var paused by mutableStateOf<Long?>(null); private set
     private var ws: WebSocket? = null
     private var users = 0
     private val http = OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).build()
@@ -148,7 +150,13 @@ object LiveFeed {
             uid = s(12), runDate = s(13), linked = !a.isNull(14),
         )
     }
+    private fun status(m: JSONObject) {
+        val s = m.optJSONObject("status") ?: return
+        val last = s.optJSONObject("tracker")?.optLong("lastMessageAt") ?: 0L
+        paused = last.takeIf { it > 0 && s.optLong("now") - it > 120_000 && s.optJSONObject("feed")?.optString("state") != "replay" }
+    }
     private fun apply(m: JSONObject) {
+        status(m)
         m.optJSONArray("r")?.let { r -> for (i in 0 until r.length()) trains.remove(r.optString(i)) }
         m.optJSONArray("u")?.let { u -> for (i in 0 until u.length()) u.optJSONArray(i)?.let { expand(it).also { t -> trains[t.id] = t } } }
         version++
@@ -351,6 +359,7 @@ fun LiveMap() {
                     }
                 }
             }
+            LiveFeed.paused?.let { PausedBand(it, Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp, end = 72.dp)) }
             val sel = st.selected?.let { LiveFeed.trains[it] }
             androidx.compose.animation.AnimatedVisibility(
                 sel != null, modifier = Modifier.align(Alignment.BottomStart),
@@ -360,6 +369,18 @@ fun LiveMap() {
                 remember(st.selected) { sel }?.let { TrainCard(it, st) }
             }
         }
+    }
+}
+
+/** The site's amber banner: trains are where they were last seen, as the signalling feed is down. */
+@Composable
+internal fun PausedBand(since: Long, modifier: Modifier = Modifier) {
+    val bg = Color(if (P.dark) 0xFF3A2A0C else 0xFFFFEFC7)
+    val ink = Color(if (P.dark) 0xFFFFD57A else 0xFF6B4A00)
+    val at = remember(since) { java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK).apply { timeZone = java.util.TimeZone.getTimeZone("Europe/London") }.format(java.util.Date(since)) }
+    Row(modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(bg).padding(14.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(ink), contentAlignment = Alignment.Center) { Text("!", style = text(13, 800, 20), color = bg) }
+        Text("Train positions paused since $at", style = text(14, 600, 20), color = ink, modifier = Modifier.padding(start = 10.dp))
     }
 }
 
