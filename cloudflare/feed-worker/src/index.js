@@ -311,21 +311,25 @@ export class TrakzHub extends DurableObject {
     this.abort = new AbortController();
     const { signal } = this.abort;
     const gen = this.gen;
+    // The connections being replaced: the new ones log in only once these have closed (see connectLoop)
+    const before = this.loops || [];
     clearInterval(this.ticker);
     this.ticker = setInterval(() => this.broadcast(), BROADCAST_MS);
     clearInterval(this.consistTimer);
     this.consistTimer = setInterval(() => this.maybeConsist(), 15_000);
     // Separate connections: a topic the account isn't subscribed to can't take the other down.
-    this.ctx.waitUntil(this.connectLoop('td', this.env.NR_TD_TOPIC || '/topic/TD_ALL_SIG_AREA', (m) => this.tracker.ingest(m), gen, signal));
+    const start = (...args) => { const loop = this.connectLoop(...args, before).catch((err) => console.warn('[hub] feed loop failed:', err.message)); this.loops.push(loop); this.ctx.waitUntil(loop); };
+    this.loops = [];
+    start('td', this.env.NR_TD_TOPIC || '/topic/TD_ALL_SIG_AREA', (m) => this.tracker.ingest(m), gen, signal);
     const trustTopic = this.env.NR_TRUST_TOPIC || '/topic/TRAIN_MVT_ALL_TOC';
     if (trustTopic !== 'off') {
-      this.ctx.waitUntil(this.connectLoop('trust', trustTopic, (m) => this.tracker.ingestTrust(m), gen, signal));
+      start('trust', trustTopic, (m) => this.tracker.ingestTrust(m), gen, signal);
     } else {
       this.setStatus('trust', 'off');
     }
   }
 
-  async connectLoop(feed, destination, handle, gen, signal) {
+  async connectLoop(feed, destination, handle, gen, signal, before = []) {
     const hostname = this.env.NR_STOMP_HOST || 'publicdatafeeds.networkrail.co.uk';
     const port = Number(this.env.NR_STOMP_PORT) || 61618;
     // The wait before the next try is kept across rotations, so a refused login isn't retried every few seconds
@@ -336,6 +340,12 @@ export class TrakzHub extends DurableObject {
       this.waitLoaded = this.ctx.storage.get('nr-wait').then((w) => { if (w) { Object.assign(this.backoff, w.backoff); Object.assign(this.nextTry, w.nextTry); this.waitSaved = true; } }).catch(() => {});
     }
     await this.waitLoaded;
+    // Network Rail limits an account's sessions: logging in while the old connection is still open can be refused.
+    // At most 5 seconds' wait (one that has hung mustn't hold up the new one), then a moment for them to let go of it
+    if (before.length) {
+      await Promise.race([Promise.all(before), new Promise((r) => setTimeout(r, 5_000))]);
+      await new Promise((r) => setTimeout(r, 2_000));
+    }
     if (feed === 'trust') await new Promise((r) => setTimeout(r, 5_000)); // not both logins at the same moment
     while (this.running && gen === this.gen && !signal.aborted) {
       const wait = (this.nextTry[feed] || 0) - Date.now();
@@ -373,10 +383,10 @@ export class TrakzHub extends DurableObject {
       } catch (err) {
         if (signal.aborted) return;
         this.setStatus(feed, 'error', err.message);
-        // A refused session: give the broker time to let go of old ones (2, 4, 8, then 15 minutes)
+        // A refused session: give the broker time to let go of old ones (2, 4, then every 5 minutes)
         if (/AMQ339009|session/i.test(err.message)) this.backoff[feed] = Math.max(this.backoff[feed] || 0, 60_000);
       }
-      this.backoff[feed] = Math.min(Math.max((this.backoff[feed] || 0) * 2, 2_000), 15 * 60_000);
+      this.backoff[feed] = Math.min(Math.max((this.backoff[feed] || 0) * 2, 2_000), 5 * 60_000);
       this.nextTry[feed] = Date.now() + this.backoff[feed];
       this.saveWait();
     }
