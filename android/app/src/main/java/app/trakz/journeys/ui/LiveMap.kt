@@ -208,11 +208,11 @@ private fun dotBitmap(): Bitmap {
     ACanvas(b).drawCircle(32f, 32f, 13f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK })
     return b
 }
-/** The square tag behind a headcode, as the website's (a soft shadow under it). */
+/** The rounded card behind a train's label, as the website's (a soft shadow under it). */
 private fun tagBitmap(colour: Int): Bitmap {
     val b = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { density = 320 }
     val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colour; setShadowLayer(5f, 0f, 1f, android.graphics.Color.argb(56, 0, 0, 0)) }
-    ACanvas(b).drawRect(6f, 5f, 58f, 57f, p)
+    ACanvas(b).drawRoundRect(6f, 5f, 58f, 57f, 14f, 14f, p)
     return b
 }
 
@@ -309,19 +309,38 @@ fun LiveMap() {
         val t = LiveFeed.trains.values.firstOrNull { "${it.uid}@${it.runDate}" == k } ?: return@LaunchedEffect
         st.selected = t.id; st.follow = true; Nav.mapFocus = null; tick++
     }
+    // Zoomed in: fetch what the labels of the trains in view say; and move the next station on with the clock
+    var labels by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        var drawn = 0L
+        while (true) {
+            val m = st.map
+            if (m != null && st.style != null && m.cameraState.zoom >= FULL_LABEL_ZOOM - 0.5) {
+                val b = m.coordinateBoundsForCamera(CameraOptions.Builder().center(m.cameraState.center).zoom(m.cameraState.zoom).padding(m.cameraState.padding).build())
+                val seen = LiveFeed.trains.values.filter { t -> t.lat != null && t.lon != null && t.lat in b.south()..b.north() && t.lon in b.west()..b.east() }
+                if (MapLabels.load(seen, wallNow()) || System.currentTimeMillis() - drawn > 30_000) { drawn = System.currentTimeMillis(); labels++ }
+            }
+            delay(1500)
+        }
+    }
     // Redraw the trains when the feed changes (at most once a second)
     LaunchedEffect(Unit) {
-        var seen = -1; var seenTick = -1
+        var seen = -1; var seenTick = -1; var seenLabels = -1
+        val names = Api.stations(ctx).associate { it.crs to it.name }
+        val nameOf = { c: String -> names[c] ?: c }
         while (true) {
-            if (LiveFeed.version != seen || tick != seenTick) {
-                seen = LiveFeed.version; seenTick = tick
+            if (LiveFeed.version != seen || tick != seenTick || labels != seenLabels) {
+                seen = LiveFeed.version; seenTick = tick; seenLabels = labels
                 val src = st.style?.getSourceAs<GeoJsonSource>("trains")
                 if (src != null) {
                     val feats = withContext(Dispatchers.Default) {
+                        val now = wallNow()
                         LiveFeed.trains.values.filter { it.lat != null && it.lon != null && it.precision != "none" }.map { t ->
                             Feature.fromGeometry(Point.fromLngLat(t.lon!!, t.lat!!)).apply {
                                 addStringProperty("id", t.id); addStringProperty("descr", t.descr); addStringProperty("color", punctColour(t))
                                 addNumberProperty("hd", t.heading ?: -1.0); addBooleanProperty("sel", t.id == st.selected)
+                                val l = MapLabels.of(t, now, nameOf)
+                                addStringProperty("la", l.ends); addStringProperty("lb", l.next); addStringProperty("lc", l.late)
                             }
                         }
                     }
@@ -401,6 +420,28 @@ private fun trainSize(sel: String): Expression {
 private fun MapboxMap.ease(to: Point?, zoom: Double?, ms: Long) =
     easeTo(CameraOptions.Builder().apply { to?.let(::center); zoom?.let(::zoom) }.build(), MapAnimationOptions.mapAnimationOptions { duration(ms) })
 
+/** The headcode alone until here, then the full label (as the website). */
+private const val FULL_LABEL_ZOOM = 10.0
+
+/** What a train's label says: the headcode, then from FULL_LABEL_ZOOM where it starts and ends and its next station. */
+internal fun labelText(dark: Boolean): Expression {
+    val grey = if (dark) "#a3a7ad" else "#5c6066"
+    val lateInk = Expression.match(Expression.get("color"), Expression.literal("#e03131"), Expression.color(android.graphics.Color.parseColor(if (dark) "#ff7a70" else "#b3261e")),
+        Expression.literal("#f59f00"), Expression.color(android.graphics.Color.parseColor(if (dark) "#f0b357" else "#8a5300")), Expression.color(android.graphics.Color.parseColor(grey)))
+    val full = Expression.switchCase(Expression.neq(Expression.get("lb"), Expression.literal("")),
+        Expression.format {
+            formatSection(Expression.get("la"))
+            formatSection("\n")
+            formatSection(Expression.get("lb")) {
+                fontScale(0.86)
+                textColor(Expression.switchCase(Expression.eq(Expression.get("lb"), Expression.literal("Cancelled")), lateInk, Expression.color(android.graphics.Color.parseColor(grey))))
+            }
+            formatSection(Expression.get("lc")) { fontScale(0.86); textColor(lateInk) }
+        },
+        Expression.format { formatSection(Expression.get("la")) })
+    return Expression.step(Expression.zoom(), Expression.format { formatSection(Expression.get("descr")) }, Expression.literal(FULL_LABEL_ZOOM), full)
+}
+
 /** The website's map layers (public/js/map.js), on Mapbox's light or dark style. */
 private fun setUp(style: Style, p: Palette) {
     val ink = if (p.dark) "#f1f3f5" else "#1d1b20"
@@ -448,10 +489,11 @@ private fun setUp(style: Style, p: Palette) {
         iconAllowOverlap(true); iconIgnorePlacement(true)
         iconColor(Expression.toColor(Expression.get("color"))); iconHaloColor(ink); iconHaloWidth(1.6); iconHaloBlur(0.0)
     })
-    // Zoomed in: each train's headcode on a square tag beside it
+    // Zoomed in: each train's headcode on a card beside it; closer, where it starts and ends, then its next station
     style.addLayer(symbolLayer("tags", "trains") {
         minZoom(9.0)
-        textField(Expression.get("descr")); textFont(font); textSize(12.0)
+        textField(labelText(p.dark))
+        textFont(font); textSize(12.0); textMaxWidth(30.0)
         textAnchor(TextAnchor.LEFT); textJustify(TextJustify.LEFT); textOffset(listOf(1.6, 0.0)); textLineHeight(1.35)
         iconImage("tag"); iconAnchor(IconAnchor.LEFT); iconTextFit(IconTextFit.BOTH); iconTextFitPadding(listOf(5.0, 9.0, 6.0, 9.0))
         textColor(if (p.dark) "#edebe6" else "#1a1c1e")
