@@ -87,3 +87,8 @@ test('where to alight is added to the arrival alert, worded as its card, only wh
   const c = tripEvents(t, st, at(14, 16), name).find(([id]) => id === 'c0');
   assert.equal(c[3], 'Arrival at 14:20 on platform 2. Where to Alight: Front, doors open on the left. Next: 1N20 to Norwich at 14:30 from platform 1, 10 min to change.');
 });
+
+test('the push worker loads (every file it needs is where it looks)', async () => {
+  const { default: worker } = await import('../push-worker/index.js');
+  assert.equal(typeof worker.scheduled, 'function');
+});

@@ -1,6 +1,6 @@
 // Push worker: every minute, checks live times for saved journeys with notifications on and wakes the
 // phone when there's something to tell (the phone then fetches the message from /api/push/pending).
-import { vapid, subId, sendPush } from '../functions/_push.js';
+import { vapid, subId, sendPush } from '../../functions/_push.js';
 import { tripState, tripEvents, liveFromBoard, legStatus, inLiveWindow } from '../public/js/alertcore.js';
 import { wallNow } from '../public/js/util.js';
 
