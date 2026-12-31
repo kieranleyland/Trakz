@@ -16,7 +16,7 @@ class PausedBandTest {
     private fun shot(mode: String) {
         paparazzi.snapshot("paused-$mode") {
             Look.mode = mode
-            TrakzTheme { Column(Modifier.background(P.bg).padding(12.dp)) { PausedBand(1798697306070) } }
+            TrakzTheme { Column(Modifier.background(P.bg).padding(12.dp)) { PausedBand(1798697306070); PausedBand(0) } }
         }
     }
     @Test fun light() = shot("light")

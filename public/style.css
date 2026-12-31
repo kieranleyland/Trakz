@@ -961,3 +961,4 @@ html.embed .maplibregl-ctrl-group button, html.embed .mapboxgl-ctrl-group button
 .staleband i { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50% !important; background: #6B4A00; color: #FFEFC7; font: 800 13px/20px var(--font); }
 html[data-theme="dark"] .staleband { background: #3A2A0C; color: #FFD57A; }
 html[data-theme="dark"] .staleband i { background: #FFD57A; color: #3A2A0C; }
+html.embed .staleband.staleband { border-radius: 14px !important; }

@@ -317,7 +317,10 @@ function renderStatus(s) {
   const last = s?.tracker?.lastMessageAt;
   const paused = s && s.feed.state !== 'replay' && last && s.now - last > 120_000;
   const band = $('#staleband');
-  band.hidden = !paused;
+  // Nothing received since the feed service last started, and Network Rail won't let it in: there are no trains to show
+  const none = s && !last && ['error', 'waiting'].includes(s.feed.state);
+  band.hidden = !paused && !none;
+  if (none) band.innerHTML = '<i aria-hidden="true">!</i><span>Train positions unavailable right now</span>';
   if (paused) band.innerHTML = `<i aria-hidden="true">!</i><span>Train positions paused since ${new Date(last).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })}</span>`;
   pill.className = `statuspill ${cls}`;
   pill.innerHTML = `<i></i><span>${esc(text)}</span>`;

@@ -135,7 +135,7 @@ fun punctColour(t: LiveTrain): String = when {
 object LiveFeed {
     val trains = ConcurrentHashMap<String, LiveTrain>()
     @Volatile var version = 0; private set
-    /** When Network Rail's signalling feed last sent anything, if that's over two minutes ago (the positions are old), else null. */
+    /** When Network Rail's signalling feed last sent anything, if that's over two minutes ago (the positions are old), 0 if it has sent nothing and can't be reached, else null. */
     var paused by mutableStateOf<Long?>(null); private set
     private var ws: WebSocket? = null
     private var users = 0
@@ -153,7 +153,8 @@ object LiveFeed {
     private fun status(m: JSONObject) {
         val s = m.optJSONObject("status") ?: return
         val last = s.optJSONObject("tracker")?.optLong("lastMessageAt") ?: 0L
-        paused = last.takeIf { it > 0 && s.optLong("now") - it > 120_000 && s.optJSONObject("feed")?.optString("state") != "replay" }
+        val state = s.optJSONObject("feed")?.optString("state")
+        paused = if (last == 0L) 0L.takeIf { state == "error" || state == "waiting" } else last.takeIf { s.optLong("now") - it > 120_000 && state != "replay" }
     }
     private fun apply(m: JSONObject) {
         status(m)
@@ -399,7 +400,7 @@ internal fun PausedBand(since: Long, modifier: Modifier = Modifier) {
     val at = remember(since) { java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK).apply { timeZone = java.util.TimeZone.getTimeZone("Europe/London") }.format(java.util.Date(since)) }
     Row(modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(bg).padding(14.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(ink), contentAlignment = Alignment.Center) { Text("!", style = text(13, 800, 20), color = bg) }
-        Text("Train positions paused since $at", style = text(14, 600, 20), color = ink, modifier = Modifier.padding(start = 10.dp))
+        Text(if (since > 0) "Train positions paused since $at" else "Train positions unavailable right now", style = text(14, 600, 20), color = ink, modifier = Modifier.padding(start = 10.dp))
     }
 }
 
