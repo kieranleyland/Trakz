@@ -3,6 +3,7 @@
 import { state, emit, isApprox, callsAtSelected, trainVisible } from './state.js';
 import { wallNow, wallDate, dateWallMs, storage, esc, punctualityOf, PUNCTUALITY, getJSON } from './util.js';
 import { hcIndex } from './timetable.js';
+import { mapLabel } from './maplabel.js';
 import { route, pathFn, snapPoint, meters } from './rail.js';
 
 const cfg0 = window.TRAKZ_CONFIG || {};
@@ -75,13 +76,13 @@ export function initMap(container, cfg) {
     ready = true;
     refreshStations();
     refreshTrains();
-    if (map.getZoom() >= TRAIN_LABEL_ZOOM - 0.5) loadDests();
+    if (map.getZoom() >= FULL_LABEL_ZOOM - 0.5) loadDests();
     emit('map-ready');
   });
   map.on('error', (e) => console.warn('[map]', e.error?.message || e));
   map.on('moveend', () => {
     if (map.getZoom() >= ESTIMATE_ZOOM) queueRefresh();
-    if (map.getZoom() >= TRAIN_LABEL_ZOOM - 0.5) loadDests();
+    if (map.getZoom() >= FULL_LABEL_ZOOM - 0.5) loadDests();
     // Signals layer on but nothing mapped here: say so (OpenStreetMap coverage is patchy)
     if (overlayOn('signals') && map.getZoom() >= 12 && map.getLayer('signals')) {
       loadTdSignals();
@@ -142,6 +143,7 @@ export function setStyle(key, remember = true) {
 const STATION_ZOOM = 9; // station dots
 const STATION_LABEL_ZOOM = 11.5; // station names
 const TRAIN_LABEL_ZOOM = 11; // headcodes next to trains
+const FULL_LABEL_ZOOM = 10; // inside the site: the headcode alone until here, then the full label
 
 // Signed distance field images (MapLibre's SDF convention: 0.75 at the edge, 1/8 of value per image pixel) so the icons stay smooth at any size and the halo has room. Built from geometry, not pixels.
 const SDF_R = 8;
@@ -286,15 +288,19 @@ function addLayers() {
     },
     paint: { 'text-color': dark ? '#edebe6' : '#1a1c1e', 'text-opacity': ['case', ['get', 'dim'], 0.4, 1], 'icon-opacity': ['case', ['get', 'dim'], 0.4, 1] },
   });
-  // Zoomed in: a card beside each train, as Trakz Journeys' maps: where it's going, then how late and where it is
+  // Zoomed in: a card beside each train: headcode, first and last station codes, then the next station
+  const grey = dark ? '#a3a7ad' : '#5c6066';
+  const lateInk = ['case', ['==', ['get', 'p'], 'major'], dark ? '#ff7a70' : '#b3261e', ['==', ['get', 'p'], 'minor'], dark ? '#f0b357' : '#8a5300', grey];
+  const full = ['case', ['!=', ['get', 'ms'], ''],
+    ['format', ['get', 'mt'], { 'font-scale': 1 }, '\n', {},
+      ['get', 'ms'], { 'font-scale': 0.86, 'text-color': ['case', ['==', ['get', 'ms'], 'Cancelled'], lateInk, grey] },
+      ['get', 'mc'], { 'font-scale': 0.86, 'text-color': lateInk }],
+    ['get', 'mt']];
   map.addLayer({
     id: 'train-mcards', type: 'symbol', source: 'trains', minzoom: tags ? 9 : TRAIN_LABEL_ZOOM, filter: tags ? ['!', ['has', 'lt']] : ['all', ['!', ['has', 'lt']], ['has', 'mt']],
     layout: {
-      'text-field': tags ? ['get', 'descr'] : ['case', ['!=', ['get', 'ms'], ''],
-        ['format', ['get', 'mt'], { 'font-scale': 1 }, '\n', {}, ['get', 'ms'], { 'font-scale': 0.86,
-          'text-color': ['case', ['==', ['get', 'p'], 'major'], dark ? '#ff7a70' : '#b3261e', ['==', ['get', 'p'], 'minor'], dark ? '#f0b357' : '#8a5300', dark ? '#a3a7ad' : '#5c6066'] }],
-        ['get', 'mt']],
-      'text-font': FONT, 'text-size': 12, 'text-anchor': 'left', 'text-justify': 'left', 'text-offset': [1.6, 0], 'text-line-height': 1.35, 'text-max-width': 18,
+      'text-field': tags ? ['step', ['zoom'], ['get', 'descr'], FULL_LABEL_ZOOM, full] : full,
+      'text-font': FONT, 'text-size': 12, 'text-anchor': 'left', 'text-justify': 'left', 'text-offset': [1.6, 0], 'text-line-height': 1.35, 'text-max-width': 30,
       'icon-image': 'lbl-card', 'icon-text-fit': 'both', 'icon-text-fit-padding': [5, 9, 6, 9], 'icon-anchor': 'left',
       'symbol-sort-key': ['case', ['get', 'sel'], 0, 1],
     },
@@ -302,7 +308,7 @@ function addLayers() {
   });
   // Trains with nothing known but their headcode: the headcode beside the train
   map.addLayer({
-    id: 'train-labels', type: 'symbol', source: 'trains', minzoom: TRAIN_LABEL_ZOOM, filter: tags ? ['==', 1, 0] : ['all', ['!', ['has', 'lt']], ['!', ['has', 'mt']]],
+    id: 'train-labels', type: 'symbol', source: 'trains', minzoom: TRAIN_LABEL_ZOOM, filter: tags ? ['has', 'none'] : ['all', ['!', ['has', 'lt']], ['!', ['has', 'mt']]],
     layout: {
       'text-field': ['case',
         ['>=', ['get', 'late'], 2], ['concat', ['get', 'descr'], ' +', ['to-string', ['get', 'late']]],
@@ -327,7 +333,7 @@ function cardImage(dark) {
   g.shadowColor = 'rgba(0,0,0,.22)'; g.shadowBlur = 5; g.shadowOffsetY = 1;
   g.fillStyle = dark ? '#1e2124' : '#ffffff';
   g.beginPath();
-  if (document.documentElement.classList.contains('embed')) g.rect(6, 5, 52, 52); else g.roundRect(6, 5, 52, 52, 14);
+  g.roundRect(6, 5, 52, 52, 14);
   g.fill();
   return g.getImageData(0, 0, 64, 64);
 }
@@ -546,7 +552,7 @@ function featureFor(t, now, nowWall, selId) {
       id: t.id, descr: t.descr, p: punct, color: PUNCTUALITY[punct].color, approx: isApprox(t),
       sel: t.id === selId, dim: !calls, hd: p.hd ?? -1,
       late: Math.max(0, t.details?.variation ?? 0),
-      ...mainCard(t),
+      ...labelOf(t),
       ...cardOf(t),
     },
   };
@@ -583,7 +589,7 @@ async function matchByHeadcode(ids) {
         }
       });
       const m = hits.length === 1 ? hits[0] : null;
-      if (m) loadDay(m.date);
+      if (m) { loadDay(m.date); loadLabels(m.uid, m.date); }
       if (JSON.stringify(byHc.get(id) ?? null) !== JSON.stringify(m)) { byHc.set(id, m); changed = true; }
     }
     if (changed) refreshTrains();
@@ -596,12 +602,36 @@ function loadDests() {
   const unlinked = [];
   for (const t of state.trains.values()) {
     if (t.lat == null || !b.contains([t.lon, t.lat])) continue;
-    if (t.details?.uid && t.details.runDate) loadDay(t.details.runDate);
+    if (t.details?.uid && t.details.runDate) { loadDay(t.details.runDate); loadLabels(t.details.uid, t.details.runDate); }
     else if (/^[0-9][A-Z][0-9]{2}$/.test(t.descr || '')) unlinked.push(t.id);
   }
   if (unlinked.length) matchByHeadcode(unlinked);
 }
-/** The train's label card on the map: "1S22 to Glasgow Central", then how late it is and where it is. */
+// What the labels say, from the timetable's small files for them: "date/XX" -> { uid: entry } (null while loading)
+const labelFiles = new Map();
+let labelTimer = 0;
+const loadLabels = (uid, date) => {
+  const k = `${date}/${uid.slice(0, 2)}`;
+  if (labelFiles.has(k)) return;
+  labelFiles.set(k, null);
+  getJSON(`/tt/${date}/map/${uid.slice(0, 2)}.json`).then((x) => labelFiles.set(k, x || {}), (e) => { if (e?.status === 404 || e instanceof SyntaxError) labelFiles.set(k, {}); else labelFiles.delete(k); })
+    .then(() => { clearTimeout(labelTimer); labelTimer = setTimeout(() => refreshTrains(), 150); });
+};
+const placeName = (code) => state.stationByCrs?.get(code)?.n || code;
+/** The label beside a train: "1S08 KGX–EDB", then "York 10:16 · Pl. 9" (its next station) and how late it is. */
+function labelOf(t) {
+  const d = t.details || {};
+  const link = d.uid ? { uid: d.uid, date: d.runDate } : byHc.get(t.id);
+  const e = link?.date ? labelFiles.get(`${link.date}/${link.uid.slice(0, 2)}`)?.[link.uid] : null;
+  // Nothing known but the headcode: just that
+  if (!t.details && !e) return document.documentElement.classList.contains('embed') ? { mt: t.descr, ms: '', mc: '' } : {};
+  const l = mapLabel(t.descr, e, { base: link ? dateWallMs(link.date) : 0, now: wallNow(), late: d.variation || 0, cancelled: Boolean(d.cancelled), location: t.location, precision: t.precision }, placeName);
+  return { mt: l.a, ms: l.b, mc: l.c };
+}
+// The next station moves on with the clock too, not only when a train is heard from
+setInterval(() => { if (ready && !document.hidden && map.getZoom() >= FULL_LABEL_ZOOM) { loadDests(); refreshTrains(); } }, 30_000);
+
+/** The train's card on the map's own page: "1S22 to Glasgow Central", then how late it is and where it is. */
 function mainCard(t) {
   const d = t.details || {};
   const link = d.uid ? { uid: d.uid, date: d.runDate } : byHc.get(t.id);

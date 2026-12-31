@@ -324,6 +324,8 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
   // (Learned without freight, which often goes by the goods loops beside a station: its own passes are still filled in)
   const missedBy = passThroughs([...byUid.values()].flat().filter((r) => byRail(r) && r.other !== 'F').map((r) => r.calls), crsOf, (crs) => stationByCrs.get(crs));
 
+  const codeByName = new Map();
+  for (const t of tiplocs.keys()) if (crsOf(t)) codeByName.set(nameOf(t), crsOf(t));
   await fs.rm(path.join(outDir, 'tt'), { recursive: true, force: true });
   const stats = {};
   for (const date of dates) {
@@ -333,6 +335,7 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
     const otherBuckets = new Map(); // XX -> { uid: train } for freight and not-in-service trains
     const hcIndex = {}; // headcode -> [[uid, originDep, destArr], ...]
     const destIndex = {}; // uid -> where it goes, for map labels (dest.json): "Inverness, Aberdeen and Fort William"
+    const mapBuckets = new Map(); // XX -> { uid: [origin, destination, stops] } for the live map's labels (map/XX.json)
     const hcFreight = {}; // the same for freight (hcf.json), so the live feed can link freight trains too
     const unmapped = new Map(); // public calls at TIPLOCs with no station (diagnostic)
     const ships = new Set(); // "FROM>TO" port pairs with a sailing today (ships.json)
@@ -408,6 +411,18 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
       if (!into.has(key)) into.set(key, {});
       destIndex[uid] = ed?.upTo ? andList([dest, ...ed.dest]) : dest;
       into.get(key)[uid] = { hc: base.hc, atoc: base.atoc, flags, calls, ...(base.am && base.am !== '||' ? { am: base.am } : {}), ...(assoc[uid] ? { as: assoc[uid] } : {}) };
+      if (byRail(base)) {
+        // Live map label: station codes (the place's name where it has none) of where it starts and ends, then each
+        // stop after the first as code, time (arrival) and platform; and when it divides: [minutes, other ends]
+        const code = (t) => crsOf(t) || nameOf(t);
+        const next = stops.slice(1);
+        const divides = (assoc[uid] || []).filter((a) => a[0] === 'D');
+        const where = divides.length ? base.calls.find((c) => crsOf(c[0]) === divides[0][2]) : null;
+        const at = where ? where[2] ?? where[4] ?? where[1] : null;
+        if (!mapBuckets.has(key)) mapBuckets.set(key, {});
+        mapBuckets.get(key)[uid] = [code(first[0]), code(last[0]), next.flatMap((c) => [code(c[0]), c[1] ?? c[2], c[3] || '']),
+          ...(Number.isFinite(at) ? [[at, ...divides.map((a) => codeByName.get(a[3]) || a[3])]] : [])];
+      }
       if (SHIP.has(base.status)) {
         const ports = calls.filter((c) => c[1] && c[5] === null).map((c) => c[1]);
         for (let i = 1; i < ports.length; i++) if (ports[i] !== ports[i - 1]) ships.add(`${ports[i - 1]}>${ports[i]}`);
@@ -422,6 +437,8 @@ export async function buildTimetable({ outDir, dates, stations, corpus = [], fil
       await fs.writeFile(path.join(dir, 'st', `${crs}.json`), JSON.stringify({ crs, date, rows }));
     }
     for (const [key, obj] of buckets) await fs.writeFile(path.join(dir, 'uid', `${key}.json`), JSON.stringify(obj));
+    await fs.mkdir(path.join(dir, 'map'), { recursive: true });
+    for (const [key, obj] of mapBuckets) await fs.writeFile(path.join(dir, 'map', `${key}.json`), JSON.stringify(obj));
     await fs.writeFile(path.join(dir, 'hc.json'), JSON.stringify(hcIndex));
     await fs.writeFile(path.join(dir, 'dest.json'), JSON.stringify(destIndex));
     await fs.writeFile(path.join(dir, 'assoc.json'), JSON.stringify(assoc));

@@ -233,6 +233,10 @@ test('a sleeper that divides where it stops only to divide (1S16 at Edinburgh): 
   assert.deepEqual(as, [['D', 'H2', 'EDB'], ['D', 'H3', 'EDB']]);
   assert.equal((await read('2026-11-07', 'assoc.json')).H2[0][0], 'd');
   assert.equal((await read('2026-11-06', 'dest.json')).H1, 'Inverness, Aberdeen and Fort William');
+  const lbl = (await read('2026-11-06', 'map/H1.json')).H1;
+  assert.deepEqual(lbl.slice(0, 2), ['EUS', 'INV']);
+  assert.deepEqual(lbl[2].filter((_, i) => i % 3 === 0), ['STG', 'INV']);
+  assert.deepEqual([lbl[3][0], ...lbl[3].slice(1).sort()], [260 + 1440, 'ABD', 'FTW']);
 });
 
 test('pick up only and set down only stops', async () => {
