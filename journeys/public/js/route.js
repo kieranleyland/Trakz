@@ -3875,7 +3875,7 @@ function withLiveStops(calls, s, nearW, joinsAt = null) {
 /** Where the train now goes, by Darwin (differs from the timetable when it's diverted or cut short). */
 /** Darwin's change to the timetabled stopping pattern for a leg's train (see patternChange). */
 const legPattern = (l) => { const s = route.live[liveKey(l)]?.s; const svc = route.svc.get(l.dep.key); return s && svc ? patternChange(s, l.from, svc.calls) : null; };
-const patternHtml = (p, tag = 'p') => (p ? `<${tag} class="db-msg static db-pat ${p.x ? 'bad' : 'info'}"><span class="db-ic">${p.x ? ICON.xcircle : ICON.alert}</span><span><b>${patternLabel(p)}</b> ${esc(patternWords(p))} <small class="bd-beta" title="Worked out by comparing live data with the timetable">Beta</small></span></${tag}>` : '');
+const patternHtml = (p, tag = 'p') => (p ? `<${tag} class="db-msg static db-pat ${p.x ? 'bad' : 'info'}"><span class="db-ic">${p.x ? ICON.xcircle : ICON.alert}</span><span><b>${patternLabel(p)}</b> ${esc(patternWords(p))} <small class="bd-beta" title="Worked out by comparing live data with the timetable">Experimental</small></span></${tag}>` : '');
 /**
  * A train that divides or joins names two places ("Weymouth and Poole"): one per line, the second under the first.
  * Station names with "and" in them (Pontypool and New Inn) stay whole.
@@ -4098,7 +4098,7 @@ function trainHtml(j, k, tabAs) {
     lv.x && !j.board ? xNote('Trip is not possible', 'jd-note') : '',
     noteOf(legNote(l, lv), 'jd-note'),
     // Extra stops: grey (cancelled stops show on each stop below)
-    pat && !pat.x && pat.added.length ? greyNote(`${patternLabel(pat)}: ${esc(patternWords(pat))} <small class="bd-beta" title="Worked out by comparing live data with the timetable">Beta</small>`) : '',
+    pat && !pat.x && pat.added.length ? greyNote(`${patternLabel(pat)}: ${esc(patternWords(pat))} <small class="bd-beta" title="Worked out by comparing live data with the timetable">Experimental</small>`) : '',
     changeHtml(svc, l),
   ].join('');
   // The banners stay under the tabs as the stops scroll

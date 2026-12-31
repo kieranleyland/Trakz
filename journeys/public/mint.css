@@ -1095,3 +1095,6 @@ html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li
 html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li:not(.cap)>.db-stopnote, html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-calls>li:not(.cap)>.db-stopnote.bad.bad.bad { margin:10px 0 2px!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-legs .jl .db-istop.x>.db-ipl { margin:-2px 0!important }
 html[data-design="lists"][data-theme][data-theme][data-theme] .page .db-legs .jl .db-stop>.db-stopnote.bad.bad.bad { margin-top:11px!important }
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .bd-beta, html[data-design="lists"][data-theme][data-theme][data-theme] .bd-beta { border-radius:999px!important;padding:0 8px!important;white-space:nowrap;flex:none }
+/* Grey banner at the top of the train page: rounded and inset, as the amber and red ones */
+html[data-design="lists"][data-theme][data-theme][data-theme] .page .jd-band.info { margin:4px 12px 12px!important;padding:12px 14px!important;border:0!important;border-radius:14px!important;box-sizing:border-box;width:auto!important }

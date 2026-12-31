@@ -741,7 +741,7 @@ function rowHtml(x, i) {
     // (Ends short: the crossed-out destination already shows where)
     if (termAt && !termAt.here && (passing || termAt.name === other)) bands.push(`<div class="bd-band">${WARN_I}<span>Terminates at ${esc(termAt.name)}</span></div>`);
     if (termAt?.here) bands.push(`<div class="bd-band">${WARN_I}<span>Terminates here</span></div>`);
-    if (pc && !pc.x) bands.push(`<div class="bd-band" title="${esc(patternWords(pc))}">${WARN_I}<span>${patternLabel(pc)}</span><small class="bd-beta" title="Worked out by comparing live data with the timetable">Beta</small></div>`);
+    if (pc && !pc.x) bands.push(`<div class="bd-band" title="${esc(patternWords(pc))}">${WARN_I}<span>${patternLabel(pc)}</span><small class="bd-beta" title="Worked out by comparing live data with the timetable">Experimental</small></div>`);
     if (pc?.x || (termAt && !termAt.here)) bands.push(noteLine(alteration(why), true));
     else if (st?.reason) bands.push(noteLine(causeOnly(st.reason), true));
   }
