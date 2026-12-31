@@ -73,9 +73,7 @@ export class TrakzHub extends DurableObject {
     this.consistBusy = false;
     this.running = false;
     this.ticker = null;
-    this.gen = 0;
     this.lastRotate = 0;
-    this.abort = null;
     // First save a minute after starting: an object that keeps getting reset must still save
     this.lastTrustPersist = Date.now() - TRUST_PERSIST_MS + 60_000;
     this.alarmAt = null;
@@ -303,33 +301,45 @@ export class TrakzHub extends DurableObject {
     this.rotate();
   }
 
-  /** (Re)start the feed connections and broadcast timer in the current invocation. */
+  /**
+   * Restart the broadcast timer and the feed connections in the current invocation. A connection that is working
+   * is only let go once its replacement delivers messages: Network Rail at times refuses new logins for an hour
+   * or more ("AMQ339009"), and a connection closed first would leave the map without positions all that time.
+   */
   rotate() {
-    this.gen++;
     this.lastRotate = Date.now();
-    this.abort?.abort();
-    this.abort = new AbortController();
-    const { signal } = this.abort;
-    const gen = this.gen;
-    // The connections being replaced: the new ones log in only once these have closed (see connectLoop)
-    const before = this.loops || [];
     clearInterval(this.ticker);
     this.ticker = setInterval(() => this.broadcast(), BROADCAST_MS);
     clearInterval(this.consistTimer);
     this.consistTimer = setInterval(() => this.maybeConsist(), 15_000);
     // Separate connections: a topic the account isn't subscribed to can't take the other down.
-    const start = (...args) => { const loop = this.connectLoop(...args, before).catch((err) => console.warn('[hub] feed loop failed:', err.message)); this.loops.push(loop); this.ctx.waitUntil(loop); };
-    this.loops = [];
-    start('td', this.env.NR_TD_TOPIC || '/topic/TD_ALL_SIG_AREA', (m) => this.tracker.ingest(m), gen, signal);
+    this.startFeed('td', this.env.NR_TD_TOPIC || '/topic/TD_ALL_SIG_AREA', (m) => this.tracker.ingest(m));
     const trustTopic = this.env.NR_TRUST_TOPIC || '/topic/TRAIN_MVT_ALL_TOC';
-    if (trustTopic !== 'off') {
-      start('trust', trustTopic, (m) => this.tracker.ingestTrust(m), gen, signal);
-    } else {
-      this.setStatus('trust', 'off');
-    }
+    if (trustTopic !== 'off') this.startFeed('trust', trustTopic, (m) => this.tracker.ingestTrust(m));
+    else this.setStatus('trust', 'off');
   }
 
-  async connectLoop(feed, destination, handle, gen, signal, before = []) {
+  startFeed(feed, destination, handle) {
+    this.conns ??= {};
+    this.trying ??= {};
+    const old = this.conns[feed];
+    this.trying[feed]?.abort.abort(); // a replacement from last time that never got going
+    this.trying[feed] = null;
+    const conn = { abort: new AbortController(), live: false, lastAt: 0 };
+    // Not working (refused, or silent for two minutes): stop it, and this one takes its place at once
+    const working = old?.live && Date.now() - old.lastAt < 120_000 ? old : null;
+    if (working) this.trying[feed] = conn;
+    else { old?.abort.abort(); this.conns[feed] = conn; }
+    const loop = this.connectLoop(feed, destination, handle, conn, working, working ? null : old?.loop)
+      .catch((err) => console.warn('[hub] feed loop failed:', err.message));
+    conn.loop = loop;
+    this.ctx.waitUntil(loop);
+  }
+
+  /** Keep one feed connected. With `old`, a working connection: try once, and leave the old one be if refused. */
+  async connectLoop(feed, destination, handle, conn, old = null, before = null) {
+    const { signal } = conn.abort;
+    const say = (...args) => { if (this.conns[feed] === conn) this.setStatus(feed, ...args); };
     const hostname = this.env.NR_STOMP_HOST || 'publicdatafeeds.networkrail.co.uk';
     const port = Number(this.env.NR_STOMP_PORT) || 61618;
     // The wait before the next try is kept across rotations, so a refused login isn't retried every few seconds
@@ -340,21 +350,21 @@ export class TrakzHub extends DurableObject {
       this.waitLoaded = this.ctx.storage.get('nr-wait').then((w) => { if (w) { Object.assign(this.backoff, w.backoff); for (const [k, at] of Object.entries(w.nextTry || {})) this.nextTry[k] = Math.min(at, Date.now() + 5 * 60_000); this.waitSaved = true; } }).catch(() => {});
     }
     await this.waitLoaded;
-    // Network Rail limits an account's sessions: logging in while the old connection is still open can be refused.
+    // One that isn't working is closed first (Network Rail limits an account's sessions).
     // At most 5 seconds' wait (one that has hung mustn't hold up the new one), then a moment for them to let go of it
-    if (before.length) {
-      await Promise.race([Promise.all(before), new Promise((r) => setTimeout(r, 5_000))]);
+    if (before) {
+      await Promise.race([before, new Promise((r) => setTimeout(r, 5_000))]);
       await new Promise((r) => setTimeout(r, 2_000));
     }
     if (feed === 'trust') await new Promise((r) => setTimeout(r, 5_000)); // not both logins at the same moment
-    while (this.running && gen === this.gen && !signal.aborted) {
+    while (this.running && !signal.aborted) {
       const wait = (this.nextTry[feed] || 0) - Date.now();
       if (wait > 0) {
-        this.setStatus(feed, this.feeds[feed]?.state === 'error' ? 'error' : 'waiting', `${(this.feeds[feed]?.detail || '').replace(/ \(next try.*\)$/, '')} (next try in ${Math.ceil(wait / 1000)}s)`.trim());
+        say(this.feeds[feed]?.state === 'error' ? 'error' : 'waiting', `${(this.feeds[feed]?.detail || '').replace(/ \(next try.*\)$/, '')} (next try in ${Math.ceil(wait / 1000)}s)`.trim());
         await new Promise((r) => { const t = setTimeout(r, wait); signal.addEventListener('abort', () => { clearTimeout(t); r(); }); });
         if (signal.aborted) return;
       }
-      this.setStatus(feed, 'connecting', `${hostname}:${port}`);
+      say('connecting', `${hostname}:${port}`);
       try {
         await runStomp(connect({ hostname, port }), {
           login: this.env.NR_USERNAME,
@@ -364,13 +374,23 @@ export class TrakzHub extends DurableObject {
           // A fresh client id each time: one still held by a connection Network Rail hasn't noticed is gone
           // (a restarted worker) refuses the new one ("AMQ339009 Exception getting session")
           clientId: `trakz-cf-${feed}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
-          onConnected: () => {
-            this.backoff[feed] = 0;
-            this.nextTry[feed] = 0;
-            this.saveWait();
-            this.setStatus(feed, 'connected', destination);
-          },
+          // Logged in, but it only counts once messages come: the refusal can follow the login
+          onConnected: () => say('subscribing', destination),
           onMessage: (body) => {
+            conn.lastAt = Date.now();
+            if (!conn.live) {
+              conn.live = true;
+              this.backoff[feed] = 0;
+              this.nextTry[feed] = 0;
+              this.saveWait();
+              if (old) { // the replacement works: now let the old one go
+                this.conns[feed] = conn;
+                this.trying[feed] = null;
+                old.abort.abort();
+                old = null;
+              }
+              this.setStatus(feed, 'connected', destination);
+            }
             try {
               handle(JSON.parse(body));
             } catch (e) {
@@ -378,14 +398,19 @@ export class TrakzHub extends DurableObject {
             }
           },
         });
+        conn.live = false;
         if (signal.aborted) return; // rotated: the new connection takes over
-        this.setStatus(feed, 'reconnecting', 'connection closed');
+        say('reconnecting', 'connection closed');
       } catch (err) {
+        conn.live = false;
         if (signal.aborted) return;
-        this.setStatus(feed, 'error', err.message);
+        say('error', err.message);
         // A refused session: give the broker time to let go of old ones (2, 4, then every 5 minutes)
         if (/AMQ339009|session/i.test(err.message)) this.backoff[feed] = Math.max(this.backoff[feed] || 0, 60_000);
       }
+      // Refused while the old connection still works: leave it, and try again at the next rotation
+      if (old && this.trying[feed] === conn && old.live) { this.trying[feed] = null; console.log(`[${feed}] replacement refused; keeping the working connection`); return; }
+      if (old) { old.abort.abort(); this.conns[feed] = conn; this.trying[feed] = null; old = null; }
       this.backoff[feed] = Math.min(Math.max((this.backoff[feed] || 0) * 2, 2_000), 5 * 60_000);
       this.nextTry[feed] = Date.now() + this.backoff[feed];
       this.saveWait();
