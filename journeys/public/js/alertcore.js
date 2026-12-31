@@ -115,6 +115,13 @@ export function tripState(j, lives, now, minChangeMs) { // minChangeMs: ms, or c
 
 const shortLine = (n) => n.replace(/ line$/, '').replace('Docklands Light Railway', 'DLR').replace('Hammersmith & City', 'H&C').replace('Waterloo & City', 'W&C');
 
+/** Where to Alight in a notification, worded as its card: "Where to Alight: Front, doors open on the left", or only what's known. */
+export function alightText(side, part) {
+  const d = side ? `doors open on the ${side}` : '';
+  if (!part) return d && d[0].toUpperCase() + d.slice(1);
+  return `Where to Alight: ${part[0].toUpperCase()}${part.slice(1)}${d && `, ${d}`}`;
+}
+
 /**
  * What to tell you now: [[id, value, title, body], ...]. Send each when its value differs from the last one
  * sent for that id (so a delay is told again only when it changes by 5 min, a platform when it changes).
@@ -162,7 +169,7 @@ export function tripEvents(j, st, now, name) {
     if (l.kind === 'tube' || st.lives[k].x) return;
     const last = k === j.legs.length - 1;
     if (now >= st.expArr(k) - 5 * MIN && now < st.expArr(k)) {
-      const arr = `Arrival at ${fmtWall(st.expArr(k))}${onP(l.arr.plat)}.`;
+      const arr = `Arrival at ${fmtWall(st.expArr(k))}${onP(l.arr.plat)}.${l.alight ? ` ${l.alight}.` : ''}`;
       const nx = j.legs[k + 1];
       const gap = nx && nx.kind !== 'tube' ? `, ${Math.max(0, Math.round((st.expDep(k + 1) - st.expArr(k)) / MIN))} min to change.` : '';
       say(`c${k}`, 1, last ? `${svc(l.dep)}: arriving at ${name(l.to)}` : `Change at ${name(l.to)}`, last ? arr : `${arr} ${nextText(k + 1)}${gap}`);

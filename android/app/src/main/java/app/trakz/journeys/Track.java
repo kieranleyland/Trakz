@@ -34,13 +34,13 @@ final class Track {
 
         JSONObject exits = new JSONObject();
 
-        /** "Exit on the left · way out at the front" for the platform you're arriving at, or "" when we don't know. */
+        /** "Where to Alight: Front, doors open on the left" for the platform you're arriving at, only what's known (as the site's alertcore.js). */
         String exit() {
             String p = arrPlat == null ? "" : arrPlat.trim().toUpperCase(Locale.UK);
             String w = doors.optString(p, ""), x = exits.optString(p, "");
-            String d = w.equals("either") || w.isEmpty() ? "" : "Exit on the " + w;
-            if (x.isEmpty()) return d;
-            return d.isEmpty() ? "Way out at the " + x : d + " · way out at the " + x;
+            String d = w.equals("either") || w.isEmpty() ? "" : "doors open on the " + w;
+            if (x.isEmpty()) return d.isEmpty() ? "" : "D" + d.substring(1);
+            return "Where to Alight: " + Character.toUpperCase(x.charAt(0)) + x.substring(1) + (d.isEmpty() ? "" : ", " + d);
         }
 
         String train() { return name() + " to " + dest; }
@@ -277,7 +277,7 @@ final class Track {
             if (l.tube) return new String[] { (l.line.isEmpty() ? "Across" : l.line) + " to " + l.toName, "Arrive by " + hhmm(l.arrW), progress };
             String late = l.arrLate > 0 ? " (+" + l.arrLate + ")" : "";
             String exit = l.expArr() - now <= 5 * MIN ? l.exit() : "";
-            if (!exit.isEmpty()) return new String[] { (k == t.legs.size() - 1 ? "Get off at " : "Change at ") + l.toName + " · " + exit, "Arrive " + hhmm(l.expArr()) + late + plat(" · Pl. ", l.arrPlat) + " · On " + l.name(), progress };
+            if (!exit.isEmpty()) return new String[] { (k == t.legs.size() - 1 ? "Get off at " : "Change at ") + l.toName + " · " + hhmm(l.expArr()) + late + plat(" · Pl. ", l.arrPlat), exit, progress };
             return new String[] { "On " + l.train(), "Arrive " + l.toName + " " + hhmm(l.expArr()) + late + plat(" · Pl. ", l.arrPlat), progress };
         }
         Leg last = t.legs.get(t.legs.size() - 1);

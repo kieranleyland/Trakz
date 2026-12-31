@@ -15,7 +15,7 @@ import { TRAKZ } from './state.js';
 import { showMap as showMapWeb, parkMap, mapLines, trainNow } from './trainmap.js';
 import { route as railRoute, meters } from './rail.js';
 import { openWhen, whenDialog } from './when.js';
-import { tripState as coreTripState, tripEvents, inLiveWindow as coreInLiveWindow, trainNotices } from './alertcore.js';
+import { tripState as coreTripState, tripEvents, alightText, inLiveWindow as coreInLiveWindow, trainNotices } from './alertcore.js';
 import { bikeRule, bikeLines } from './bikes.js';
 import { FEAT_ICON, FEAT_NAME, fleetClass, coachLayout, avantiLetters, avantiFleetFor, gcLetters, htLetters, ga755, unitPlan, operatorFeats, tfwUnitFacts, isLoco, sheetFacts, fleetWide } from './fleet.js';
 import { loadGa, gaPlanned } from './ga.js';
@@ -2364,7 +2364,7 @@ function wireSettings(el) {
   el.querySelectorAll('[data-codes-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.headcodes', b.dataset.codesPick === 'true'); render(); }));
   el.querySelectorAll('[data-railnet-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.railNet', b.dataset.railnetPick === 'true'); render(); }));
   el.querySelectorAll('[data-repay-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.delayRepay', b.dataset.repayPick === 'true'); render(); }));
-  el.querySelectorAll('[data-exit-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.exitInfo', b.dataset.exitPick === 'true'); render(); syncNative(); syncWatch(); }));
+  el.querySelectorAll('[data-exit-pick]').forEach((b) => (b.onclick = () => { storage.set('trakz.exitInfo', b.dataset.exitPick === 'true'); render(); syncPush(); syncWatch(); }));
 }
 
 /** Your saved journeys, as the watch app shows them (sent when the list changes, and when the app opens). */
@@ -2892,7 +2892,8 @@ async function syncPush() {
   try {
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || Notification.permission !== 'granted') return;
     const on = storage.get('trakz.tripAlerts', {});
-    const trips = savedTrips().filter((t) => on[t.key]);
+    await loadSides();
+    const trips = savedTrips().filter((t) => on[t.key]).map(withAlight);
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
     if (!sub && !trips.length) { route.pushOn = false; return; }
@@ -2920,6 +2921,7 @@ async function watchTrips() {
   if (!trips.length) return;
   watchBusy = true;
   try {
+    await loadSides();
     const keep = route.rows;
     route.rows = trips.map((t) => ({ ...t, changes: t.legs.length - 1 }));
     await refreshLive().catch(() => {});
@@ -2931,7 +2933,7 @@ async function watchTrips() {
       const j = { ...t, changes: t.legs.length - 1 };
       const st = tripState(j, now);
       const done = sent[t.key] || (sent[t.key] = {});
-      for (const [id, value, title, body] of tripEvents(j, st, now, name)) {
+      for (const [id, value, title, body] of tripEvents(withAlight(j), st, now, name)) {
         if (done[id] === value) continue;
         done[id] = value;
         // The push server sends it otherwise, but a push can't reach a phone with no signal (underground): then
@@ -3361,6 +3363,12 @@ function exitsAt(l) {
   if (prev) for (const p of Object.keys(sides?.[l.to] || {})) { const w = exitWord(l.to, p, prev); if (w) out[p] = w; }
   return out;
 }
+/** A saved journey with Where to Alight for each train's arrival platform, for its notifications (when turned on in Settings). */
+const withAlight = (t) => (!exitOn() ? t : { ...t, legs: t.legs.map((l) => {
+  const prev = l.kind === 'tube' ? '' : prevCall(l);
+  const alight = prev ? alightText(doorWord(l.to, l.arr.plat, prev), exitWord(l.to, l.arr.plat, prev)) : '';
+  return alight ? { ...l, alight } : l;
+}) });
 const samePlat = (l, next, nlv) => {
   const a = platNo(l.arr?.plat);
   const d = platNo(nlv?.plat || next.dep?.plat);
@@ -5409,7 +5417,7 @@ if (typeof window !== 'undefined' && window.TrakzNative?.nativeTabs) {
     settings() { return { mode: currentMode(), exit: exitOn(), repay: repayOn(), profile: profileOn(), railNet: railNetOn(), codes: codesOn() }; },
     setSetting(k, v) {
       if (k === 'mode' && ['auto', 'light', 'dark'].includes(v)) setMode(v);
-      else if (k === 'exit') { storage.set('trakz.exitInfo', !!v); syncNative(); syncWatch(); }
+      else if (k === 'exit') { storage.set('trakz.exitInfo', !!v); syncPush(); syncWatch(); }
       else if (k === 'repay') storage.set('trakz.delayRepay', !!v);
       else if (k === 'codes') storage.set('trakz.headcodes', !!v);
       else if (k === 'railNet') storage.set('trakz.railNet', !!v);

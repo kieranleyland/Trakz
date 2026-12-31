@@ -75,3 +75,15 @@ test('train notices: toilets out of use and operator notices', async () => {
   assert.deepEqual(some.map((x) => x.text), ['Reduced toilet facilities', 'Accessible toilet out of use']);
   assert.deepEqual(trainNotices({ fm: [['A', 'S', null, 'Standard', 'Unknown']] }), []);
 });
+
+test('where to alight is added to the arrival alert, worded as its card, only what is known', async () => {
+  const { alightText } = await import('../public/js/alertcore.js');
+  assert.equal(alightText('left', 'front'), 'Where to Alight: Front, doors open on the left');
+  assert.equal(alightText('right', ''), 'Doors open on the right');
+  assert.equal(alightText('', 'middle and rear'), 'Where to Alight: Middle and rear');
+  assert.equal(alightText('', ''), '');
+  const t = { ...trip, legs: trip.legs.map((l, k) => (k ? l : { ...l, alight: alightText('left', 'front') })) };
+  const st = tripState(t, t.legs.map((l) => legStatus(l, null)), at(14, 16), 5 * M);
+  const c = tripEvents(t, st, at(14, 16), name).find(([id]) => id === 'c0');
+  assert.equal(c[3], 'Arrival at 14:20 on platform 2. Where to Alight: Front, doors open on the left. Next: 1N20 to Norwich at 14:30 from platform 1, 10 min to change.');
+});
